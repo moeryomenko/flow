@@ -893,7 +893,7 @@ void bound_candidate_selection() {
   check(order == std::array{4U, 1U, 2U, 0U, 3U, 5U});
 }
 
-void oldest_pending_summary() {
+void oldest_pending_summary(bool mixed) {
   using enum admission::service_class;
 
   using enum workers::publication;
@@ -913,7 +913,13 @@ void oldest_pending_summary() {
   service.bypass = 1;
   service.age = admission::tick{1ms};
 
-  workers::fabric fabric(slots, cores, lanes, {}, {}, 2, service, {});
+  admission::configuration_policy policy{};
+
+  policy.root = {{10, 0, 0, 0}, {2, 0, 0, 0}};
+  policy.classes[2] = policy.root;
+
+  workers::fabric fabric(slots, cores, lanes, policy, {2, 0, 0, 0}, 2, service,
+                         {});
 
   std::array<event, count + 1> items{};
 
@@ -924,8 +930,13 @@ void oldest_pending_summary() {
     items[i] = {i, order, &completed};
   for (unsigned i = 0; i != count; ++i) {
     auto work = items[i].work(normal);
-
     work.ready = i != 0;
+    // Slot 2 consumes the burst. Slot 6 must still set a refill wake
+    // when an older static or timed payload wins the cached turn.
+    if (mixed && (i == 2 || i == 6))
+      work.plan.charge[0] = 2;
+    if (mixed && i == 3)
+      work.plan.deadline = admission::tick::max();
     if (i == 1)
       work.core = 1;
 
@@ -953,12 +964,13 @@ void oldest_pending_summary() {
   access::move_publication_to_rollover(fabric);
   check(fabric.publish(items.back().work(normal)) == accepted);
   check(access::aged_turn(fabric) == &items[3]);
-
   fabric.finish();
-  while (completed != order.size())
-    check(fabric.drive(1, admission::tick{1ms}).progressed);
 
-  check(fabric.drive(0, admission::tick{1ms}).retired);
+  const auto end = admission::tick{200ms};
+  while (completed != order.size())
+    check(fabric.drive(1, end).progressed);
+
+  check(fabric.drive(0, end).retired);
 }
 
 void identity_collision_and_reuse() {
@@ -3912,7 +3924,9 @@ int main(int argc, char **argv) {
 
   bound_candidate_selection();
 
-  oldest_pending_summary();
+  oldest_pending_summary(false);
+
+  oldest_pending_summary(true);
 
   identity_collision_and_reuse();
 

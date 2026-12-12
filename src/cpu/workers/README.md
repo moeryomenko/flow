@@ -49,6 +49,17 @@ A request with every
 compatible core saturated retries on settlement without blocking unrelated
 global capacity. Dependency work retries on `ready()`.
 
+At 128 or more occupied slots the fabric can use the minimum publication
+order across pending task and vector words, including dynamically assessed
+requests. The gate protects word membership and invalidates a word on
+entry or exit. Assessment, recall and wake reservations precede this
+shortcut. Only an aged, funded minimum with compatible capacity can win.
+The assessment bitmap still supplies refill times after accumulation is
+known. Extra projected payloads, wrapped publication order and a blocked
+or unaged minimum require the full traversal. Bypass rebasing changes
+eligibility without changing publication order. The ledger still decides
+admission.
+
 The queue gate protects the parked, signaled, and reserved-lane indexes
 and timer ownership. Wake routing uses fixed vector and core-group indexes
 to find compatible parked lanes and tries signaled lanes first. Publication,

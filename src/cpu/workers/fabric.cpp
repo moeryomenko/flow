@@ -1388,12 +1388,12 @@ void fabric::inspect(readiness &state,
     }
   }
 
-  // Static requests cannot add a refill deadline. The oldest request, if
-  // aged and runnable, also wins the full traversal's aged-turn selection.
-  // A younger request can age first, or fit when this candidate does not.
-  if (occupied_ >= 2 * index_set::word_bits && assessment_required_.empty() &&
-      state.extra_payload.empty() && !publication_order_wrapped_) {
-    if (state.global == 0)
+  // The cache covers both static and assessed pending slots. An aged,
+  // runnable minimum wins regardless of class. If it cannot run, a
+  // younger candidate may still fit or have aged first.
+  if (occupied_ >= 2 * index_set::word_bits && state.extra_payload.empty() &&
+      !publication_order_wrapped_) {
+    if (state.global == 0 && assessment_required_.empty())
       return;
 
     const auto oldest = oldest_pending();
@@ -1404,8 +1404,21 @@ void fabric::inspect(readiness &state,
 
     if (aged(candidate.occupied()) &&
         payload_ready(candidate.occupied(), state) &&
-        set_aged_turn(state, candidate))
+        set_aged_turn(state, candidate)) {
+      // Only dynamically assessed payloads can add a refill deadline.
+      // Accumulation and recall must be settled before filtering them.
+      for (auto i = assessment_required_.next(); i != absent;
+           i = assessment_required_.next(i + 1)) {
+        auto const &entry = slots_[i].occupied();
+
+        if (entry.membership < queue::control &&
+            entry.assessed.status == status::refill &&
+            accumulation_allows(entry))
+          earlier(state.wake, entry.assessed.retry_at);
+      }
+
       return;
+    }
   }
 
   const auto pending = [&](std::size_t first) {
