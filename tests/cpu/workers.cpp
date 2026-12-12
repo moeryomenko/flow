@@ -645,6 +645,63 @@ struct event {
   }
 };
 
+void completion_publishes_next_turn() {
+  using enum admission::service_class;
+
+  std::array cores{admission::core_state{1}};
+
+  std::array<workers::slot, 2> queue{};
+
+  const std::array lanes{workers::lane{0, true}};
+
+  workers::service_policy service;
+
+  service.bypass = 1;
+
+  workers::fabric fabric(workers::fabric::checked{}, queue, cores, lanes, {},
+                         {}, 1, service, {}, {}, 0, true);
+
+  std::array<unsigned, 2> order{};
+
+  unsigned count{};
+  event older{1, order, &count};
+  event published{2, order, &count};
+  auto newer = published.work(normal);
+
+  newer.priority = 2;
+
+  struct completion {
+    workers::fabric &fabric;
+    workers::work next;
+    bool delivered{};
+  } state{fabric, newer};
+  workers::work first{
+      .plan = {normal, {}, {}},
+      .view = workers::placement::task,
+      .context = &state,
+      .execute = nullptr,
+      .complete =
+          +[](void *context, workers::outcome result) noexcept {
+            auto &state = *static_cast<completion *>(context);
+
+            check(result == workers::outcome::value && !state.delivered);
+            const auto usage = state.fabric.try_usage();
+            check(usage && usage->permits_and_tokens.active == 0);
+
+            check(state.fabric.publish(state.next) ==
+                  workers::publication::accepted);
+            state.delivered = true;
+          },
+      .priority = 1};
+
+  check(fabric.publish(older.work(normal)) == workers::publication::accepted);
+  check(fabric.publish(first) == workers::publication::accepted);
+  check(fabric.drive(0, {}).progressed && state.delivered);
+  check(fabric.drive(0, {}).progressed && count == 1 && order[0] == older.id);
+  check(fabric.drive(0, {}).progressed && count == 2 &&
+        order[1] == published.id);
+}
+
 void bypass_eligibility_and_failed_commit() {
   using enum admission::service_class;
 
@@ -3848,6 +3905,8 @@ int main(int argc, char **argv) {
   worker_owned_segment_continuation();
 
   stop_orders_against_commit();
+
+  completion_publishes_next_turn();
 
   bypass_eligibility_and_failed_commit();
 

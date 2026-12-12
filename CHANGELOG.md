@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Settle empty hosted scheduling segments within their admission turn
+  while delivering receivers outside the worker fabric gate.
+
 - Add opt-in adaptive scheduler cache credit with worker and shared resources,
   pressure handling, and backlog diagnostics.
 

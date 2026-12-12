@@ -1738,38 +1738,47 @@ unsigned fabric::dispatch(selection selected, std::size_t worker,
 
     publish_usage();
 
-#if defined(SCHED_FLOW_PERF_OBS_02)
-    auto *previous_phase =
-        perf_obs02::set_phase(diagnostic_phase(entry.item.observer));
-#endif
-    lock.unlock();
-
     bool more{};
 
-    bool stopped = entry.item.stop.stopping();
-    if (!stopped) {
-      observe(work_transition::started);
-
-      if (entry.item.execute != nullptr)
-        entry.item.execute(entry.item.context);
-      else if (entry.item.step != nullptr) {
+    bool stopped{};
+    // Plain schedule senders have no execution body. Settle their zero-charge
+    // segment in this turn, before unlocking for receiver delivery below.
+    // Keep timed, observed, cancellable and executable work on the ordinary
+    // path so execution and stop callbacks still run outside the gate.
+    if (!entry.static_assessment || entry.item.execute || entry.item.step ||
+        entry.item.stop.requested || entry.item.retire || observer.notify ||
+        observer.on_settled) {
 #if defined(SCHED_FLOW_PERF_OBS_02)
-        perf_obs02::record(perf_obs02::event::segments);
+      auto *previous_phase =
+          perf_obs02::set_phase(diagnostic_phase(entry.item.observer));
 #endif
-        more = entry.item.step(entry.item.context);
+      lock.unlock();
+
+      stopped = entry.item.stop.stopping();
+      if (!stopped) {
+        observe(work_transition::started);
+
+        if (entry.item.execute != nullptr)
+          entry.item.execute(entry.item.context);
+        else if (entry.item.step != nullptr) {
+#if defined(SCHED_FLOW_PERF_OBS_02)
+          perf_obs02::record(perf_obs02::event::segments);
+#endif
+          more = entry.item.step(entry.item.context);
+        }
+
+        observe(work_transition::ended);
+
+        if (!entry.item.bounded_stop)
+          stopped = entry.item.stop.stopping();
       }
 
-      observe(work_transition::ended);
-
-      if (!entry.item.bounded_stop)
-        stopped = entry.item.stop.stopping();
-    }
-
 #if defined(SCHED_FLOW_PERF_OBS_02)
-    perf_obs02::set_phase(previous_phase);
+      perf_obs02::set_phase(previous_phase);
 #endif
 
-    lock.lock();
+      lock.lock();
+    }
 
     if (realtime)
       logical_now_ = steady_now();

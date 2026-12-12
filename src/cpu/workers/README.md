@@ -172,6 +172,14 @@ cleanup with the publisher. `stop()` and `ready()` are provider control calls
 and may take the short queue gate; they are not a protected generic stop
 callback thunk. The hosted schedule sender observes stop without registration.
 
+For an untimed, zero-charge segment with no grant, execution body, stop
+observer, transition observer or retirement hook, the dispatch turn keeps
+the fabric gate from authoritative admission through settlement. The permit
+is held only through this empty segment. Receiver delivery follows slot
+release and runs outside the gate. The next arbitration pass prepares
+readiness after delivery, so it sees any work published by the receiver
+and applies the usual service weights, bypass epoch and wake reservations.
+
 Queued control outcomes can refresh before a lane claims them. A provisional
 wake inspection can temporarily route a different classification while the
 original queue entry remains in place. The fabric freezes the segment's
