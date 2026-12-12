@@ -383,6 +383,9 @@ bool state::managed_turn(unsigned mode) noexcept {
   }
 
   if (const auto done = item.cpu_done.load(std::memory_order_acquire)) {
+    // The slot stays owned until finish_managed_node records the payload.
+    // Clear only this bit before reuse. A later owner turn delivers the
+    // graph and releases managed_occupied after the receiver returns.
     const auto index = static_cast<unsigned>(std::countr_zero(done));
     auto &node = item.active[index];
     // Read the reason after acquiring the CPU result. A runtime task can

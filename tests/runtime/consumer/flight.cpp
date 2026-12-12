@@ -1552,6 +1552,73 @@ struct parallel_flow_observations {
   }
 };
 
+struct bitmap_observation {
+  unsigned mask{};
+  unsigned deliveries{};
+  fl::flow_handle identity{};
+
+  static auto task(void *context, fl::node_id id, fl::stage const &) noexcept
+      -> fl::outcome {
+    auto &seen = *static_cast<bitmap_observation *>(context);
+    check(id < 5 && !(seen.mask & (1U << id)));
+    if (id == 4)
+      check(seen.mask == 15);
+    seen.mask |= 1U << id;
+    return fl::outcome::success;
+  }
+
+  static void complete(void *context, sf::runtime_flow_result result) noexcept {
+    auto &seen = *static_cast<bitmap_observation *>(context);
+    check(++seen.deliveries == 1 && result.identity == seen.identity);
+    check(seen.mask == 31 && result.nodes.size() == 5);
+    for (auto const &node : result.nodes)
+      check(node.outcome == fl::outcome::success);
+  }
+};
+
+void exercise_completion_bitmap(sf::runtime &runtime) {
+  const std::array nodes{fl::node{cpu_route, {}}, fl::node{cpu_route, {}},
+                         fl::node{cpu_route, {}}, fl::node{cpu_route, {}},
+                         fl::node{cpu_route, {}}};
+  const std::array edges{fl::edge{0, 4}, fl::edge{1, 4}, fl::edge{2, 4},
+                         fl::edge{3, 4}};
+  using enum sf::runtime_lane;
+  const auto drive = [&](sf::runtime_lane lane) {
+    check(runtime.drive(lane, 1) == sf::runtime_progress::progress);
+  };
+  // Hold the owner back until several results are pending. Publish the
+  // fourth before or after its first turn, then reuse the graph storage.
+  for (unsigned initial : {4U, 2U}) {
+    bitmap_observation seen{};
+    std::array<sf::runtime_stage, 5> stages{};
+    stages.fill(sf::runtime_task_stage{&seen, bitmap_observation::task});
+    const auto accepted =
+        runtime.try_submit({nodes, edges, {}, {}}, stages, {},
+                           {&seen, bitmap_observation::complete});
+    check(accepted.has_value());
+    seen.identity = *accepted;
+    drive(io);
+    for (unsigned i = 0; i != initial; ++i)
+      drive(cpu);
+    drive(io);
+    for (unsigned i = initial; i != 4; ++i)
+      drive(cpu);
+    check(seen.mask == 15 && !seen.deliveries);
+    for (;;) {
+      const auto usage = runtime.metrics().cpu;
+      if (!usage)
+        std::abort();
+      if (usage->occupied_slots)
+        break;
+      drive(io);
+    }
+    drive(cpu);
+    while (!seen.deliveries)
+      drive(io);
+    check(!runtime.metrics().managed_slot_occupied);
+  }
+}
+
 int parallel_managed_flight(int cpu, std::string_view name) {
   using scenario = parallel_flow_observations::scenario;
   auto test = scenario::join;
@@ -1581,6 +1648,15 @@ int parallel_managed_flight(int cpu, std::string_view name) {
   cpu_set_t permitted{};
   check(::sched_getaffinity(0, sizeof(permitted), &permitted) == 0);
   const auto layout = [&]() -> std::optional<sf::runtime_layout> {
+    if (name == "parallel-bitmap-caller") {
+      config.agent_mode = sf::runtime_agent_mode::caller_driven;
+      config.authorized_threads = 0;
+      config.cpu_policy = sf::runtime_config{}.cpu_policy;
+      config.allowed_worker_cpus = {};
+      const auto requirements = sf::runtime_requirements(config);
+      check(requirements.has_value());
+      return *requirements;
+    }
     for (int other = 0; other != CPU_SETSIZE; ++other) {
       if (other == cpu || !CPU_ISSET(other, &permitted))
         continue;
@@ -1611,6 +1687,15 @@ int parallel_managed_flight(int cpu, std::string_view name) {
     return 77;
   }
   auto &runtime = **owner;
+  if (name == "parallel-bitmap-caller") {
+    exercise_completion_bitmap(runtime);
+    runtime.request_shutdown(sf::shutdown_mode::drain);
+    drive_to_retirement(runtime);
+    check(runtime.join() == sf::runtime_join::joined);
+    owner = std::unexpected(sf::initialization_error{});
+    check(control.idle() && reclamation.finish().has_value());
+    return 0;
+  }
   parallel_flow_observations seen{test};
   sf::inplace_stop_source stop;
   const auto finish = seen.completion();
