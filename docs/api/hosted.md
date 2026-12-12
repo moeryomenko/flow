@@ -149,6 +149,17 @@ entry and permit are retired before invoking the receiver, outside internal
 locks. A receiver can reenter the pool and must supply its own synchronization
 for concurrent calls on different workers.
 
+The shared CPU fabric may summarize the oldest pending slot in each populated
+bitmap word. The fabric gate owns these summaries. It invalidates a word
+when a task or vector enters or leaves the pending lists, including adoption
+from staged ingress and retirement before slot reuse. The summaries describe
+publication order. The fabric checks current age, placement, projected
+permits and wake reservations before using a summary to choose an aged turn.
+It uses the ordinary scan when the oldest operation cannot take the turn,
+when a pending operation needs a dynamic assessment, or after publication
+order wraps. The ledger commits and settles the selected operation under the
+existing ownership rules.
+
 `finish()` seals both views, is idempotent and can run concurrently with
 submission. It preserves accepted work and does not join. `join()` calls
 `finish()` and waits for accepted work, including receiver calls, and all

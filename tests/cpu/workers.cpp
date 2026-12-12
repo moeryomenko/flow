@@ -6,8 +6,10 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <cstdint>
 #include <cstdio>
 #include <cstdlib>
+#include <limits>
 #include <optional>
 #include <semaphore>
 #include <string_view>
@@ -137,6 +139,39 @@ struct fabric_test_access {
         return false;
 
     return true;
+  }
+
+  static auto aged_turn(fabric &owner,
+                        std::optional<std::size_t> committing_worker = {})
+      -> void const * {
+    std::lock_guard lock(owner.mutex_);
+
+    const admission::plan plan{admission::service_class::normal, {}, {}};
+
+    std::optional<fabric::pending_dispatch> committing;
+    if (committing_worker)
+      committing.emplace(*committing_worker, plan, std::nullopt);
+
+    fabric::readiness indexed;
+    owner.inspect(indexed, committing);
+
+    fabric::readiness full;
+
+    const auto wrapped = std::exchange(owner.publication_order_wrapped_, true);
+    owner.inspect(full, committing);
+    owner.publication_order_wrapped_ = wrapped;
+
+    if (indexed.turn != full.turn ||
+        (indexed.turn && indexed.turn_core != full.turn_core) ||
+        indexed.wake != full.wake)
+      std::abort();
+
+    return indexed.turn ? indexed.turn->occupied().item.context : nullptr;
+  }
+
+  static void move_publication_to_rollover(fabric &owner) noexcept {
+    std::lock_guard lock(owner.mutex_);
+    owner.publication_order_ = std::numeric_limits<std::uint64_t>::max();
   }
 };
 } // namespace sched_flow::cpu::workers
@@ -799,6 +834,74 @@ void bound_candidate_selection() {
 
   check(completed == order.size());
   check(order == std::array{4U, 1U, 2U, 0U, 3U, 5U});
+}
+
+void oldest_pending_summary() {
+  using enum admission::service_class;
+
+  using enum workers::publication;
+
+  using access = workers::fabric_test_access;
+
+  constexpr unsigned count = 134;
+
+  std::array<workers::slot, count + 2> slots{};
+
+  std::array cores{admission::core_state{1}, admission::core_state{1}};
+
+  const std::array lanes{workers::lane{0, true}, workers::lane{1, true}};
+
+  workers::service_policy service;
+
+  service.bypass = 1;
+  service.age = admission::tick{1ms};
+
+  workers::fabric fabric(slots, cores, lanes, {}, {}, 2, service, {});
+
+  std::array<event, count + 1> items{};
+
+  std::array<unsigned, count + 2> order{};
+
+  unsigned completed{};
+  for (unsigned i = 0; i != items.size(); ++i)
+    items[i] = {i, order, &completed};
+  for (unsigned i = 0; i != count; ++i) {
+    auto work = items[i].work(normal);
+
+    work.ready = i != 0;
+    if (i == 1)
+      work.core = 1;
+
+    check(fabric.publish(work) == accepted);
+  }
+
+  check(access::aged_turn(fabric) == nullptr);
+  check(fabric.drive(0, {}).progressed && order[0] == 2);
+  check(access::aged_turn(fabric) == &items[1]);
+  check(access::aged_turn(fabric, 1) == &items[3]);
+  check(fabric.ready(&items[0]));
+  // The oldest candidate can remain unaged after a dependency becomes ready.
+  check(access::aged_turn(fabric) == &items[1]);
+  check(fabric.drive(0, admission::tick{1ms}).progressed && order[1] == 0);
+
+  // Refill a retired identity through ingress, then remove the cached turn.
+  check(access::stage_and_adopt(fabric, items[2].work(normal)));
+  check(access::aged_turn(fabric) == &items[1]);
+  check(fabric.stop(&items[1]));
+  check(access::aged_turn(fabric) == &items[3]);
+  check(fabric.drive(0, admission::tick{1ms}).progressed && order[2] == 1);
+
+  check(items[1].result == workers::outcome::stopped);
+
+  access::move_publication_to_rollover(fabric);
+  check(fabric.publish(items.back().work(normal)) == accepted);
+  check(access::aged_turn(fabric) == &items[3]);
+
+  fabric.finish();
+  while (completed != order.size())
+    check(fabric.drive(1, admission::tick{1ms}).progressed);
+
+  check(fabric.drive(0, admission::tick{1ms}).retired);
 }
 
 void identity_collision_and_reuse() {
@@ -3749,6 +3852,8 @@ int main(int argc, char **argv) {
   bypass_eligibility_and_failed_commit();
 
   bound_candidate_selection();
+
+  oldest_pending_summary();
 
   identity_collision_and_reuse();
 

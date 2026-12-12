@@ -447,6 +447,48 @@ auto fabric::next_pending(std::size_t first, bool vector) const noexcept
   return vector ? std::min(task, queued(queue::vector).next(first)) : task;
 }
 
+auto fabric::oldest_pending() noexcept -> index {
+  const auto &tasks = queued(queue::task);
+  const auto &vectors = queued(queue::vector);
+
+  auto earliest = absent;
+
+  for (auto words = tasks.used_words | vectors.used_words; words != 0;
+       words &= words - 1) {
+    const auto word = std::countr_zero(words);
+    auto &oldest = oldest_pending_[word];
+
+    const auto mask = std::uint64_t{1} << word;
+    if ((oldest_pending_valid_ & mask) == 0) {
+      oldest = absent;
+
+      const auto base = word * index_set::word_bits;
+      for (auto bits = tasks.word(word) | vectors.word(word); bits != 0;
+           bits &= bits - 1) {
+        const auto candidate =
+            static_cast<index>(base + std::countr_zero(bits));
+        if (oldest == absent || slots_[candidate].occupied().order <
+                                    slots_[oldest].occupied().order)
+          oldest = candidate;
+      }
+
+      oldest_pending_valid_ |= mask;
+    }
+
+    if (earliest == absent ||
+        slots_[oldest].occupied().order < slots_[earliest].occupied().order)
+      earliest = oldest;
+  }
+
+  return earliest;
+}
+
+void fabric::advance_publication_order(std::size_t count) noexcept {
+  const auto previous = publication_order_;
+  publication_order_ += count;
+  publication_order_wrapped_ |= publication_order_ < previous;
+}
+
 void fabric::index_placement(index item, record const &entry,
                              bool insert) noexcept {
   if (!entry.item.core || core_groups_.next(1) == absent)
@@ -505,6 +547,8 @@ void fabric::set_queue(slot &item, queue destination) noexcept {
     return;
 
   const auto i = index_of(item);
+  if ((previous < queue::control) != (destination < queue::control))
+    oldest_pending_valid_ &= ~(std::uint64_t{1} << (i / index_set::word_bits));
 
   auto &owner = slots_[owner_of(i)];
   if (previous == queue::none || destination == queue::none)
@@ -697,8 +741,8 @@ publication fabric::reserve_publication(work const &item, bool realtime,
     ++ingress_count_;
   } else {
     set_queue(storage, pending_queue(storage.occupied()));
+    advance_publication_order(1);
 
-    ++publication_order_;
     ++occupied_;
   }
 
@@ -731,7 +775,7 @@ bool fabric::adopt_ingress(index_set &adopted) noexcept {
   }
 
   occupied_ += count;
-  publication_order_ += count;
+  advance_publication_order(count);
 
   return count != 0;
 }
@@ -1265,23 +1309,32 @@ bool fabric::prepare_incremental_readiness(readiness &state,
         (state.turn != nullptr && !ranks_before(entry, state.turn->occupied())))
       continue;
 
-    auto matching = useful_lanes_;
-
-    match_lanes(matching, entry);
-    for (auto worker = matching.next(); worker != absent;
-         worker = matching.next(worker + 1)) {
-      if (core_permits(state, worker) == 0)
-        continue;
-
-      state.turn = &candidate;
-
-      state.turn_core = lanes_[worker].core;
-      if (parked_lanes_.contains(worker))
-        break;
-    }
+    static_cast<void>(set_aged_turn(state, candidate));
   }
 
   return false;
+}
+
+bool fabric::set_aged_turn(readiness &state, slot &candidate) noexcept {
+  auto matching = useful_lanes_;
+  match_lanes(matching, candidate.occupied());
+
+  bool found = false;
+
+  for (auto worker = matching.next(); worker != absent;
+       worker = matching.next(worker + 1)) {
+    if (core_permits(state, worker) == 0)
+      continue;
+
+    state.turn = &candidate;
+    state.turn_core = lanes_[worker].core;
+    found = true;
+
+    if (parked_lanes_.contains(worker))
+      break;
+  }
+
+  return found;
 }
 
 void fabric::inspect(readiness &state,
@@ -1335,6 +1388,26 @@ void fabric::inspect(readiness &state,
     }
   }
 
+  // Static requests cannot add a refill deadline. The oldest request, if
+  // aged and runnable, also wins the full traversal's aged-turn selection.
+  // A younger request can age first, or fit when this candidate does not.
+  if (occupied_ >= 2 * index_set::word_bits && assessment_required_.empty() &&
+      state.extra_payload.empty() && !publication_order_wrapped_) {
+    if (state.global == 0)
+      return;
+
+    const auto oldest = oldest_pending();
+    if (oldest == absent)
+      return;
+
+    auto &candidate = slots_[oldest];
+
+    if (aged(candidate.occupied()) &&
+        payload_ready(candidate.occupied(), state) &&
+        set_aged_turn(state, candidate))
+      return;
+  }
+
   const auto pending = [&](std::size_t first) {
     return std::min(next_pending(first), state.extra_payload.next(first));
   };
@@ -1352,20 +1425,7 @@ void fabric::inspect(readiness &state,
     // Prefer a free compatible core serviced by a worker that is already
     // parked. If none are parked, preserve one place for the next eligible
     // driver. A saturated core does not claim unrelated global capacity.
-    auto matching = useful_lanes_;
-
-    match_lanes(matching, entry);
-    for (auto worker = matching.next(); worker != absent;
-         worker = matching.next(worker + 1)) {
-      if (core_permits(state, worker) == 0)
-        continue;
-
-      state.turn = &candidate;
-
-      state.turn_core = lanes_[worker].core;
-      if (parked_lanes_.contains(worker))
-        break;
-    }
+    static_cast<void>(set_aged_turn(state, candidate));
   }
 }
 
@@ -1742,7 +1802,9 @@ unsigned fabric::dispatch(selection selected, std::size_t worker,
       std::move(publisher).retire();
 
       entry.entered = logical_now_;
-      entry.order = publication_order_++;
+      entry.order = publication_order_;
+      advance_publication_order(1);
+
       entry.bypass = slot::paused_bypass;
 
       if (turns < turn_budget && try_continue_segment(entry, worker)) {
