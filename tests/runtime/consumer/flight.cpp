@@ -1740,8 +1740,18 @@ int parallel_managed_flight(int cpu, std::string_view name) {
       const auto metrics = runtime.metrics();
       const auto lost = metrics.trace_losses[static_cast<std::size_t>(lane)];
       check(count + lost == events.size());
-      for (auto const &event : std::span{events}.first(count))
+      std::array<unsigned, 3> transitions{};
+      for (auto const &event : std::span{events}.first(count)) {
         check(event.flow == *accepted && event.node >= 1 && event.node <= 3);
+        const auto first = sf::runtime_transition::admission_eligible;
+        const auto last = sf::runtime_transition::execution_ended;
+        check(event.transition >= first && event.transition <= last);
+        const auto bit = 1U << (static_cast<unsigned>(event.transition) -
+                                static_cast<unsigned>(first));
+        auto &seen = transitions[*event.node - 1];
+        check((seen & bit) == 0);
+        seen |= bit;
+      }
     }
   }
 
