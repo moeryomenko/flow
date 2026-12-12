@@ -1576,6 +1576,44 @@ struct bitmap_observation {
   }
 };
 
+void invalid_dispatch(void *context, sf::runtime_flow_result result) noexcept {
+  check(++*static_cast<unsigned *>(context) == 1);
+  check(result.nodes.size() == 1 &&
+        result.nodes[0].outcome == fl::outcome::failed &&
+        std::get<sf::cpu::dispatch_error>(result.nodes[0].detail) ==
+            sf::cpu::dispatch_error::invalid_bindings);
+}
+
+void exercise_dispatch_failure(sf::runtime &runtime,
+                               sf::memory::root_account &root) {
+  // The graph accepts both accesses, but the affine kernel rejects unequal
+  // lengths synchronously. The next graph needs every CPU slot.
+  alignas(64) std::array<float, 16> input{}, output{};
+  sf::memory::unit_slot source{root}, target{root};
+  const std::array promises{
+      sf::memory::reserve_request{
+          &source, std::as_writable_bytes(std::span{input}), 64, 64},
+      sf::memory::reserve_request{
+          &target, std::as_writable_bytes(std::span{output}), 64, 64}};
+  const std::array ranges{fl::access{0, 0, 64, read_only},
+                          fl::access{1, 0, 32, read_write}};
+  const std::array nodes{fl::node{cpu_route, ranges}};
+  auto kernel = sf::cpu::register_kernel(runtime.vector_scheduler(), {});
+  check(kernel.has_value());
+  const std::array<sf::runtime_stage, 1> stages{
+      sf::runtime_vector_stage{*kernel, 0, 1, {}, {2.0F, 1.0F}}};
+  unsigned deliveries{};
+  const fl::description plan{nodes, {}, {}, promises};
+  const sf::runtime_flow_completion finish{&deliveries, invalid_dispatch};
+  const auto accepted = runtime.try_submit(plan, stages, {}, finish);
+  check(accepted.has_value());
+  while (!deliveries) {
+    const auto progress = runtime.drive(sf::runtime_lane::io, 1);
+    check(progress == sf::runtime_progress::progress);
+  }
+  check(!runtime.metrics().managed_slot_occupied);
+}
+
 void exercise_completion_bitmap(sf::runtime &runtime) {
   const std::array nodes{fl::node{cpu_route, {}}, fl::node{cpu_route, {}},
                          fl::node{cpu_route, {}}, fl::node{cpu_route, {}},
@@ -1604,14 +1642,14 @@ void exercise_completion_bitmap(sf::runtime &runtime) {
     for (unsigned i = initial; i != 4; ++i)
       drive(cpu);
     check(seen.mask == 15 && !seen.deliveries);
-    for (;;) {
-      const auto usage = runtime.metrics().cpu;
-      if (!usage)
-        std::abort();
-      if (usage->occupied_slots)
-        break;
-      drive(io);
-    }
+    // Two turns consume all four results. Caller-driven dispatch still
+    // waits for a separate turn so the caller can seal after readiness.
+    drive(io);
+    const auto ready = runtime.metrics().cpu;
+    check(ready && !ready->occupied_slots);
+    drive(io);
+    const auto usage = runtime.metrics().cpu;
+    check(usage && usage->occupied_slots == 1);
     drive(cpu);
     while (!seen.deliveries)
       drive(io);
@@ -1688,6 +1726,7 @@ int parallel_managed_flight(int cpu, std::string_view name) {
   }
   auto &runtime = **owner;
   if (name == "parallel-bitmap-caller") {
+    exercise_dispatch_failure(runtime, root);
     exercise_completion_bitmap(runtime);
     runtime.request_shutdown(sf::shutdown_mode::drain);
     drive_to_retirement(runtime);
@@ -1950,8 +1989,8 @@ void drive_to_node_boundary(sf::runtime &runtime, fl::flow_handle accepted,
   std::array<sf::runtime_trace_event, sf::runtime_trace_capacity> trace{};
   for (;;) {
     check(std::chrono::steady_clock::now() < deadline);
-    // A single I/O turn consumes one managed node completion and publishes its
-    // successor's readiness. It cannot dispatch the successor in that turn.
+    // A caller-driven I/O turn stops after publishing readiness, before
+    // dispatching the successor.
     for (auto lane : {sf::runtime_lane::cpu, sf::runtime_lane::retirement,
                       sf::runtime_lane::io}) {
       const auto progress = runtime.drive(lane, 1);

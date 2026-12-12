@@ -118,7 +118,8 @@ auto validate_file_order(void *context, flow::description const &plan,
 
 void managed_flow::execution::publish_cpu_result() noexcept {
   auto &runtime = graph->runtime;
-  const auto bit = 1U << (this - graph->active.data());
+
+  const auto bit = slot_bit();
   graph->cpu_done.fetch_or(bit, std::memory_order_release);
   // The I/O owner may now reuse this node's execution storage.
   runtime.wake_io();
@@ -365,6 +366,8 @@ bool state::managed_turn(unsigned mode) noexcept {
     }
   }
 
+  bool progressed{};
+
   if (item.native_result) {
     auto const result = *item.native_result;
     auto &node = *std::exchange(item.file_active, nullptr);
@@ -379,25 +382,27 @@ bool state::managed_turn(unsigned mode) noexcept {
     else
       finish_managed_node(node, {flow::outcome::stopped});
 
-    return true;
+    progressed = true;
+  } else {
+    const auto consume = [&](unsigned index) noexcept {
+      auto &node = item.active[index];
+      const auto stop = node.kernel ? item.cancel.reason() : node.task_stop;
+      node.kernel.reset();
+      finish_managed_node(node, {node.cpu_outcome}, stop);
+
+      // Stop at readiness so dispatch need not wait for another owner turn.
+      return item.remaining && !item.ready_nodes &&
+             item.cancel.reason() == none;
+    };
+    progressed = drain_cpu_results(item.cpu_done, 2, consume);
   }
 
-  if (const auto done = item.cpu_done.load(std::memory_order_acquire)) {
-    // The slot stays owned until finish_managed_node records the payload.
-    // Clear only this bit before reuse. A later owner turn delivers the
-    // graph and releases managed_occupied after the receiver returns.
-    const auto index = static_cast<unsigned>(std::countr_zero(done));
-    auto &node = item.active[index];
-    // Read the reason after acquiring the CPU result. A runtime task can
-    // independently report stopped and has its own explicit attribution.
-    const auto stop = node.kernel ? item.cancel.reason() : node.task_stop;
-    node.kernel.reset();
-
-    item.cpu_done.fetch_and(~(1U << index), std::memory_order_relaxed);
-
-    finish_managed_node(node, {node.cpu_outcome}, stop);
-
-    return true;
+  if (progressed) {
+    // Caller-driven code can seal between readiness and dispatch. An owned
+    // turn can continue unless a failure or external stop needs applying.
+    if (config.agent_mode == runtime_agent_mode::caller_driven ||
+        (!item.cancel.applied && item.observe_stop(mode) != none))
+      return true;
   }
 
   if (!item.remaining) {
@@ -415,25 +420,22 @@ bool state::managed_turn(unsigned mode) noexcept {
     return true;
   }
 
-  unsigned cpu_active{};
-
-  bool progressed{};
-
-  for (auto &node : item.active) {
-    if (!node.stage)
-      continue;
-
-    cpu_active += node.stage->target().resource == flow::domain::cpu;
-
-    if (node.dispatched)
-      continue;
+  // At most one attempt per execution slot. Synchronous completion or a
+  // skipped node ends the turn, so a freed slot cannot cycle in this pass.
+  for (unsigned pending = item.pending_dispatch; pending;
+       pending &= pending - 1) {
+    const auto index = static_cast<unsigned>(std::countr_zero(pending));
+    auto &node = item.active[index];
 
     if (item.cancel.applied && node.useful()) {
       finish_managed_node(node, {flow::outcome::stopped});
       return true;
     }
 
-    progressed |= dispatch_managed_node(node);
+    if (dispatch_managed_node(node)) {
+      item.pending_dispatch &= ~(1U << index);
+      progressed = true;
+    }
 
     if (!node.stage)
       return true;
@@ -444,13 +446,11 @@ bool state::managed_turn(unsigned mode) noexcept {
     const auto id = static_cast<flow::node_id>(std::countr_zero(candidates));
 
     const bool native = item.domains[id] == flow::domain::io;
-    const bool control = item.domains[id] == flow::domain::control;
 
-    auto free = std::ranges::find_if(
-        item.active, [](auto const &node) { return !node.stage; });
-    if (!control && (free == item.active.end() ||
-                     (native ? item.file_active != nullptr
-                             : cpu_active == item.cpu_capacity)))
+    const bool control = item.domains[id] == flow::domain::control;
+    if (!control &&
+        (!item.free_slots || (native ? item.file_active != nullptr
+                                     : item.cpu_active == item.cpu_capacity)))
       continue;
 
     auto stage = roots.try_start(item.accepted, id);
@@ -469,7 +469,9 @@ bool state::managed_turn(unsigned mode) noexcept {
     }
 
     managed_flow::execution synchronous;
-    auto &node = control ? synchronous : *free;
+
+    const auto index = static_cast<unsigned>(std::countr_zero(item.free_slots));
+    auto &node = control ? synchronous : item.active[index];
 
     node.graph = &item;
     node.id = id;
@@ -478,9 +480,11 @@ bool state::managed_turn(unsigned mode) noexcept {
     if (control)
       return dispatch_managed_node(node);
 
-    cpu_active += !native;
+    item.free_slots &= ~(1U << index);
+    item.cpu_active += !native;
 
-    static_cast<void>(dispatch_managed_node(node));
+    if (!dispatch_managed_node(node))
+      item.pending_dispatch |= 1U << index;
 
     if (!node.stage)
       return true;
@@ -509,8 +513,16 @@ void state::finish_managed_node(managed_flow::execution &node,
 
   node.stage->finish(result.outcome);
   node.stage.reset();
-  node.dispatched = false;
   record_managed_terminal(node.id, result, stop, false);
+
+  // Control stages use a synchronous stack record, never an active slot.
+  const auto domain = item.domains[node.id];
+  if (domain != flow::domain::control) {
+    const auto bit = node.slot_bit();
+    item.pending_dispatch &= ~bit;
+    item.cpu_active -= domain == flow::domain::cpu;
+    item.free_slots |= bit;
+  }
 }
 
 void state::record_managed_terminal(flow::node_id id,
@@ -571,8 +583,6 @@ bool state::dispatch_managed_node(managed_flow::execution &node) noexcept {
 
   if (auto const *file = std::get_if<runtime_file_stage>(&binding)) {
     dispatch_managed_file(node, *file);
-
-    node.dispatched = true;
 
     return true;
   }
@@ -651,8 +661,6 @@ bool state::dispatch_managed_node(managed_flow::execution &node) noexcept {
   if (published != workers::publication::accepted)
     std::terminate();
 
-  node.dispatched = true;
-
   return true;
 }
 
@@ -725,8 +733,6 @@ bool state::dispatch_managed_vector(
   if (result == cpu::detail::kernel_publication::accepted) {
     if (prefetch && shape)
       prefetch->bind(*shape);
-
-    node.dispatched = true;
 
     return true;
   }
@@ -818,7 +824,8 @@ auto state::retire_file(managed_file_record &file) noexcept
 void state::finish_managed_flow() noexcept {
   auto &item = graph;
 
-  if (item.terminal_nodes != (1U << item.count) - 1)
+  if (item.free_slots != managed_flow::all_slots || item.pending_dispatch ||
+      item.cpu_active || item.terminal_nodes != (1U << item.count) - 1)
     std::terminate();
 
   for (std::size_t index = 0; index != item.file_count; ++index) {

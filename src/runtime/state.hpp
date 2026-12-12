@@ -10,6 +10,9 @@
 #include <sched-flow/ext/scope.hpp>
 #include <sched-flow/runtime.hpp>
 
+#include <atomic>
+#include <bit>
+#include <cstdint>
 #include <limits>
 #include <pthread.h>
 
@@ -32,6 +35,29 @@ inline constexpr flow::frontier_limits managed_limits{1, 16, 64, 64, 16};
 inline constexpr unsigned managed_parallelism = 4;
 static_assert(managed_limits.nodes < std::numeric_limits<unsigned>::digits);
 static_assert(managed_parallelism <= managed_limits.nodes);
+
+// Only the owner releases slots. Each acquire selects a current publication,
+// never a snapshot retained across reuse. Clearing a bit acknowledges the
+// event, but the stage still owns its slot until consume finishes it.
+inline bool drain_cpu_results(std::atomic<unsigned> &done, unsigned budget,
+                              auto consume) noexcept {
+  bool progressed{};
+
+  for (unsigned i = 0; i != budget; ++i) {
+    const auto pending = done.load(std::memory_order_acquire);
+    if (!pending)
+      break;
+
+    const auto index = static_cast<unsigned>(std::countr_zero(pending));
+    done.fetch_and(~(1U << index), std::memory_order_relaxed);
+
+    progressed = true;
+    if (!consume(index))
+      break;
+  }
+
+  return progressed;
+}
 
 extern thread_local runtime_control *active_runtime;
 
@@ -243,6 +269,9 @@ struct managed_flow {
     [[nodiscard]] bool useful() const noexcept {
       return graph->kinds[id] == flow::stage_kind::useful;
     }
+    [[nodiscard]] unsigned slot_bit() const noexcept {
+      return 1U << static_cast<unsigned>(this - graph->active.data());
+    }
     void publish_cpu_result() noexcept;
 
     managed_flow *graph{};
@@ -251,7 +280,6 @@ struct managed_flow {
     std::optional<vector_work> kernel;
     flow::outcome cpu_outcome{};
     io::stop_reason task_stop{};
-    bool dispatched{};
   };
 
   state &runtime;
@@ -289,6 +317,13 @@ struct managed_flow {
   unsigned ready_nodes{};
   unsigned terminal_nodes{};
   unsigned handled_failures{};
+  // Owner-only. A busy CPU publication keeps its slot and capacity charge.
+  static constexpr unsigned all_slots = (1U << managed_parallelism) - 1;
+  static_assert(managed_parallelism <=
+                std::numeric_limits<std::uint8_t>::digits);
+  std::uint8_t free_slots{all_slots};
+  std::uint8_t pending_dispatch{};
+  std::uint8_t cpu_active{};
   execution *file_active{};
   std::optional<native::native_transfer> transfer;
   std::optional<native::transfer_outcome> native_result;

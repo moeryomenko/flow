@@ -65,6 +65,54 @@ int owner_results() {
   work.may_wait = true;
 
   require(!work.pending() && !work.deadline()); // Notification-only wait.
+  // Publish a second payload after the owner clears the only bit, while
+  // its first completion is still being processed. No repair wake is needed.
+  cpu_done.store(1, std::memory_order_release);
+
+  std::atomic<bool> cleared{};
+
+  unsigned payload{};
+  std::jthread publish{[&] {
+    cleared.wait(false);
+
+    payload = 42;
+
+    require(cpu_done.fetch_or(2, std::memory_order_release) == 0);
+    cpu_done.notify_one();
+  }};
+
+  unsigned consumed{};
+  require(dev::drain_cpu_results(cpu_done, 2, [&](unsigned index) {
+    require(index == consumed++);
+    if (!index) {
+      cleared.store(true);
+      cleared.notify_one();
+
+      cpu_done.wait(0, std::memory_order_relaxed);
+    } else {
+      require(payload == 42);
+    }
+
+    return true;
+  }));
+
+  publish.join();
+
+  require(consumed == 2 && !work.pending());
+
+  cpu_done.store(15, std::memory_order_release);
+
+  consumed = 0;
+  const auto next = [&](unsigned index) {
+    require(index == consumed++);
+    return true;
+  };
+  require(dev::drain_cpu_results(cpu_done, 2, next));
+  require(cpu_done.load() == 12 && work.pending());
+  require(dev::drain_cpu_results(cpu_done, 2, next));
+
+  require(consumed == 4 && !work.pending());
+
   work.wait_until = native::clock::now();
 
   require(!work.pending());
@@ -77,6 +125,49 @@ int owner_results() {
             error == EOPNOTSUPP);
     return 77;
   }
+  // Stall the first notifier after publication. A second result before
+  // the last clear shares the pending interval. The park predicate must
+  // see both even before a write, and a late wake must not consume reuse.
+  std::atomic<bool> release{};
+  std::jthread delayed{[&] {
+    require(cpu_done.fetch_or(1, std::memory_order_release) == 0);
+    cpu_done.notify_one();
+
+    release.wait(false);
+
+    require(ring.notify());
+  }};
+  cpu_done.wait(0);
+  require(cpu_done.fetch_or(2, std::memory_order_release) == 1);
+
+  require(ring.run_one(work) == native::turn_result::active);
+
+  consumed = 0;
+
+  require(dev::drain_cpu_results(cpu_done, 2, next));
+
+  require(consumed == 2 && !work.pending());
+
+  require(cpu_done.fetch_or(1, std::memory_order_release) == 0);
+
+  const auto before = ring.wake_events();
+
+  release.store(true);
+  release.notify_one();
+
+  delayed.join();
+
+  for (unsigned i = 0; i != 256 && ring.wake_events() == before; ++i)
+    require(ring.run_one(work) == native::turn_result::active);
+
+  require(ring.wake_events() > before && work.pending());
+
+  consumed = 0;
+
+  require(dev::drain_cpu_results(cpu_done, 2, next));
+
+  require(consumed == 1 && !work.pending());
+
   for (bool task : {true, false}) {
     // The managed scan happened before the producer published its result.
     // An expired wait makes an unintended park decision observable.

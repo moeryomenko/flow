@@ -271,13 +271,27 @@ edges; the runtime settles the CPU permit or retires the native request
 before authorizing the next affected node. No node can append new nodes
 or obtain a fresh public association during drain.
 
-The I/O owner decrements dependency counts after terminal publication and
-selects from the ready-node bitmap. It retains each active stage until the
-native completion or CPU result arrives. Each CPU callback publishes its
-own completion bit before notifying the owner. The owner acquires that
-bit before reading the result or recycling its execution slot. The FLOW
-gate validates hazards and materializes leases before publication to an
-execution domain. Permissions, modeled traffic and device capacity still
+The I/O owner records node results, decrements dependency counts and
+selects from the ready-node bitmap. Each turn handles one native result
+or up to two CPU results. It stops draining at readiness. Runtime-owned
+execution can dispatch successors in that turn. Caller-driven execution
+preserves the opportunity to seal before the next dispatch turn.
+A dispatch pass tries each available slot at most once.
+A synchronous completion ends the pass. Scheduled work and
+native service still get a turn before the next managed pass.
+
+The owner tracks free slots, pending dispatch and occupied CPU capacity.
+A busy submission retains its stage and its capacity charge. Each CPU
+callback publishes its result with a release operation on the slot bit.
+It can use only the retained runtime for the notification that follows.
+The owner acquires the current bitmap before each selection and clears
+just the selected bit. The slot stays occupied until the stage finishes
+and the owner records its payload under the logical node ID. Terminal
+delivery runs on a separate turn. The graph remains occupied through
+receiver return.
+
+The FLOW gate validates hazards and materializes leases before publication
+to an execution domain. Permissions, modeled traffic and device capacity still
 come from the existing admission paths.
 
 A useful node failure with a declared downstream `after_terminal` path
