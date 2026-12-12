@@ -105,6 +105,13 @@ driver retires at that observation and no further operation may start on it.
 Coordinate external submitters accordingly. A second `run()` or submission
 after retirement violates the contract and terminates.
 
+The loop mutex protects queue publication, the finish predicate and driver
+retirement. The driver releases it before invoking a receiver. The
+condition variable checks the queue and finish predicate under the same
+mutex, so a signal can race the start of the wait without losing progress.
+Build all translation units that use `run_loop` against the same
+Sched-Flow headers. Its private storage layout can change between builds.
+
 The loop destructor does not call `finish()`, drive work, or join a thread.
 Ensure no driver or submitter is still using the loop before destroying it.
 An unused loop needs no call to `run()`; destruction with queued work

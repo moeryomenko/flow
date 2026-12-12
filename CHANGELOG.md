@@ -5,6 +5,10 @@
 - Settle empty hosted scheduling segments within their admission turn
   while delivering receivers outside the worker fabric gate.
 
+- Use a mutex and condition variable for hosted `run_loop` waits to
+  keep queue and finish notifications synchronized. The private storage
+  layout changed. Rebuild translation units that use the loop.
+
 - Add opt-in adaptive scheduler cache credit with worker and shared resources,
   pressure handling, and backlog diagnostics.
 

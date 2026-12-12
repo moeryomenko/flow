@@ -267,13 +267,19 @@ void wait_across_threads() {
   ex::run_loop remote;
   std::jthread worker([&] { remote.run(); });
 
-  auto caller = std::this_thread::get_id();
-  auto work =
-      ex::schedule(remote.get_static_scheduler()) | ex::then([&]() noexcept {
-        remote.finish();
-        return std::this_thread::get_id() != caller;
-      });
-  check(wait::sync_wait(std::move(work)) == std::tuple{true});
+  const auto caller = std::this_thread::get_id();
+
+  const auto scheduler = remote.get_static_scheduler();
+  for (unsigned expected = 0; expected != 256; ++expected) {
+    auto work =
+        ex::schedule(scheduler) | ex::then([caller, expected]() noexcept {
+          check(std::this_thread::get_id() != caller);
+          return expected;
+        });
+    check(wait::sync_wait(std::move(work)) == std::tuple{expected});
+  }
+
+  remote.finish();
 }
 
 #ifndef TEST_WITHOUT_EXCEPTIONS

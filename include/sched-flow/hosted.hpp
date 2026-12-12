@@ -6,6 +6,7 @@
 
 #include <atomic>
 #include <chrono>
+#include <condition_variable>
 #include <concepts>
 #include <cstddef>
 #include <cstdint>
@@ -448,16 +449,26 @@ public:
   auto get_static_scheduler() noexcept { return scheduler_handle<true>{*this}; }
 
   void run() noexcept {
-    {
-      const std::lock_guard lock(mutex_);
+    std::unique_lock lock(mutex_);
 
-      if (std::exchange(run_called_, true)) {
-        std::terminate();
-      }
+    if (std::exchange(run_called_, true)) {
+      std::terminate();
     }
 
-    while (auto *item = pop()) {
+    for (;;) {
+      changed_.wait(lock, [this] { return finishing_ || !ready_.empty(); });
+
+      auto *item = ready_.pop();
+      if (!item) {
+        retired_ = true;
+        return;
+      }
+
+      lock.unlock();
+
       item->execute(*item);
+
+      lock.lock();
     }
   }
 
@@ -466,7 +477,7 @@ public:
 
     finishing_ = true;
 
-    wake_driver();
+    changed_.notify_one();
   }
 
 private:
@@ -536,11 +547,6 @@ private:
     run_loop *loop_;
   };
 
-  void wake_driver() noexcept {
-    wake_.store(1, std::memory_order_relaxed);
-    wake_.notify_one();
-  }
-
   void submit(detail::hosted_work &item) noexcept {
     const std::lock_guard lock(mutex_);
 
@@ -549,34 +555,12 @@ private:
     }
 
     ready_.push(item);
-    wake_driver();
+    changed_.notify_one();
   }
 
-  detail::hosted_work *pop() noexcept {
-    for (;;) {
-      {
-        const std::lock_guard lock(mutex_);
-
-        if (auto *item = ready_.pop()) {
-          return item;
-        }
-
-        if (finishing_) {
-          retired_ = true;
-          return nullptr;
-        }
-        // Only the driver clears this flag, and only after checking both
-        // wake predicates under the same lock as publication and finish.
-        wake_.store(0, std::memory_order_relaxed);
-      }
-
-      wake_.wait(0, std::memory_order_relaxed);
-    }
-  }
-
-  detail::hosted_mutex mutex_;
+  std::mutex mutex_;
+  std::condition_variable changed_;
   detail::hosted_queue ready_;
-  std::atomic<unsigned int> wake_{0};
   bool run_called_ = false;
   bool finishing_ = false;
   bool retired_ = false;
