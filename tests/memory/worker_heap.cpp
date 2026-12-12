@@ -303,6 +303,14 @@ int main() {
     m::worker_heap_control control(*reservation, directory, one_slab);
     m::worker_heap heap(control, &owner);
 
+    // A conflicting entry rolls back the refill. With one descriptor,
+    // the next allocation can succeed only if the failed slot is reusable.
+    check(directory.insert(reservation->range().data(), 16384, &conflict));
+
+    check(!heap.allocate(4096, 4096));
+
+    check(directory.erase(reservation->range().data(), 16384, &conflict));
+
     std::vector<void *> full;
 
     while (auto p = heap.allocate(4096, 4096)) {

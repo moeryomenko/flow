@@ -37,6 +37,8 @@ once it owns the resource gate. The switch is one-way. Refill takes the
 resource gate before the class gate and charges the same byte grant
 across all classes. Cached allocations and returns need only the class
 gate after the switch. Release a class gate before requesting a refill.
+Class gates are 64-byte aligned to reduce cache-line contention between
+different size classes on CPUs with 64-byte cache lines.
 A live allocation identifies a published fixed slab whose class and
 directory entry stay stable through the return, regardless of which
 thread frees it. Adaptive maintenance continues to own the shared heap

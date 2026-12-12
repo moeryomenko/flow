@@ -79,7 +79,11 @@ struct scheduler_resource::state {
   std::unique_ptr<detail::slab_directory> directory;
   std::unique_ptr<detail::worker_heap_control> control;
   std::unique_ptr<detail::worker_heap> heap;
-  std::array<std::mutex, detail::slab_class_count> classes;
+  // Keep the independently contended size classes on separate cache lines.
+  struct alignas(64) class_gate {
+    std::mutex mutex;
+  };
+  std::array<class_gate, detail::slab_class_count> classes;
   std::atomic<bool> striped{};
 #endif
   std::mutex mutex;
@@ -356,7 +360,7 @@ scheduler_resource::try_allocate(std::size_t bytes, std::size_t alignment,
     if (state_->striped.load(std::memory_order_acquire)) {
       if (const auto cls = detail::slab_class_for(bytes, alignment)) {
         auto &control = *state_->control;
-        auto &gate = state_->classes[cls->index];
+        auto &gate = state_->classes[cls->index].mutex;
         {
           std::lock_guard lock(gate);
 
@@ -409,7 +413,7 @@ void scheduler_resource::deallocate(void *p, std::size_t bytes,
     // resource destruction. A live block protects its published entry.
     auto *slab =
         static_cast<detail::worker_slab *>(state_->directory->lookup_locked(p));
-    std::lock_guard lock(state_->classes[slab->class_index]);
+    std::lock_guard lock(state_->classes[slab->class_index].mutex);
     state_->control->deallocate_slab(slab, p, bytes);
 
     return;
