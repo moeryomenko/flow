@@ -447,6 +447,37 @@ auto fabric::next_pending(std::size_t first, bool vector) const noexcept
   return vector ? std::min(task, queued(queue::vector).next(first)) : task;
 }
 
+void fabric::update_oldest(index i, std::uint64_t order,
+                           bool inserting) noexcept {
+  const auto word = i / index_set::word_bits;
+  const auto mask = std::uint64_t{1} << word;
+  auto &oldest = oldest_pending_[word];
+
+  const auto &tasks = queued(queue::task);
+  const auto &vectors = queued(queue::vector);
+
+  if (inserting) {
+    if (!((tasks.used_words | vectors.used_words) & mask)) {
+      oldest = i;
+      oldest_pending_valid_ |= mask;
+    } else if ((oldest_pending_valid_ & mask) &&
+               order < slots_[oldest].occupied().order) {
+      oldest = i;
+    }
+  } else if ((oldest_pending_valid_ & mask) && oldest == i) {
+    // Adjacent slots often hold successive publications. Only the exact
+    // next order proves a new minimum. Otherwise repair lazily on lookup.
+    const auto offset = i % index_set::word_bits;
+    if (offset + 1 < index_set::word_bits &&
+        ((tasks.word(word) | vectors.word(word)) &
+         (std::uint64_t{2} << offset)) &&
+        slots_[i + 1].occupied().order == order + 1)
+      oldest = static_cast<index>(i + 1);
+    else
+      oldest_pending_valid_ &= ~mask;
+  }
+}
+
 auto fabric::oldest_pending() noexcept -> index {
   const auto &tasks = queued(queue::task);
   const auto &vectors = queued(queue::vector);
@@ -547,8 +578,15 @@ void fabric::set_queue(slot &item, queue destination) noexcept {
     return;
 
   const auto i = index_of(item);
-  if ((previous < queue::control) != (destination < queue::control))
-    oldest_pending_valid_ &= ~(std::uint64_t{1} << (i / index_set::word_bits));
+
+  if ((previous < queue::control) != (destination < queue::control)) {
+    // Direct publication charges occupancy after linking the new slot.
+    if (occupied_ + 1 < cache_threshold || publication_order_wrapped_)
+      oldest_pending_valid_ &=
+          ~(std::uint64_t{1} << (i / index_set::word_bits));
+    else
+      update_oldest(i, entry.order, destination < queue::control);
+  }
 
   auto &owner = slots_[owner_of(i)];
   if (previous == queue::none || destination == queue::none)
@@ -1391,7 +1429,7 @@ void fabric::inspect(readiness &state,
   // The cache covers both static and assessed pending slots. An aged,
   // runnable minimum wins regardless of class. If it cannot run, a
   // younger candidate may still fit or have aged first.
-  if (occupied_ >= 2 * index_set::word_bits && state.extra_payload.empty() &&
+  if (occupied_ >= cache_threshold && state.extra_payload.empty() &&
       !publication_order_wrapped_) {
     if (state.global == 0 && assessment_required_.empty())
       return;

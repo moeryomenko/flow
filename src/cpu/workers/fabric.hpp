@@ -337,6 +337,7 @@ private:
   [[nodiscard]] auto queued(queue kind) const noexcept -> index_set const &;
   [[nodiscard]] auto next_pending(std::size_t first,
                                   bool vector = true) const noexcept -> index;
+  void update_oldest(index i, std::uint64_t order, bool inserting) noexcept;
   [[nodiscard]] auto oldest_pending() noexcept -> index;
   void advance_publication_order(std::size_t count) noexcept;
   [[nodiscard]] bool set_aged_turn(readiness &state, slot &candidate) noexcept;
@@ -454,6 +455,7 @@ private:
   std::size_t live_grants_{};
   std::uint64_t publication_order_{};
   std::uint64_t bypass_epoch_{};
+  static constexpr auto cache_threshold = 2 * index_set::word_bits;
   // Cached minima of the task/vector queue union. Eligibility is checked
   // against the current projection every time a cached slot is consulted.
   std::array<index, index_set::word_count> oldest_pending_{};

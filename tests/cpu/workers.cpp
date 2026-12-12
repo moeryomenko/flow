@@ -141,6 +141,15 @@ struct fabric_test_access {
     return true;
   }
 
+  static auto cached_first_word(fabric &owner) -> void const * {
+    std::lock_guard lock(owner.mutex_);
+
+    if (!(owner.oldest_pending_valid_ & 1U))
+      return nullptr;
+
+    return owner.slots_[owner.oldest_pending_[0]].occupied().item.context;
+  }
+
   static auto aged_turn(fabric &owner,
                         std::optional<std::size_t> committing_worker = {})
       -> void const * {
@@ -944,16 +953,23 @@ void oldest_pending_summary(bool mixed) {
   }
 
   check(access::aged_turn(fabric) == nullptr);
+  check(access::cached_first_word(fabric) == &items[1]);
+  // Removing a younger operation preserves the minimum on the other core.
   check(fabric.drive(0, {}).progressed && order[0] == 2);
+  check(access::cached_first_word(fabric) == &items[1]);
   check(access::aged_turn(fabric) == &items[1]);
   check(access::aged_turn(fabric, 1) == &items[3]);
   check(fabric.ready(&items[0]));
+  check(access::cached_first_word(fabric) == &items[0]);
   // The oldest candidate can remain unaged after a dependency becomes ready.
   check(access::aged_turn(fabric) == &items[1]);
   check(fabric.drive(0, admission::tick{1ms}).progressed && order[1] == 0);
 
-  // Refill a retired identity through ingress, then remove the cached turn.
+  // The next slot holds the immediately following publication.
+  check(access::cached_first_word(fabric) == &items[1]);
+  // Reusing slot 2 breaks adjacency. Removing slot 1 must find slot 3.
   check(access::stage_and_adopt(fabric, items[2].work(normal)));
+  check(access::cached_first_word(fabric) == &items[1]);
   check(access::aged_turn(fabric) == &items[1]);
   check(fabric.stop(&items[1]));
   check(access::aged_turn(fabric) == &items[3]);

@@ -51,9 +51,14 @@ global capacity. Dependency work retries on `ready()`.
 
 At 128 or more occupied slots the fabric can use the minimum publication
 order across pending task and vector words, including dynamically assessed
-requests. The gate protects word membership and invalidates a word on
-entry or exit. Assessment, recall and wake reservations precede this
-shortcut. Only an aged, funded minimum with compatible capacity can win.
+requests. Under the gate, insertion compares the new order with a valid
+minimum. Removing the minimum can advance to an adjacent pending slot in
+the same word only when its order is exactly one greater. A gap requires
+lazy recomputation. Direct publication links before charging occupancy,
+so maintenance starts one slot below the lookup threshold. Staged adoption
+can cross the threshold with invalid words, which the first lookup repairs.
+Assessment, recall and wake reservations precede this shortcut.
+Only an aged, funded minimum with compatible capacity can win.
 The assessment bitmap still supplies refill times after accumulation is
 known. Extra projected payloads, wrapped publication order and a blocked
 or unaged minimum require the full traversal. Bypass rebasing changes

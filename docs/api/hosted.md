@@ -157,15 +157,19 @@ locks. A receiver can reenter the pool and must supply its own synchronization
 for concurrent calls on different workers.
 
 The shared CPU fabric may summarize the oldest pending slot in each populated
-bitmap word. The fabric gate owns these summaries. It invalidates a word
-when a task or vector enters or leaves the pending lists, including adoption
-from staged ingress and retirement before slot reuse. The summaries describe
-publication order. The fabric checks current age, placement, projected
-permits and wake reservations before using a summary to choose an aged turn.
-It uses the ordinary scan when the oldest operation cannot take the turn,
-when a pending operation needs a dynamic assessment, or after publication
-order wraps. The ledger commits and settles the selected operation under the
-existing ownership rules.
+bitmap word. The fabric gate updates these summaries when pending membership
+changes, including staged adoption and slot reuse. At high occupancy, an
+earlier insertion replaces the minimum and removing a younger slot preserves
+it. On removal of the minimum, an adjacent pending slot in the same word can
+replace it only if its publication order is exactly one greater. Otherwise
+the next lookup rescans the word. Publication order wrap disables this
+shortcut independently of bypass epoch rebasing.
+
+The fabric checks age, placement, projected permits and wake reservations
+before using a minimum. It still assesses dynamic requests and records
+refill deadlines. A blocked or unaged minimum, extra projected payloads
+or wrapped order require ordinary traversal. The ledger commits and
+settles the selected operation under the existing ownership rules.
 
 `finish()` seals both views, is idempotent and can run concurrently with
 submission. It preserves accepted work and does not join. `join()` calls
