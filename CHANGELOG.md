@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Add `runtime::submit_flow(runtime_flow_submission_view)` and copyable
+  `runtime_flow_report` and `runtime_flow_failure` results. Sender continuations
+  can reuse the managed slot. Raw callbacks retain their original timing.
+  Rebuild consumers and query runtime backing sizes again.
+- Recognize user pipe closures even when they shadow the inherited alias.
+  Forward I/O scheduling errors as declared for checked transitions.
+
 - Settle empty hosted scheduling segments within their admission turn
   while delivering receivers outside the worker fabric gate.
 

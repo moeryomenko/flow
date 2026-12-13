@@ -8,6 +8,33 @@ They implement the leaf and domain subset of [P2300R10] selected by
 `completion_signature_transforms` under `partial_modules.execution`. It
 records `R10-NC23` as the profile basis and `A1` and `A2` as profile amendments.
 
+## Partial R10-NC23 status
+
+| Status | Boundary |
+|---|---|
+| Implemented and tested | Direct and bound inline adaptors, pipe composition, dependent `let_*`, scheduling transitions, fan-in and synchronous consumers. The optional [managed source](runtime.md#composing-managed-flows) uses the same protocol. |
+| Profile amendments | A1 forwards payloads using C++23 categories. A2 preserves exact environment categories in typed signature discovery. |
+| Excluded | Coroutine fallback, arbitrary aggregate decomposition beyond the documented C++23 mechanisms, and later proposal changes. |
+| Unresolved | Full profile qualification and interoperability with external execution libraries. Each external library needs a separately versioned and tested adapter. A namespace alias cannot translate completion tags, marker types, environments or stop protocols. |
+
+### Extending pipes
+
+Publicly and unambiguously inherit from exactly one `sender_adaptor_closure<C>`
+with your own type `C`. The type must qualify as a closure without also
+modeling a sender. No nested alias is required. Shadowing the inherited
+`sender_adaptor_closure_type` is harmless. Invocation with the supplied
+sender must produce a sender and meet the active exception constraints.
+Composition stores decayed copies or moves. It invokes neither closure
+until applied. An lvalue composition can be reused if its operands support
+lvalue invocation. Consume move-only captures with `std::move`.
+
+Use `starts_on(scheduler, source)`, `when_all(a, b)` and
+`sched_flow::this_thread::sync_wait(work)` in function-call form.
+`when_all` starts branches without creating threads. See the
+[scheduled example](../../examples/scheduling.cpp) for independent drivers.
+
+## Protocol declarations
+
 | Declaration | Contract |
 |---|---|
 | `receiver_t`, `sender_t`, `scheduler_t`, `operation_state_t` | Opt in with the nested type `receiver_concept`, `sender_concept`, `scheduler_concept`, or `operation_state_concept`, respectively. The alias names the corresponding marker or a public unambiguous derived type. |
@@ -65,9 +92,8 @@ domain and the domain of its current scheduler before falling back to
 `default_domain`. Incompatible completion-scheduler domain types provide no
 common candidate. Selection does not evaluate query values. It still
 diagnoses a considered query that violates a nonthrowing or scheduler-result
-mandate. The selected domain type is default-constructed. R10's late
-destination-scheduler selection for expressions tagged `continues_on_t`
-is reserved for that adaptor; this slice does not provide `continues_on`.
+mandate. The selected domain type is default-constructed. For `continues_on_t`, late selection
+uses the destination scheduler's domain.
 
 Domain objects are passed by value. Recursive type-changing steps copy the
 domain. A reference returned by a transform must stay valid for its

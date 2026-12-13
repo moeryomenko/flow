@@ -223,6 +223,107 @@ credits). It does not project refill through the time of the metrics read.
 `cpu->modeled_traffic` reports the ledger's observe-mode shadow counters;
 fixed-mode spending is not included in those counters.
 
+## Composing managed flows
+
+`runtime::submit_flow(runtime_flow_submission_view) const noexcept` returns
+a lazy, movable, single-shot sender. Supply the same explicit FLOW description,
+stage bindings and optional files as for `try_submit`. Keep the arrays in
+stable storage. See the [complete program](../../examples/managed.cpp).
+
+```cpp
+namespace ex = sched_flow::execution;
+auto work = rt.submit_flow(first)
+          | ex::let_value([&](sched_flow::runtime_flow_report &report) {
+              inspect(report);
+              return rt.submit_flow(second);
+            });
+auto result = sched_flow::this_thread::sync_wait(std::move(work));
+```
+
+Wait only on an external management thread with independent runtime drivers.
+Never wait on a lane or join from a receiver. Request shutdown and join from
+management. With exceptions, the default wait can throw either typed error.
+Without exceptions, use nonthrowing `then` and `upon_error` to normalize
+success and both errors to one value type before waiting, as in the example.
+For checked STATIC child operations use [static storage](static.md)
+with the existing preparation constraints.
+
+### Borrowing and transfer
+
+| Input | Lifetime |
+|---|---|
+| `plan` nodes, nested accesses, edges, bindings, future records, `stages`, `files` | Keep stable from construction through return of the submission call inside `start`. Keeping them through start return is sufficient for direct use. When composing, cover the actual child start too. Early terminal delivery alone never ends this borrow. |
+| Task context pointers | Keep targets alive through execution and terminal completion. Synchronize shared accesses. |
+| Bound leases and transfer sources | Keep lease objects stable through admission. Only accepted transfers consume them under FLOW rules. |
+| Backing, arenas, units, accounts and reclamation domains | Respect the independent memory contract through execution and final retained lease release. |
+| Native descriptors | Keep open and unchanged until admission decides ownership. A copied wrapper neither duplicates nor owns a descriptor. Acceptance transfers cleanup to the runtime. |
+| Stop source | Keep alive through all accepted cancellation uses and terminal completion. |
+| `runtime_control` | Keep alive until `idle()` permits destruction, including independent sender and operation references. |
+
+Construct a fresh sender only with valid resources. Connect an rvalue to a
+nonthrowing receiver with nonthrowing construction, destruction and environment
+queries. Start the immovable operation once. Destroying an unstarted sender or
+operation releases its captures and control reference without transferring
+resources. Serialize moves, connection, start and destruction of each object.
+Terminal entry permits destruction of the operation. Separate submissions
+follow the normal concurrent admission rules.
+
+### Channels and owned results
+
+| Observation | Completion | Ownership |
+|---|---|---|
+| Already stopped at the precheck | `set_stopped()` | No offer or transfer |
+| Rejection | `set_error(flow::flow_error)` | Original error, caller retains inputs |
+| All nodes successful and no close error | `set_value(runtime_flow_report)` | Owning result |
+| Failed node or file close error | `set_error(runtime_flow_failure)` with `kind == runtime_flow_failure_kind::failed` | Full `report` including effects |
+| Otherwise any stopped node | Same envelope with `runtime_flow_failure_kind::cancelled` | Full `report` including cleanup |
+
+The receiver environment must supply `never_stop_token` (the default) or
+`inplace_stop_token`. Check the actual token type of a scope adaptor.
+After acceptance cancellation is cooperative and local to this flow. A late
+request cannot change observed success. Failure wins over stop, even after
+successful `after_terminal` cleanup. Accepted cancellation can follow committed
+I/O, so it preserves effects and leases for `upon_error` or `let_error`.
+
+The default report is empty. `identity` is a historical handle. `nodes()`,
+`future()` and `file_close_errors()` span the used entries in original node,
+request and descriptor order. Unmaterialized futures are empty leases.
+Views refer to that report's inline storage. Reacquire them after moving the
+report. Copies share lease data and its original logical charge. Synchronize
+shared data access and mutations. Copies and moves are nonthrowing. Reports
+and copyable failure envelopes can outlive slot reuse, join and owner
+destruction subject to the memory lifetimes above.
+
+### Placement, retirement and limits
+
+Precheck and rejection can complete inline. Accepted delivery runs on the
+I/O owner. The source advertises no completion scheduler. Plain `then` can
+run on that owner. For heavy work use `continues_on` with a CPU scheduler.
+A failed transition can replace the prior completion, even after effects.
+
+Submission retains control independently of the public operation. It finishes
+reading descriptors before publishing readiness. Only rejection accesses the
+operation after submission. On the owner, after native retirement and closes,
+the runtime copies results and moves leases, detaches the registration and
+scope association, clears graph resources and observation state, and releases
+the slot before entering the receiver outside locks. The owner retains the
+scope obligation through receiver return. Its remaining work uses lane state
+and the detached association. Raw callbacks still hold the slot through return.
+
+This permits same-runtime `let_value` while roots are open. A competing root
+can take the single slot. `when_all` adds no capacity. The predecessor
+arguments remain alive throughout the child operation. Inspect by reference
+and explicitly reset or transfer retained leases if the next admission needs
+their budget. Destroying a by-value copy leaves the retained argument intact.
+After sealing, accepted work drains and a new root gets `roots_sealed`.
+
+The factory and connection perform no submission, allocation, thread creation
+or wait. Start uses bounded nonblocking admission. Report capture,
+classification and delivery preparation use fixed storage without heap
+allocation or scheduling another root. Destruction follows control and lease
+release rules without shutdown or join. User callbacks, enclosing HOSTED
+adaptors, transitions and exception mapping retain their own costs.
+
 ## Application-declared managed flows
 
 To run a native provider task with an explicit unload gate, see
@@ -330,7 +431,7 @@ flow backing.
   scheduling or admission lock, and owners never wait for them.
   Each ledger sample is exact when present; the results do not form one
   transaction across owners. `active_flows` excludes receiver callbacks
-  after FLOW retirement; `managed_slot_occupied` includes the callback tail.
+  after FLOW retirement; `managed_slot_occupied` includes the raw callback tail and excludes detached sender delivery.
   `runtime_cpu_usage` reports occupied slots, active permits, deliveries,
   root token balances and declared traffic charged by CPU admission.
   `runtime_cpu_charge` separates modeled read lines, write work, irregular
@@ -338,15 +439,15 @@ flow backing.
   of the corresponding modeled unit, in the same order. No value estimates
   physical cache or DRAM traffic. `runtime_device_usage` reports held
   request permits and bytes, including admission before SQ commitment.
-- `runtime_offer_metrics` covers each `try_submit` attempt and every start
+- `runtime_offer_metrics` covers each `try_submit` attempt, each `submit_flow` start past the stop precheck and every start
   of `transform_file`, including offers rejected after root seal. Late
-  starts on sealed or stale sender handles complete with `closed` and
+  `transform_file` starts on sealed or stale handles complete with `closed` and
   record the rejection in the independently retained runtime control.
   Ordinary CPU scheduling, standalone I/O timers and quiescence waits do
   not count as managed FLOW offers. The offer totals and histograms do not
   depend on the trace. `validating` counts offers in synchronous admission.
   `runtime_unfinished_offer` gives the accepted slot's offer ID and age
-  since arrival, including the receiver callback tail. Its sample can be
+  since arrival, including raw callback time but excluding detached sender delivery. Its sample can be
   empty if the slot changes during observation. The offer counters and
   individual histogram buckets are sampled independently; compare totals
   at a quiet boundary. An expired flow is counted once when a FILE node's
@@ -473,7 +574,7 @@ counts the elapsed windows and breaks the confirmation streak. A probe
 that completes while the I/O owner is paused does not become fresh
 evidence when the owner resumes.
 
-The deadline miss rate covers accepted `try_submit` flows with explicit
+The deadline miss rate covers accepted managed flows with explicit
 deadlines on useful FILE stages. At flow handoff, an offer contributes
 once if all its dated stages succeeded before their deadlines or if any
 of those stages missed. A stage misses if its terminal outcome reports a
@@ -629,7 +730,7 @@ normal join can run.
   reclamation. When true, the returned obligation fields are clear.
 - `root_publications_pending` samples pre-seal holders of the root gate.
   `managed_slot_occupied` includes managed admission, accepted FLOW work,
-  cleanup and the completion callback tail.
+  cleanup and the raw callback tail. Detached sender delivery still delays quiescence.
 - `cpu_work_pending` samples occupied CPU work slots and deliveries,
   including callbacks running on the CPU. An empty optional means the
   ledger sample was unavailable. `callback_retirement_pending` samples

@@ -5,6 +5,29 @@ provides the version header, build manifests, [stop-token support], the
 [sender/receiver leaf protocol], and [caller-driven execution resources].
 The full R10-NC23, HOSTED, and STATIC profiles are not implemented yet.
 
+Compose lazy work with pipes. This example uses `sched_flow::core` and
+waits on the calling thread.
+
+```cpp
+#include <sched-flow/sync_wait.hpp>
+#include <tuple>
+
+namespace ex = sched_flow::execution;
+
+int main() {
+  auto answer = sched_flow::this_thread::sync_wait(
+      ex::just(21) | ex::then([](int n) noexcept { return 2 * n; }));
+  return answer && std::get<0>(*answer) == 42 ? 0 : 1;
+}
+```
+
+See [execution and pipes](docs/api/execution.md) and
+[managed flow composition](docs/api/runtime.md#composing-managed-flows).
+The compiled examples show [reusable closures](examples/pipe.cpp),
+[scheduled branches](examples/scheduling.cpp) and
+[sequential native submissions](examples/managed.cpp). The last requires
+the runtime provider and returns 77 for unsupported native I/O.
+
 ## Build, test, and install
 
 Use CMake 4.4 or newer (the verified 4.4 patch release is 4.4.5), Ninja, and
