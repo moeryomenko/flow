@@ -324,6 +324,97 @@ template <class S, class R> void run(S &&sender, R receiver) {
   ex::start(operation);
 }
 
+template <class Left, class Right>
+concept pipes = requires(Left &&left, Right &&right) {
+  std::forward<Left>(left) | std::forward<Right>(right);
+};
+
+struct probe_closure : ex::sender_adaptor_closure<probe_closure> {
+  using sender_adaptor_closure_type = void;
+  int *trace;
+  int digit;
+
+  template <class Self, ex::sender S>
+  auto operator()(this Self &&self, S &&source) noexcept {
+    constexpr int category =
+        (std::is_const_v<std::remove_reference_t<Self>> ? 1 : 0) +
+        (std::is_lvalue_reference_v<Self> ? 0 : 2);
+    *self.trace = *self.trace * 10 + self.digit + category;
+
+    return std::forward<S>(source);
+  }
+};
+struct ambiguous : probe_closure, ex::sender_adaptor_closure<ambiguous> {};
+struct ordinary {
+  auto operator()(auto source) const noexcept { return source; }
+  friend constexpr int operator|(ordinary, ordinary) noexcept { return 7; }
+};
+
+void pipe_forms() {
+  using source = decltype(ex::just(1));
+
+  static_assert(!pipes<source, source> && !pipes<source, ordinary>);
+
+  static_assert(!pipes<source, ambiguous>);
+
+  static_assert((ordinary{} | ordinary{}) == 7);
+
+  result out;
+
+  auto increment = [](int n) noexcept { return n + 1; };
+
+  auto verify = [&](auto work) {
+    out.value = 0;
+    run(std::move(work), observe{&out});
+    require(out.value == 42);
+  };
+  verify(ex::then(ex::just(41), increment));
+  verify(ex::then(increment)(ex::just(41)));
+  verify(ex::just(41) | ex::then(increment));
+  auto reusable = ex::then(increment) | ex::then(twice{});
+  verify(ex::just(20) | reusable);
+  verify(ex::just(20) | reusable);
+
+  auto unique = ex::then([n = std::make_unique<int>(21)](int value) noexcept {
+    return *n + value;
+  });
+
+  static_assert(!pipes<source, decltype(unique) &> &&
+                !pipes<decltype(unique) &, decltype(reusable)>);
+
+  auto single = std::move(unique) | ex::then(twice{});
+
+  static_assert(!pipes<source, decltype(single) &>);
+
+  verify(ex::just(0) | std::move(single));
+
+  int trace = 0;
+  auto pair = probe_closure{{}, &trace, 1} | probe_closure{{}, &trace, 5};
+  const auto copy = pair;
+
+  require(trace == 0);
+
+  verify(ex::just(42) | pair);
+  verify(ex::just(42) | copy);
+  verify(ex::just(42) | std::move(pair));
+  verify(ex::just(42) | std::move(copy));
+
+  require(trace == 15263748);
+
+  int value = 21;
+  run(ex::read_env(read_key{}) | reusable, with_environment{{&out}, &value});
+
+  require(out.value == 44);
+
+  run(ex::just_error(failure{9}) | reusable, observe{&out});
+
+  require(out.value == -9);
+
+  run(ex::just_stopped() | reusable, observe{&out});
+
+  require(out.stopped);
+}
+
 void inline_completion() {
   result out;
 
@@ -507,6 +598,8 @@ template <class S> void test_inline_destruction(S &&source, int expected) {
 } // namespace
 
 int main() {
+  pipe_forms();
+
   inline_completion();
 
   mapped_completions();

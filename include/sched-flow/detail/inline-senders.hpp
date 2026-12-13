@@ -187,14 +187,18 @@ template <class Derived> struct sender_adaptor_closure {
 
 namespace detail {
 
+// Deduction fails for ambiguous closure bases. Qualify the probe so a
+// user overload cannot opt an unrelated callable into pipe composition.
+template <class Derived>
+auto closure_base(sender_adaptor_closure<Derived> const *) -> Derived *;
+
 template <class T>
-concept adaptor_closure = !sender<std::remove_cvref_t<T>> && requires {
-  requires std::same_as<
-      typename std::remove_cvref_t<T>::sender_adaptor_closure_type,
-      std::remove_cvref_t<T>>;
-  requires std::derived_from<std::remove_cvref_t<T>,
-                             sender_adaptor_closure<std::remove_cvref_t<T>>>;
-};
+concept adaptor_closure = !sender<std::remove_cvref_t<T>> &&
+                          requires(std::remove_cvref_t<T> const *value) {
+                            {
+                              detail::closure_base(value)
+                            } -> std::same_as<std::remove_cvref_t<T> *>;
+                          };
 
 template <class First, class Second>
 struct composed_closure
