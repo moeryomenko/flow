@@ -532,7 +532,7 @@ class runtime_schedule_sender {
       if (stopped)
         execution::set_stopped(std::move(receiver));
       else if (error)
-        execution::set_error(std::move(receiver), *error);
+        execution::set_error(std::move(receiver), std::move(*error));
       else
         execution::set_value(std::move(receiver));
     }
@@ -736,6 +736,166 @@ struct runtime_flow_completion {
   void (*complete)(void *, runtime_flow_result) noexcept {};
 };
 
+struct runtime_flow_submission_view {
+  flow::description plan;
+  std::span<runtime_stage const> stages;
+  std::span<runtime_file const> files{};
+};
+
+namespace runtime_detail {
+inline constexpr std::size_t managed_files = 2;
+inline constexpr flow::frontier_limits managed_limits{1, 16, 64, 64, 16};
+} // namespace runtime_detail
+
+class runtime_flow_report {
+public:
+  runtime_flow_report() noexcept = default;
+  flow::flow_handle identity{};
+
+  auto nodes() const noexcept { return std::span{nodes_}.first(node_count_); }
+  auto future() noexcept { return std::span{future_}.first(future_count_); }
+  auto future() const noexcept {
+    return std::span{future_}.first(future_count_);
+  }
+  auto file_close_errors() const noexcept {
+    return std::span{errors_}.first(file_count_);
+  }
+
+private:
+  friend struct runtime_detail::state;
+  explicit runtime_flow_report(runtime_flow_result result) noexcept;
+  std::array<runtime_node_result, runtime_detail::managed_limits.nodes>
+      nodes_{};
+  std::array<memory::lease, runtime_detail::managed_limits.resources> future_{};
+  std::array<std::optional<io::io_error>, runtime_detail::managed_files>
+      errors_{};
+  std::size_t node_count_{}, future_count_{}, file_count_{};
+};
+
+enum class runtime_flow_failure_kind : std::uint8_t { failed, cancelled };
+struct runtime_flow_failure {
+  runtime_flow_failure_kind kind;
+  runtime_flow_report report;
+};
+
+namespace runtime_detail {
+inline auto
+classify_flow(std::span<runtime_node_result const> nodes,
+              std::span<std::optional<io::io_error> const> errors) noexcept
+    -> std::optional<runtime_flow_failure_kind> {
+  bool stopped = false;
+
+  for (auto const &node : nodes) {
+    if (node.outcome == flow::outcome::failed)
+      return runtime_flow_failure_kind::failed;
+
+    stopped |= node.outcome == flow::outcome::stopped;
+  }
+
+  for (auto const &error : errors)
+    if (error)
+      return runtime_flow_failure_kind::failed;
+
+  if (stopped)
+    return runtime_flow_failure_kind::cancelled;
+
+  return {};
+}
+
+struct managed_completion {
+  runtime_flow_completion callback;
+  void (*deliver)(void *, runtime_flow_report &&) noexcept {};
+};
+
+class flow_sender {
+  using signatures = execution::completion_signatures<
+      execution::set_value_t(runtime_flow_report),
+      execution::set_error_t(flow::flow_error),
+      execution::set_error_t(runtime_flow_failure), execution::set_stopped_t()>;
+
+  static auto submit(runtime_reference ref, runtime_flow_submission_view view,
+                     managed_completion completion,
+                     inplace_stop_token token) noexcept
+      -> std::expected<flow::flow_handle, flow::flow_error>;
+
+  template <class Receiver> class operation {
+  public:
+    using operation_state_concept = execution::operation_state_t;
+    template <class R>
+    operation(flow_sender &&sender, R &&receiver) noexcept
+        : ref_(sender.ref_), view_(std::exchange(sender.view_, {})),
+          receiver_(std::forward<R>(receiver)) {}
+    operation(operation &&) = delete;
+
+    void start() & noexcept {
+      const auto token =
+          get_stop_token(execution::get_env(std::as_const(receiver_)));
+      if (token.stop_requested()) {
+        execution::set_stopped(std::move(receiver_));
+        return;
+      }
+
+      inplace_stop_token stop;
+      if constexpr (std::same_as<decltype(token), inplace_stop_token const>)
+        stop = token;
+
+      // Acceptance may destroy *this before submit returns. Only rejection
+      // guarantees that the receiver is still here.
+      auto accepted = submit(ref_, view_, {{this, nullptr}, &complete}, stop);
+      if (!accepted)
+        execution::set_error(std::move(receiver_), std::move(accepted.error()));
+    }
+
+  private:
+    static void complete(void *context, runtime_flow_report &&report) noexcept {
+      auto &receiver = static_cast<operation *>(context)->receiver_;
+      if (auto kind = classify_flow(report.nodes(), report.file_close_errors()))
+        execution::set_error(std::move(receiver),
+                             runtime_flow_failure{*kind, std::move(report)});
+      else
+        execution::set_value(std::move(receiver), std::move(report));
+    }
+    runtime_reference ref_;
+    runtime_flow_submission_view view_;
+    Receiver receiver_;
+  };
+
+public:
+  using sender_concept = execution::sender_t;
+  using completion_signatures = signatures;
+  flow_sender(flow_sender &&other) noexcept
+      : ref_(other.ref_), view_(std::exchange(other.view_, {})) {}
+  auto operator=(flow_sender &&other) noexcept -> flow_sender & {
+    ref_ = other.ref_;
+    view_ = std::exchange(other.view_, {});
+
+    return *this;
+  }
+
+  template <execution::receiver_of<signatures> R>
+    requires std::is_nothrow_constructible_v<std::remove_cvref_t<R>, R> &&
+             std::is_nothrow_destructible_v<std::remove_cvref_t<R>> &&
+             (std::same_as<stop_token_of_t<execution::env_of_t<
+                               std::remove_cvref_t<R> const &>>,
+                           never_stop_token> ||
+              std::same_as<stop_token_of_t<execution::env_of_t<
+                               std::remove_cvref_t<R> const &>>,
+                           inplace_stop_token>)
+  auto connect(R &&receiver) && noexcept {
+    return operation<std::remove_cvref_t<R>>{std::move(*this),
+                                             std::forward<R>(receiver)};
+  }
+
+private:
+  friend class sched_flow::runtime;
+  flow_sender(runtime_reference const &ref,
+              runtime_flow_submission_view view) noexcept
+      : ref_(ref), view_(view) {}
+  runtime_reference ref_;
+  runtime_flow_submission_view view_;
+};
+} // namespace runtime_detail
+
 struct file_transform_request {
   runtime_file input;
   runtime_file output;
@@ -899,6 +1059,14 @@ public:
   [[nodiscard]] auto transform_file(file_transform_request request) noexcept {
     return runtime_detail::transform_sender{ref_, std::move(request)};
   }
+  // Borrow all view records (including nested spans) through start return,
+  // even on early delivery. Contexts and backing follow execution and lease
+  // lifetimes. Only acceptance transfers descriptors and transfer bindings.
+  [[nodiscard]] auto
+  submit_flow(runtime_flow_submission_view submission) const noexcept {
+    return runtime_detail::flow_sender{ref_, submission};
+  }
+
   [[nodiscard]] auto try_submit(flow::description const &plan,
                                 std::span<runtime_stage const> stages,
                                 std::span<runtime_file const> files,
@@ -932,12 +1100,14 @@ public:
 private:
   friend struct runtime_detail::state;
   explicit runtime(runtime_control &control) noexcept : ref_(control) {}
-  auto submit_managed(flow::description const &plan,
-                      std::span<runtime_stage const> stages,
-                      std::span<runtime_file const> files,
-                      runtime_flow_completion completion,
-                      inplace_stop_token stop,
-                      provider_task const *provider) noexcept
+  friend class runtime_detail::flow_sender;
+  static auto submit_managed(runtime_reference const &ref,
+                             flow::description const &plan,
+                             std::span<runtime_stage const> stages,
+                             std::span<runtime_file const> files,
+                             runtime_detail::managed_completion completion,
+                             inplace_stop_token stop,
+                             provider_task const *provider) noexcept
       -> std::expected<flow::flow_handle, flow::flow_error>;
   runtime_reference ref_;
 };

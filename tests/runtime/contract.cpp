@@ -12,6 +12,16 @@ namespace sf = sched_flow;
 namespace dev = sf::runtime_detail;
 
 int main() {
+  // Synthetic close error, independent of provider support for fault injection.
+  const std::array<std::optional<sf::io::io_error>, 2> errors{
+      std::nullopt, sf::io::io_error{}};
+
+  const std::array stopped{sf::runtime_node_result{sf::flow::outcome::stopped}};
+  if (dev::classify_flow({}, errors) != sf::runtime_flow_failure_kind::failed ||
+      dev::classify_flow(stopped, errors) !=
+          sf::runtime_flow_failure_kind::failed)
+    std::abort();
+
   static_assert(noexcept(std::declval<sf::runtime &>().try_submit(
       sf::flow::description{}, {}, {}, {})));
 

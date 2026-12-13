@@ -30,8 +30,6 @@ inline constexpr unsigned count_mask = drain_bit - 1U;
 inline constexpr unsigned ring_entries = 8;
 inline constexpr std::size_t queue_capacity = 8;
 inline constexpr std::size_t agent_count = 3;
-inline constexpr std::size_t managed_files = 2;
-inline constexpr flow::frontier_limits managed_limits{1, 16, 64, 64, 16};
 inline constexpr unsigned managed_parallelism = 4;
 static_assert(managed_limits.nodes < std::numeric_limits<unsigned>::digits);
 static_assert(managed_parallelism <= managed_limits.nodes);
@@ -306,7 +304,7 @@ struct managed_flow {
   std::atomic<bool> ready{};
   std::optional<ext::scope_detail::association> association;
   flow::flow_handle accepted;
-  runtime_flow_completion completion;
+  managed_completion completion;
   std::atomic<unsigned> const &shutdown_gate;
   unsigned const cpu_capacity;
   inplace_stop_token stop;
@@ -410,8 +408,9 @@ struct state {
   bool start_vector() noexcept;
   void start_cleanup() noexcept;
   void finish_pipeline() noexcept;
+  void retire_managed_slot(std::span<memory::lease>) noexcept;
   auto accept_managed(flow::description const &, std::span<runtime_stage const>,
-                      std::span<runtime_file const>, runtime_flow_completion,
+                      std::span<runtime_file const>, managed_completion,
                       inplace_stop_token, offer_stamp,
                       provider_task const *) noexcept
       -> std::expected<flow::flow_handle, flow::flow_error>;

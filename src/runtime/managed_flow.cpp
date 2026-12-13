@@ -12,7 +12,7 @@ auto runtime::try_submit(flow::description const &plan,
                          runtime_flow_completion completion,
                          inplace_stop_token stop) noexcept
     -> std::expected<flow::flow_handle, flow::flow_error> {
-  return submit_managed(plan, stages, files, completion, stop, nullptr);
+  return submit_managed(ref_, plan, stages, files, {completion}, stop, nullptr);
 }
 
 auto runtime::try_submit_provider_task(flow::description const &plan,
@@ -22,18 +22,37 @@ auto runtime::try_submit_provider_task(flow::description const &plan,
     -> std::expected<flow::flow_handle, flow::flow_error> {
   const runtime_stage binding{runtime_task_stage{}};
 
-  return submit_managed(plan, std::span{&binding, 1}, {}, completion, stop,
-                        &task);
+  return submit_managed(ref_, plan, std::span{&binding, 1}, {}, {completion},
+                        stop, &task);
 }
 
-auto runtime::submit_managed(flow::description const &plan,
+runtime_flow_report::runtime_flow_report(runtime_flow_result result) noexcept
+    : identity(result.identity), node_count_(result.nodes.size()),
+      future_count_(result.future.size()),
+      file_count_(result.file_close_errors.size()) {
+  std::ranges::copy(result.nodes, nodes_.begin());
+  std::ranges::move(result.future, future_.begin());
+  std::ranges::copy(result.file_close_errors, errors_.begin());
+}
+
+auto runtime_detail::flow_sender::submit(runtime_reference ref,
+                                         runtime_flow_submission_view view,
+                                         managed_completion completion,
+                                         inplace_stop_token token) noexcept
+    -> std::expected<flow::flow_handle, flow::flow_error> {
+  return runtime::submit_managed(ref, view.plan, view.stages, view.files,
+                                 completion, token, nullptr);
+}
+
+auto runtime::submit_managed(runtime_reference const &ref,
+                             flow::description const &plan,
                              std::span<runtime_stage const> stages,
                              std::span<runtime_file const> files,
-                             runtime_flow_completion completion,
+                             runtime_detail::managed_completion completion,
                              inplace_stop_token stop,
                              provider_task const *provider) noexcept
     -> std::expected<flow::flow_handle, flow::flow_error> {
-  auto &identity = *ref_.control_;
+  auto &identity = *ref.control_;
 
   const auto offer = identity.offers_.offer();
   if (!identity.enter()) {
@@ -147,7 +166,7 @@ managed_flow::vector_work::vector_work(execution &node,
 auto state::accept_managed(flow::description const &plan,
                            std::span<runtime_stage const> stages,
                            std::span<runtime_file const> files,
-                           runtime_flow_completion completion,
+                           runtime_detail::managed_completion completion,
                            inplace_stop_token stop, offer_stamp offer,
                            provider_task const *provider) noexcept
     -> std::expected<flow::flow_handle, flow::flow_error> {
@@ -176,7 +195,8 @@ auto state::accept_managed(flow::description const &plan,
     retained.emplace(std::move(*pin));
   }
 
-  if (plan.nodes.size() != stages.size() || !completion.complete)
+  if (plan.nodes.size() != stages.size() ||
+      (!completion.callback.complete && !completion.deliver))
     return std::unexpected(invalid_description);
   if (stages.size() > managed_limits.nodes || files.size() > managed_files ||
       plan.bindings.size() > managed_limits.resources ||
@@ -848,13 +868,37 @@ void state::finish_managed_flow() noexcept {
   last_io_obligation.store(runtime_io_shutdown_obligation::application_callback,
                            std::memory_order_release);
 
-  item.completion.complete(
-      item.completion.context,
-      {item.accepted, std::span{item.results}.first(item.count), future,
-       std::span{item.close_errors}.first(item.file_count)});
+  runtime_flow_result result{
+      item.accepted, std::span{item.results}.first(item.count), future,
+      std::span{item.close_errors}.first(item.file_count)};
+  auto completion = item.completion;
+
+  if (completion.deliver) {
+    runtime_flow_report report{result};
+
+    auto tail = std::move(*item.association);
+    item.completion = {};
+
+    retire_managed_slot(future);
+    // The slot may already belong to another graph. Only this owner turn
+    // writes the lane obligation. The detached association spans delivery.
+    completion.deliver(completion.callback.context, std::move(report));
+
+    last_io_obligation.store(runtime_io_shutdown_obligation::none,
+                             std::memory_order_release);
+
+    return;
+  }
+
+  completion.callback.complete(completion.callback.context, result);
 
   last_io_obligation.store(runtime_io_shutdown_obligation::none,
                            std::memory_order_release);
+  retire_managed_slot(future);
+}
+
+void state::retire_managed_slot(std::span<memory::lease> future) noexcept {
+  auto &item = graph;
 
   for (auto &lease : future)
     lease.reset();

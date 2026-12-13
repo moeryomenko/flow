@@ -117,8 +117,12 @@ int __wrap_nanosleep(timespec const *time, timespec *rest) {
 void actual_wake_io(void *) noexcept asm("__real_" WAKE_IO);
 void wrapped_wake_io(void *) noexcept asm("__wrap_" WAKE_IO);
 #undef WAKE_IO
+thread_local std::binary_semaphore *early_delivery{};
 void wrapped_wake_io(void *state) noexcept {
   actual_wake_io(state);
+  if (auto *gate = std::exchange(early_delivery, nullptr))
+    if (!gate->try_acquire_for(5s))
+      std::abort();
   if (auto *probe = std::exchange(handoff_producer, nullptr)) {
     probe->published.release();
     if (!probe->release_tail.try_acquire_for(5s))
@@ -1657,6 +1661,271 @@ void exercise_completion_bitmap(sf::runtime &runtime) {
   }
 }
 
+struct flow_sink {
+  using receiver_concept = ex::receiver_t;
+  struct environment {
+    sf::inplace_stop_token token;
+    auto query(sf::get_stop_token_t) const noexcept { return token; }
+  };
+  struct result {
+    unsigned calls{};
+    sf::runtime_flow_report report{};
+    std::optional<fl::flow_error> rejected{};
+    std::optional<sf::runtime_flow_failure_kind> failure{};
+    bool stopped{};
+    void *operation{};
+    void (*destroy)(void *) noexcept {};
+    std::binary_semaphore done{0};
+    void finish() noexcept {
+      check(++calls == 1);
+      if (destroy)
+        destroy(operation);
+      done.release();
+    }
+  };
+  result *out;
+  sf::inplace_stop_token token{};
+  auto get_env() const noexcept { return environment{token}; }
+  void set_value(sf::runtime_flow_report report) && noexcept {
+    out->report = std::move(report);
+    out->finish();
+  }
+  void set_error(sf::runtime_error) && noexcept { std::abort(); }
+  void set_error(fl::flow_error error) && noexcept {
+    out->rejected = error;
+    out->finish();
+  }
+  void set_error(sf::runtime_flow_failure error) && noexcept {
+    out->failure = error.kind;
+    out->report = std::move(error.report);
+    out->finish();
+  }
+  void set_stopped() && noexcept {
+    out->stopped = true;
+    out->finish();
+  }
+};
+
+template <class S, class R>
+concept connects = requires(S &&source, R receiver) {
+  ex::connect(std::forward<S>(source), std::move(receiver));
+};
+
+struct foreign_sink : flow_sink {
+  struct foreign_token : sf::never_stop_token {};
+  struct env {
+    auto query(sf::get_stop_token_t) const noexcept { return foreign_token{}; }
+  };
+  auto get_env() const noexcept { return env{}; }
+};
+
+void exercise_sender(sf::runtime &runtime, bool owned,
+                     sf::memory::root_account &root,
+                     sf::memory::reserve_request output,
+                     sf::runtime_flow_report &saved) {
+  unsigned runs{};
+  const std::array nodes{fl::node{control_route, {}}};
+  const std::array<sf::runtime_stage, 1> stages{sf::runtime_task_stage{
+      &runs, +[](void *ctx, fl::node_id, fl::stage const &) noexcept {
+        ++*static_cast<unsigned *>(ctx);
+        return fl::outcome::success;
+      }}};
+  const sf::runtime_flow_submission_view view{{nodes, {}, {}, {}}, stages};
+  using sender = decltype(runtime.submit_flow(view));
+  static_assert(!std::copy_constructible<sender> &&
+                !connects<sender &, flow_sink>);
+  static_assert(!connects<sender, foreign_sink>);
+  static_assert(std::is_nothrow_copy_constructible_v<sf::runtime_flow_failure>);
+  if (owned) {
+    flow_sink::result early;
+    using op =
+        decltype(ex::connect(runtime.submit_flow(view), flow_sink{&early}));
+    static_assert(!std::move_constructible<op>);
+    alignas(op) std::byte bytes[sizeof(op)];
+    auto *active = ::new (bytes)
+        op(ex::connect(runtime.submit_flow(view), flow_sink{&early}));
+    early.operation = active;
+    early.destroy = [](void *p) noexcept {
+      std::destroy_at(static_cast<op *>(p));
+    };
+    early_delivery = &early.done;
+    ex::start(*active);
+    check(!early_delivery && early.calls == 1 &&
+          early.report.nodes().size() == 1);
+    runtime.request_shutdown(sf::shutdown_mode::drain);
+    return;
+  }
+  auto drive = [&](flow_sink::result &out) {
+    while (!out.calls) {
+      static_cast<void>(runtime.drive(sf::runtime_lane::io, 1));
+      static_cast<void>(runtime.drive(sf::runtime_lane::cpu, 1));
+    }
+  };
+  auto offers = runtime.metrics().offers.offered;
+  const int fd = ::memfd_create("pipe", MFD_CLOEXEC);
+  auto file = sf::runtime_file::inspect(fd);
+  check(file.has_value());
+  auto request = view;
+  request.files = std::span{&*file, 1};
+  const auto before = allocations.load();
+  flow_sink::result stopped;
+  sf::inplace_stop_source stop;
+  stop.request_stop();
+  {
+    auto unused =
+        ex::connect(runtime.submit_flow(request), flow_sink{&stopped});
+    (void)unused;
+  }
+  auto pre = ex::connect(runtime.submit_flow(request),
+                         flow_sink{&stopped, stop.get_token()});
+  ex::start(pre);
+  check(stopped.stopped && !runs &&
+        runtime.metrics().offers.offered == offers &&
+        !runtime.metrics().managed_slot_occupied && ::fcntl(fd, F_GETFD) >= 0);
+  flow_sink::result invalid;
+  auto bad = request;
+  bad.stages = {};
+  auto reject = ex::connect(runtime.submit_flow(bad), flow_sink{&invalid});
+  ex::start(reject);
+  check(invalid.rejected == fl::flow_error::invalid_description && !runs);
+  flow_sink::result first, busy;
+  auto start = ex::connect(runtime.submit_flow(view), flow_sink{&first});
+  ex::start(start);
+  auto second = ex::connect(runtime.submit_flow(request), flow_sink{&busy});
+  ex::start(second);
+  check(busy.rejected == fl::flow_error::frontier_exhausted && !runs &&
+        ::fcntl(fd, F_GETFD) >= 0 &&
+        runtime.metrics().offers.offered == offers + 3);
+  drive(first);
+  check(first.report.nodes().size() == 1 && runs == 1 &&
+        allocations.load() == before);
+
+  sf::inplace_stop_source cancel;
+  flow_sink::result cancelled;
+  auto pending = ex::connect(runtime.submit_flow(request),
+                             flow_sink{&cancelled, cancel.get_token()});
+  ex::start(pending);
+  cancel.request_stop();
+  drive(cancelled);
+  check(cancelled.failure == sf::runtime_flow_failure_kind::cancelled &&
+        cancelled.report.nodes()[0].outcome == fl::outcome::stopped &&
+        cancelled.report.file_close_errors().size() == 1 &&
+        ::fcntl(fd, F_GETFD) < 0);
+
+  std::array<fl::node, 16> large;
+  large.fill(nodes.front());
+  std::array<sf::runtime_stage, 16> actions;
+  actions.fill(stages.front());
+  flow_sink::result maximum;
+  auto full = ex::connect(runtime.submit_flow({{large, {}, {}, {}}, actions}),
+                          flow_sink{&maximum});
+  ex::start(full);
+  drive(maximum);
+  check(maximum.report.nodes().size() == large.size() && runs == 17);
+
+  alignas(64) std::array<std::byte, 64> bytes{};
+  sf::memory::unit_slot unit{root};
+  const std::array promises{sf::memory::reserve_request{&unit, bytes, 64, 64},
+                            output};
+  const std::array ranges{fl::access{1, 0, 64, read_write}};
+  const std::array producing{fl::node{control_route, ranges}};
+  const sf::runtime_flow_submission_view produce{{producing, {}, {}, promises},
+                                                 stages};
+  auto work =
+      ex::when_all(runtime.submit_flow(produce), ex::just()) |
+      ex::then([](sf::runtime_flow_report report) noexcept {
+        auto copy = report;
+        check(copy.future().data() != report.future().data() &&
+              !copy.future()[0] &&
+              copy.future()[1].identity() == report.future()[1].identity());
+        return copy;
+      }) |
+      ex::continues_on(runtime.io_scheduler());
+  flow_sink::result transitioned;
+  constexpr auto size =
+      *ex::static_connection_requirements<decltype(work), flow_sink>();
+  alignas(size.alignment) std::array<std::byte, size.bytes> arena{};
+  ex::static_operation_storage store{arena};
+  auto scheduled = ex::try_prepare_static_connection(store, std::move(work),
+                                                     flow_sink{&transitioned});
+  check(scheduled.has_value());
+  ex::start(*scheduled);
+  drive(transitioned);
+  saved = std::move(transitioned.report);
+  check(saved.future().size() == 2 && saved.future()[1]);
+  scheduled->reset();
+
+  auto lease = saved.future()[1];
+  const std::array binding{fl::binding{&lease, lease.identity(), &lease}};
+  const std::array transfer{
+      fl::access{0, 0, 64, read_write, fl::lease_ownership::transfer}};
+  const std::array bound{fl::node{control_route, transfer}};
+  sf::runtime_flow_submission_view moving{{bound, {}, binding, {}}, stages};
+  flow_sink::result no_transfer;
+  {
+    auto unused =
+        ex::connect(runtime.submit_flow(moving), flow_sink{&no_transfer});
+    (void)unused;
+  }
+  moving.stages = {};
+  auto refused =
+      ex::connect(runtime.submit_flow(moving), flow_sink{&no_transfer});
+  ex::start(refused);
+  check(lease && no_transfer.rejected == fl::flow_error::invalid_description);
+
+  const std::array failures{nodes[0], nodes[0], nodes[0]};
+  const std::array edges{fl::edge{0, 1},
+                         fl::edge{0, 2, fl::dependency::after_terminal}};
+  const std::array<sf::runtime_stage, 3> tasks{
+      sf::runtime_task_stage{
+          nullptr,
+          +[](void *, fl::node_id, fl::stage const &) noexcept {
+            return fl::outcome::failed;
+          }},
+      stages[0], stages[0]};
+  flow_sink::result failed;
+  auto failing =
+      ex::connect(runtime.submit_flow({{failures, edges, {}, {}}, tasks}),
+                  flow_sink{&failed});
+  ex::start(failing);
+  drive(failed);
+  check(failed.failure == sf::runtime_flow_failure_kind::failed &&
+        failed.report.nodes()[0].outcome == fl::outcome::failed &&
+        failed.report.nodes()[1].outcome == fl::outcome::stopped &&
+        failed.report.nodes()[2].outcome == fl::outcome::success);
+
+  for (bool seal : {false, true}) {
+    flow_sink::result child;
+    fl::flow_handle first_id;
+    auto chain = runtime.submit_flow(view) |
+                 ex::let_value([&](sf::runtime_flow_report &report) noexcept {
+                   first_id = report.identity;
+                   check(!runtime.metrics().managed_slot_occupied &&
+                         report.nodes().size() == 1);
+                   if (seal) {
+                     runtime.request_shutdown(sf::shutdown_mode::drain);
+                     check(!runtime.shutdown_status().execution_quiescent);
+                   }
+                   return runtime.submit_flow(view);
+                 });
+    constexpr auto needs =
+        *ex::static_connection_requirements<decltype(chain), flow_sink>();
+    alignas(needs.alignment) std::array<std::byte, needs.bytes> bytes{};
+    ex::static_operation_storage storage{bytes};
+    auto op = ex::try_prepare_static_connection(storage, std::move(chain),
+                                                flow_sink{&child});
+    check(op.has_value());
+    ex::start(*op);
+    drive(child);
+    if (seal)
+      check(child.rejected == fl::flow_error::roots_sealed);
+    else
+      check(child.report.nodes().size() == 1 &&
+            child.report.identity != first_id);
+  }
+  check(runs == 22);
+}
+
 int parallel_managed_flight(int cpu, std::string_view name) {
   using scenario = parallel_flow_observations::scenario;
   auto test = scenario::join;
@@ -1686,7 +1955,7 @@ int parallel_managed_flight(int cpu, std::string_view name) {
   cpu_set_t permitted{};
   check(::sched_getaffinity(0, sizeof(permitted), &permitted) == 0);
   const auto layout = [&]() -> std::optional<sf::runtime_layout> {
-    if (name == "parallel-bitmap-caller") {
+    if (name == "parallel-bitmap-caller" || name == "parallel-pipe-caller") {
       config.agent_mode = sf::runtime_agent_mode::caller_driven;
       config.authorized_threads = 0;
       config.cpu_policy = sf::runtime_config{}.cpu_policy;
@@ -1725,6 +1994,30 @@ int parallel_managed_flight(int cpu, std::string_view name) {
     return 77;
   }
   auto &runtime = **owner;
+  if (name.starts_with("parallel-pipe-")) {
+    alignas(64) std::array<std::byte, 64> bytes{};
+    sf::memory::unit_slot unit{root};
+    sf::runtime_flow_report saved;
+    exercise_sender(runtime, name.ends_with("owned"), root,
+                    {&unit, bytes, 64, 64}, saved);
+    auto late = runtime.submit_flow({{{}, {}, {}, {}}, {}});
+
+    if (name.ends_with("caller"))
+      drive_to_retirement(runtime);
+    check(runtime.join() == sf::runtime_join::joined);
+    owner = std::unexpected(sf::initialization_error{});
+    flow_sink::result closed;
+    auto detached = ex::connect(std::move(late), flow_sink{&closed});
+    ex::start(detached);
+    check(closed.rejected == fl::flow_error::roots_sealed);
+    if (name.ends_with("caller")) {
+      check(saved.future()[1].bytes().data() == bytes.data() &&
+            saved.nodes().size() == 1);
+      saved.future()[1].reset();
+    }
+    check(reclamation.finish().has_value());
+    return 0;
+  }
   if (name == "parallel-bitmap-caller") {
     exercise_dispatch_failure(runtime, root);
     exercise_completion_bitmap(runtime);
