@@ -434,8 +434,10 @@ private:
   void deallocate(void *p, std::size_t requested) noexcept {
     if (!p)
       return;
-    auto guard = directory_.lookup(p);
-    deallocate_slab(static_cast<worker_slab *>(guard.get()), p, requested);
+    // Only the owner can change this entry, and the live block prevents
+    // reclamation. Remote publishers still hold a directory guard.
+    auto *slab = static_cast<worker_slab *>(directory_.lookup_locked(p));
+    deallocate_slab(slab, p, requested);
   }
 
   // The caller protects the identified slab through the return.

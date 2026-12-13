@@ -92,6 +92,14 @@ void check_adaptive_resources() {
     check(block);
   }
 
+  // Return live blocks from the same slab while remote publishers use it.
+  std::array<void *, per_thread> local{};
+  for (auto &block : local) {
+    block = worker.try_allocate(32, 16);
+
+    check(block);
+  }
+
   std::barrier start{3};
   auto return_range = [&](std::size_t first) {
     start.arrive_and_wait();
@@ -105,6 +113,8 @@ void check_adaptive_resources() {
   start.arrive_and_wait();
 
   std::size_t returned = worker.collect(16, 256);
+  for (auto *block : local)
+    worker.deallocate(block, 32, 16);
 
   a.join();
 

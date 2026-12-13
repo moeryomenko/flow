@@ -161,10 +161,11 @@ public:
 
 private:
   friend class ::sched_flow::memory::scheduler_resource;
+  friend class worker_heap_control;
 
-  // Hold a directory lock or serialize all access with the owning resource's
-  // mutex. An immutable entry for a live allocation in a fixed resource is
-  // also stable for this lookup.
+  // Hold a directory lock or independently exclude changes to this entry.
+  // A fixed resource keeps live entries stable. A worker heap has a single
+  // owner for insertion, return and reclamation while bound.
   void *lookup_locked(void const *address) const noexcept {
     auto const value = reinterpret_cast<std::uintptr_t>(address);
     if (value < base_)
