@@ -1719,10 +1719,87 @@ struct foreign_sink : flow_sink {
   auto get_env() const noexcept { return env{}; }
 };
 
+struct flow_tail_fixture {
+  std::binary_semaphore entered{0};
+  std::binary_semaphore resume{0};
+  std::binary_semaphore quiescent{0};
+  std::atomic<unsigned> quiescence_calls{};
+
+  struct observer {
+    using receiver_concept = ex::receiver_t;
+    flow_tail_fixture &fixture;
+    void set_value() && noexcept {
+      check(fixture.quiescence_calls.fetch_add(1) == 0);
+      fixture.quiescent.release();
+    }
+    void set_error(sf::runtime_error) && noexcept { check(false); }
+  };
+};
+
+void exercise_sender_shutdown_tail(sf::runtime &runtime,
+                                   sf::runtime_flow_submission_view view,
+                                   bool owned) {
+  flow_tail_fixture fixture;
+  flow_sink::result child;
+  auto observer = ex::connect(runtime.when_quiescent(),
+                              flow_tail_fixture::observer{fixture});
+  ex::start(observer);
+  auto chain = runtime.submit_flow(view) |
+               ex::let_value([&](sf::runtime_flow_report &report) noexcept {
+                 check(report.nodes().size() == 1 &&
+                       !runtime.metrics().managed_slot_occupied);
+                 check(runtime.join() == sf::runtime_join::would_deadlock);
+                 fixture.entered.release();
+                 check(fixture.resume.try_acquire_for(5s),
+                       "coordinator did not release sender completion");
+                 return runtime.submit_flow(view);
+               });
+  constexpr auto needs =
+      *ex::static_connection_requirements<decltype(chain), flow_sink>();
+  alignas(needs.alignment) std::array<std::byte, needs.bytes> bytes{};
+  ex::static_operation_storage storage{bytes};
+  auto op = ex::try_prepare_static_connection(storage, std::move(chain),
+                                              flow_sink{&child});
+  check(op.has_value());
+
+  // Test-only latch: applications must not block the I/O owner.
+  std::thread coordinator([&] {
+    check(fixture.entered.try_acquire_for(5s),
+          "sender completion did not enter");
+    runtime.request_shutdown(sf::shutdown_mode::drain);
+    const auto pending = runtime.shutdown_status();
+    check(pending.requested && !pending.execution_quiescent &&
+          !pending.managed_slot_occupied &&
+          pending.last_io_obligation ==
+              sf::runtime_io_shutdown_obligation::application_callback);
+    check(!fixture.quiescent.try_acquire_for(10ms),
+          "quiescence arrived during detached sender delivery");
+    check(fixture.quiescence_calls.load() == 0,
+          "quiescence observer ran during detached sender delivery");
+    fixture.resume.release();
+  });
+  ex::start(*op);
+  if (owned) {
+    check(child.done.try_acquire_for(5s), "child rejection did not arrive");
+  } else {
+    drive_to_retirement(runtime);
+  }
+  coordinator.join();
+  check(fixture.quiescent.try_acquire_for(5s),
+        "quiescence did not arrive after sender return");
+  check(child.calls == 1 && child.rejected == fl::flow_error::roots_sealed &&
+        fixture.quiescence_calls.load() == 1);
+  // The notification is published before its callback returns. Keep fixture
+  // storage alive until the owned I/O lane has returned from that callback.
+  if (owned)
+    check(runtime.join() == sf::runtime_join::joined);
+}
+
 void exercise_sender(sf::runtime &runtime, bool owned,
                      sf::memory::root_account &root,
                      sf::memory::reserve_request output,
-                     sf::runtime_flow_report &saved) {
+                     sf::runtime_flow_report &saved,
+                     sf::runtime_flow_report &copied) {
   unsigned runs{};
   const std::array nodes{fl::node{control_route, {}}};
   const std::array<sf::runtime_stage, 1> stages{sf::runtime_task_stage{
@@ -1752,7 +1829,7 @@ void exercise_sender(sf::runtime &runtime, bool owned,
     ex::start(*active);
     check(!early_delivery && early.calls == 1 &&
           early.report.nodes().size() == 1);
-    runtime.request_shutdown(sf::shutdown_mode::drain);
+    exercise_sender_shutdown_tail(runtime, view, true);
     return;
   }
   auto drive = [&](flow_sink::result &out) {
@@ -1802,15 +1879,50 @@ void exercise_sender(sf::runtime &runtime, bool owned,
 
   sf::inplace_stop_source cancel;
   flow_sink::result cancelled;
-  auto pending = ex::connect(runtime.submit_flow(request),
-                             flow_sink{&cancelled, cancel.get_token()});
-  ex::start(pending);
+  using cancelled_operation = decltype(ex::connect(
+      runtime.submit_flow(request), flow_sink{&cancelled, cancel.get_token()}));
+  alignas(cancelled_operation)
+      std::byte cancelled_bytes[sizeof(cancelled_operation)];
+  auto *pending = ::new (cancelled_bytes) cancelled_operation(ex::connect(
+      runtime.submit_flow(request), flow_sink{&cancelled, cancel.get_token()}));
+  cancelled.operation = pending;
+  cancelled.destroy = [](void *p) noexcept {
+    std::destroy_at(static_cast<cancelled_operation *>(p));
+  };
+  ex::start(*pending);
   cancel.request_stop();
   drive(cancelled);
-  check(cancelled.failure == sf::runtime_flow_failure_kind::cancelled &&
+  check(cancelled.calls == 1 &&
+        cancelled.failure == sf::runtime_flow_failure_kind::cancelled &&
+        cancelled.report.nodes().size() == 1 &&
         cancelled.report.nodes()[0].outcome == fl::outcome::stopped &&
         cancelled.report.file_close_errors().size() == 1 &&
-        ::fcntl(fd, F_GETFD) < 0);
+        !cancelled.report.file_close_errors()[0] && ::fcntl(fd, F_GETFD) < 0 &&
+        errno == EBADF);
+
+  // The control task has published success; a later stop must not erase it.
+  bool task_finished{};
+  const std::array<sf::runtime_stage, 1> late_stages{sf::runtime_task_stage{
+      &task_finished, +[](void *ctx, fl::node_id, fl::stage const &) noexcept {
+        *static_cast<bool *>(ctx) = true;
+        return fl::outcome::success;
+      }}};
+  sf::inplace_stop_source late_stop;
+  flow_sink::result late_result;
+  const sf::runtime_flow_submission_view late_view{{nodes, {}, {}, {}},
+                                                   late_stages};
+  auto late = ex::connect(runtime.submit_flow(late_view),
+                          flow_sink{&late_result, late_stop.get_token()});
+  ex::start(late);
+  check(runtime.drive(sf::runtime_lane::io, 1) ==
+        sf::runtime_progress::progress);
+  check(task_finished && !late_result.calls);
+  late_stop.request_stop();
+  drive(late_result);
+  check(late_result.calls == 1 && !late_result.stopped &&
+        !late_result.failure && !late_result.rejected &&
+        late_result.report.nodes().size() == 1 &&
+        late_result.report.nodes()[0].outcome == fl::outcome::success);
 
   std::array<fl::node, 16> large;
   large.fill(nodes.front());
@@ -1854,6 +1966,17 @@ void exercise_sender(sf::runtime &runtime, bool owned,
   saved = std::move(transitioned.report);
   check(saved.future().size() == 2 && saved.future()[1]);
   scheduled->reset();
+  const auto saved_identity = saved.identity;
+  const auto saved_lease_identity = saved.future()[1].identity();
+  auto writable = saved.future()[1].writable_bytes();
+  check(writable.has_value());
+  // Write a sentinel after capture to check retained data and ownership.
+  std::ranges::fill(*writable, std::byte{0x5a});
+  copied = saved;
+  check(copied.nodes().data() != saved.nodes().data() &&
+        copied.future().data() != saved.future().data() &&
+        copied.future()[1].identity() == saved_lease_identity &&
+        root.try_usage()->retained == 64 && root.try_usage()->reserved == 0);
 
   auto lease = saved.future()[1];
   const std::array binding{fl::binding{&lease, lease.identity(), &lease}};
@@ -1894,7 +2017,7 @@ void exercise_sender(sf::runtime &runtime, bool owned,
         failed.report.nodes()[1].outcome == fl::outcome::stopped &&
         failed.report.nodes()[2].outcome == fl::outcome::success);
 
-  for (bool seal : {false, true}) {
+  {
     flow_sink::result child;
     fl::flow_handle first_id;
     auto chain = runtime.submit_flow(view) |
@@ -1902,10 +2025,6 @@ void exercise_sender(sf::runtime &runtime, bool owned,
                    first_id = report.identity;
                    check(!runtime.metrics().managed_slot_occupied &&
                          report.nodes().size() == 1);
-                   if (seal) {
-                     runtime.request_shutdown(sf::shutdown_mode::drain);
-                     check(!runtime.shutdown_status().execution_quiescent);
-                   }
                    return runtime.submit_flow(view);
                  });
     constexpr auto needs =
@@ -1917,13 +2036,20 @@ void exercise_sender(sf::runtime &runtime, bool owned,
     check(op.has_value());
     ex::start(*op);
     drive(child);
-    if (seal)
-      check(child.rejected == fl::flow_error::roots_sealed);
-    else
-      check(child.report.nodes().size() == 1 &&
-            child.report.identity != first_id);
+    check(child.report.nodes().size() == 1 &&
+          child.report.identity != first_id);
   }
+  exercise_sender_shutdown_tail(runtime, view, false);
   check(runs == 22);
+  // Both reports from A survive the failing graph and the sequential B roots.
+  check(saved.identity == saved_identity && copied.identity == saved_identity &&
+        saved.future()[1].identity() == saved_lease_identity &&
+        copied.future()[1].identity() == saved_lease_identity &&
+        copied.nodes()[0].outcome == fl::outcome::success &&
+        std::ranges::all_of(
+            copied.future()[1].bytes(),
+            [](std::byte value) { return value == std::byte{0x5a}; }) &&
+        root.try_usage()->retained == 64 && root.try_usage()->reserved == 0);
 }
 
 int parallel_managed_flight(int cpu, std::string_view name) {
@@ -1997,9 +2123,9 @@ int parallel_managed_flight(int cpu, std::string_view name) {
   if (name.starts_with("parallel-pipe-")) {
     alignas(64) std::array<std::byte, 64> bytes{};
     sf::memory::unit_slot unit{root};
-    sf::runtime_flow_report saved;
+    sf::runtime_flow_report saved, copied;
     exercise_sender(runtime, name.ends_with("owned"), root,
-                    {&unit, bytes, 64, 64}, saved);
+                    {&unit, bytes, 64, 64}, saved, copied);
     auto late = runtime.submit_flow({{{}, {}, {}, {}}, {}});
 
     if (name.ends_with("caller"))
@@ -2012,8 +2138,19 @@ int parallel_managed_flight(int cpu, std::string_view name) {
     check(closed.rejected == fl::flow_error::roots_sealed);
     if (name.ends_with("caller")) {
       check(saved.future()[1].bytes().data() == bytes.data() &&
-            saved.nodes().size() == 1);
+            saved.nodes().size() == 1 && copied.nodes().size() == 1 &&
+            saved.identity == copied.identity &&
+            saved.future()[1].identity() == copied.future()[1].identity());
       saved.future()[1].reset();
+      check(
+          !unit.idle() && root.try_usage()->retained == 64 &&
+          copied.future()[1].bytes().data() == bytes.data() &&
+          std::ranges::all_of(copied.future()[1].bytes(), [](std::byte value) {
+            return value == std::byte{0x5a};
+          }));
+      copied.future()[1].reset();
+      check(unit.idle() && root.try_usage()->retained == 0 &&
+            root.try_usage()->reserved == 0);
     }
     check(reclamation.finish().has_value());
     return 0;

@@ -68,8 +68,26 @@ class LifecycleTraceTest(unittest.TestCase):
             "qualification_seed": 29,
         }
         self.assertEqual(validate_design(design)[1], "affine-direct")
+        self.assertEqual(
+            validate_design(
+                design | {"fixed": "flow-ves", "candidate": "flow-ves-sender"}
+            )[1],
+            "affine-direct",
+        )
+        self.assertEqual(
+            validate_design(
+                design
+                | {
+                    "workload": "scalar-recurrence",
+                    "fixed": "flow-ts",
+                    "candidate": "flow-ts-sender",
+                }
+            )[1],
+            "direct",
+        )
         for bad in (
             {"candidate": "inline"},
+            {"candidate": "flow-ts-sender"},
             {"qualification_seed": 0},
             {"repetitions": 8},
         ):
@@ -216,7 +234,7 @@ class LifecycleTest(unittest.TestCase):
 
     def test_managed_scheduler_paths_preserve_useful_work(self):
         baseline = self.read("direct", 64, 7)["checksum"]
-        for path in ("managed-ts", "managed-ves"):
+        for path in ("managed-ts", "managed-ves", "flow-ts", "flow-ts-sender"):
             with self.subTest(path=path):
                 result = self.invoke(path, 64, 7)
                 if result.returncode == 77:
@@ -226,10 +244,12 @@ class LifecycleTest(unittest.TestCase):
                 self.assertEqual(row["checksum"], baseline)
                 self.assertEqual(row["completed_operations"], 64)
                 self.assertGreaterEqual(row["busy_retries"], 0)
+                if path.startswith("flow-"):
+                    self.assert_flow_counts(row, 64)
 
     def test_registered_affine_paths_match_exact_tail(self):
         baseline = self.read("affine-direct", 32, 4105)["checksum"]
-        for path in ("affine-ts", "affine-ves"):
+        for path in ("affine-ts", "affine-ves", "flow-ves", "flow-ves-sender"):
             with self.subTest(path=path):
                 result = self.invoke(path, 32, 4105)
                 if result.returncode == 77:
@@ -239,6 +259,15 @@ class LifecycleTest(unittest.TestCase):
                 self.assertEqual(row["workload"], "affine-f32")
                 self.assertEqual(row["completed_operations"], 32)
                 self.assertEqual(row["checksum"], baseline)
+                if path.startswith("flow-"):
+                    self.assert_flow_counts(row, 32)
+
+    def assert_flow_counts(self, row, count):
+        self.assertEqual(row["accepted"], count)
+        self.assertEqual(row["delivered"], count)
+        self.assertEqual(
+            row["offered"], count + row["busy_retries"] + row["full_retries"]
+        )
 
     def test_affine_calibration_reports_distinct_workload_geometry(self):
         row = self.read("calibrate-affine", 1000)

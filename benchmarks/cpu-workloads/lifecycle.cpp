@@ -8,10 +8,13 @@
 #include <cerrno>
 #include <charconv>
 #include <chrono>
+#include <cstdio>
 #include <cstdint>
 #include <cstdlib>
+#include <expected>
 #include <iostream>
 #include <memory>
+#include <optional>
 #include <sched.h>
 #include <semaphore>
 #include <span>
@@ -126,6 +129,9 @@ struct sample {
   std::uint64_t checksum;
   std::uint64_t busy_retries{};
   std::uint64_t full_retries{};
+  std::uint64_t offered{};
+  std::uint64_t accepted{};
+  std::uint64_t delivered{};
   ns shutdown{};
   ns idle_wall{};
   ns idle_cpu{};
@@ -266,21 +272,65 @@ auto with_runtime(Execute execute, std::size_t extra_bytes = 0) -> sample {
 
 constexpr sf::flow::route flow_cpu{sf::flow::domain::cpu, 0, 0};
 
+void verify_flow_success(
+    std::span<const sf::runtime_node_result> nodes) noexcept {
+  if (nodes.size() != 1 || nodes.front().outcome != sf::flow::outcome::success)
+    std::abort();
+}
+
+struct flow_sender_receiver {
+  using receiver_concept = ex::receiver_t;
+  std::binary_semaphore &complete;
+  sf::flow::flow_handle &identity;
+  std::optional<sf::flow::flow_error> &rejection;
+
+  void set_value(sf::runtime_flow_report &&report) && noexcept {
+    verify_flow_success(report.nodes());
+    identity = report.identity;
+    complete.release();
+  }
+  void set_error(sf::flow::flow_error error) && noexcept { rejection = error; }
+  void set_error(sf::runtime_flow_failure &&) && noexcept {
+    std::fputs("managed sender failed after admission\n", stderr);
+    std::abort();
+  }
+  void set_stopped() && noexcept { std::abort(); }
+};
+
+auto submit_sender(sf::runtime &runtime, sf::runtime_flow_submission_view view,
+                   std::binary_semaphore &complete,
+                   clock_type::time_point deadline)
+    -> std::expected<sf::flow::flow_handle, sf::flow::flow_error> {
+  sf::flow::flow_handle identity;
+
+  std::optional<sf::flow::flow_error> rejection;
+  auto operation =
+      ex::connect(runtime.submit_flow(view),
+                  flow_sender_receiver{complete, identity, rejection});
+  ex::start(operation);
+
+  if (rejection)
+    return std::unexpected(*rejection);
+
+  if (!complete.try_acquire_until(deadline))
+    std::abort();
+
+  return identity;
+}
+
 template <typename Submit, typename Result>
-auto measure_flow(sf::runtime &runtime, std::uint32_t count, bool trace,
-                  Submit submit, Result result_value) -> sample {
+auto measure_flow(sf::runtime &runtime, std::binary_semaphore &complete,
+                  std::uint32_t count, bool trace, bool sender, Submit submit,
+                  Result result_value) -> sample {
   using namespace std::chrono_literals;
 
   using enum sf::runtime_transition;
 
   using enum sf::runtime_trace_lane;
 
-  std::binary_semaphore complete{0};
   const sf::runtime_flow_completion completion{
       &complete, +[](void *context, sf::runtime_flow_result result) noexcept {
-        if (result.nodes.size() != 1 ||
-            result.nodes.front().outcome != sf::flow::outcome::success)
-          std::abort();
+        verify_flow_success(result.nodes);
 
         static_cast<std::binary_semaphore *>(context)->release();
       }};
@@ -337,7 +387,13 @@ auto measure_flow(sf::runtime &runtime, std::uint32_t count, bool trace,
     sf::flow::flow_handle identity;
 
     for (;;) {
-      auto accepted = submit(turn, completion);
+      auto accepted = submit(turn, [&](sf::runtime_flow_submission_view view) {
+        if (sender)
+          return submit_sender(runtime, view, complete, deadline);
+
+        return runtime.try_submit(view.plan, view.stages, view.files,
+                                  completion);
+      });
       if (accepted) {
         identity = *accepted;
         break;
@@ -354,7 +410,7 @@ auto measure_flow(sf::runtime &runtime, std::uint32_t count, bool trace,
       std::this_thread::yield();
     }
 
-    if (!complete.try_acquire_until(deadline))
+    if (!sender && !complete.try_acquire_until(deadline))
       std::abort();
 
     if (trace)
@@ -362,7 +418,7 @@ auto measure_flow(sf::runtime &runtime, std::uint32_t count, bool trace,
 
     return result_value(turn);
   });
-  // The graph releases its borrowed storage after the completion returns.
+  // The raw callback still borrows graph storage after it signals completion.
   const auto deadline = clock_type::now() + 5s;
   while (runtime.metrics().managed_slot_occupied) {
     if (clock_type::now() >= deadline)
@@ -375,9 +431,15 @@ auto measure_flow(sf::runtime &runtime, std::uint32_t count, bool trace,
   result.full_retries = full;
   const auto metrics = runtime.metrics();
 
-  if (metrics.offers.accepted != count || metrics.offers.delivered != count ||
-      metrics.offers.rejected != busy + full)
+  const auto &offers = metrics.offers;
+
+  if (offers.accepted != count || offers.delivered != count ||
+      offers.rejected != busy + full || offers.offered != count + busy + full)
     throw std::runtime_error("managed graph counts differ from the offers");
+
+  result.offered = offers.offered;
+  result.accepted = offers.accepted;
+  result.delivered = offers.delivered;
 
   if (trace && (metrics.trace_losses[static_cast<std::size_t>(cpu)] != 0 ||
                 metrics.trace_losses[static_cast<std::size_t>(io)] != 0))
@@ -409,6 +471,11 @@ auto measure_affine(std::string_view path, std::uint32_t count,
 
     return turn;
   };
+
+  const bool sender = path == "flow-ves-sender";
+  const bool managed_flow = sender || path == "flow-ves";
+  // Keep the completion signal alive until the owned lane has joined.
+  std::binary_semaphore complete{0};
   const auto execute = [&](sf::runtime &runtime,
                            sf::memory::root_account &runtime_account) {
     if (path == "affine-ts")
@@ -423,8 +490,6 @@ auto measure_affine(std::string_view path, std::uint32_t count,
     namespace memory = sf::memory;
 
     memory::root_account separate;
-
-    const bool managed_flow = path == "flow-ves";
     auto &root = managed_flow ? runtime_account : separate;
 
     const auto length = elements * sizeof(float);
@@ -460,16 +525,15 @@ auto measure_affine(std::string_view path, std::uint32_t count,
           *handle, 0, 1, {}, {.scale = 1.0F, .bias = 1.0F}}};
 
       return measure_flow(
-          runtime, count, trace,
-          [&](std::uint64_t turn, sf::runtime_flow_completion completion) {
+          runtime, complete, count, trace, sender,
+          [&](std::uint64_t turn, auto offer) {
             const auto &in = leases[(turn - 1) % 2];
             const auto &out = leases[turn % 2];
 
             const std::array bound{binding{&in, in.identity()},
                                    binding{&out, out.identity()}};
 
-            return runtime.try_submit({nodes, {}, bound, {}}, stages, {},
-                                      completion);
+            return offer({{nodes, {}, bound, {}}, stages});
           },
           [](std::uint64_t turn) { return turn; });
     }
@@ -516,7 +580,7 @@ auto measure_affine(std::string_view path, std::uint32_t count,
       path == "affine-direct"
           ? measure(count, transform)
           : with_runtime(execute,
-                         path == "flow-ves" ? 2 * elements * sizeof(float) : 0);
+                         managed_flow ? 2 * elements * sizeof(float) : 0);
   // Both outputs reflect consecutive iterations. Validate the entire buffers
   // outside timing, including the AVX2 tail.
   std::uint64_t checksum{};
@@ -556,7 +620,9 @@ auto measure_path(std::string_view path, std::uint32_t count,
                  ? measure_scheduler(runtime.vector_scheduler(), count, direct)
                  : measure_scheduler(runtime.task_scheduler(), count, direct);
     });
-  if (path == "flow-ts") {
+  if (path == "flow-ts" || path == "flow-ts-sender") {
+    std::binary_semaphore complete{0};
+
     return with_runtime([&](sf::runtime &runtime, auto &) {
       struct task {
         std::uint64_t value{};
@@ -573,12 +639,11 @@ auto measure_path(std::string_view path, std::uint32_t count,
           }}};
 
       return measure_flow(
-          runtime, count, trace,
-          [&](std::uint64_t seed, sf::runtime_flow_completion completion) {
+          runtime, complete, count, trace, path == "flow-ts-sender",
+          [&](std::uint64_t seed, auto offer) {
             context.value = seed + seed_offset;
 
-            return runtime.try_submit({nodes, {}, {}, {}}, stages, {},
-                                      completion);
+            return offer({{nodes, {}, {}, {}}, stages});
           },
           [&](std::uint64_t) { return context.value; });
     });
@@ -769,7 +834,10 @@ int main(int argc, char **argv) {
     const auto steps = number(argv[3]);
     const auto seed = argc == 6 ? number(argv[5]) : 0U;
 
-    const bool flow = path == "flow-ts" || path == "flow-ves";
+    const bool affine_flow = path == "flow-ves" || path == "flow-ves-sender";
+
+    const bool flow =
+        affine_flow || path == "flow-ts" || path == "flow-ts-sender";
     if (trace && (!flow || count > 1024))
       throw std::invalid_argument(
           "trace needs a flow path and at most 1024 offers");
@@ -778,7 +846,7 @@ int main(int argc, char **argv) {
       throw std::invalid_argument("workload exceeds execution bounds");
 
     const bool affine = path == "affine-direct" || path == "affine-ts" ||
-                        path == "affine-ves" || path == "flow-ves";
+                        path == "affine-ves" || affine_flow;
 
     const auto result = affine ? measure_affine(path, count, steps, seed, trace)
                                : measure_path(path, count, steps, seed, trace);
@@ -804,6 +872,9 @@ int main(int argc, char **argv) {
               << ",\"busy_retries\":" << result.busy_retries;
     if (flow)
       std::cout << ",\"full_retries\":" << result.full_retries
+                << ",\"offered\":" << result.offered
+                << ",\"accepted\":" << result.accepted
+                << ",\"delivered\":" << result.delivered
                 << ",\"shutdown_ns\":" << result.shutdown.count();
 
     if (trace) {

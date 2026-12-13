@@ -16,8 +16,10 @@ execution and composition paths.
 | `cancel-queued` | Submit a caller-driven schedule operation, request stop before dispatch, and verify stopped completion with zero useful iterations |
 | `managed-ts` | Runtime-owned task scheduler publication, scalar continuation, and blocking receiver completion |
 | `managed-ves` | Runtime-owned vector scheduler publication and the same scalar continuation, with blocking receiver completion |
-| `flow-ts` | Submit a runtime-owned graph with one scalar task and wait for terminal delivery |
-| `flow-ves` | Submit a runtime-owned graph with one registered affine node and wait for terminal delivery |
+| `flow-ts` | Submit a runtime-owned graph with one scalar task and wait for its raw callback |
+| `flow-ts-sender` | Connect and start the same scalar graph as a sender and wait for its report receiver |
+| `flow-ves` | Submit a runtime-owned graph with one registered affine node and wait for its raw callback |
+| `flow-ves-sender` | Connect and start the same affine graph as a sender and wait for its report receiver |
 
 Calibrate on the executing host before freezing the measurement inputs.
 Each line gives an iteration count and the observed process CPU time for
@@ -61,12 +63,21 @@ within a bounded interval. Timing includes busy retry cost, and only
 successful checksum-verified completions count as useful work. Use native
 replay traces to inspect registered vector-kernel execution.
 
-The graph paths use `runtime::try_submit` and depth-one completion pacing.
-For `flow-ves`, `ITERATIONS` is the affine element count. A separate
-`--trace` run on either graph path returns up to 1024 pairs of native
+The graph paths all use depth-one completion pacing. Each pair uses the same
+graph and work through `runtime::try_submit` or `runtime::submit_flow`.
+For both VES graph paths, `ITERATIONS` is the affine element count. The
+sender receiver inspects the report by reference. The batch comparison
+measures the net API cost, including admission retries affected by when the
+slot becomes available. The receipt includes offered, accepted and delivered
+counts, plus busy and full retries.
+
+A separate `--trace` run on a graph path returns up to 1024 pairs of native
 observation intervals in nanoseconds. Each pair is CPU execution end to node
-terminal, then first submission attempt to receiver delivery. The trace run
-also records process CPU during a 250 ms idle interval before submission.
+terminal, then first submission attempt to the internal `receiver_delivered`
+handoff checkpoint. Delivery and downstream histograms and deadline/prefetch
+attribution use that checkpoint. It precedes callback or receiver entry and,
+for `submit_flow`, report capture and slot retirement. The trace run also
+records process CPU during a 250 ms idle interval before submission.
 Trace draining changes the measured workload. Use ordinary runs for
 throughput and CPU per completion, and trace runs for handoff intervals.
 
@@ -121,6 +132,10 @@ that is a multiple of six, from 6 to 30. The runner pins each process to
 one permitted logical CPU and checks its reported CPU at both endpoints.
 Set the optional design field `cpu` to choose that CPU. It defaults to
 the lowest permitted logical CPU. Managed workers and submitters share it.
+
+For a scalar graph comparison, use `scalar-recurrence` with `flow-ts`
+and `flow-ts-sender`. For an affine graph comparison, use `affine-f32`
+with `flow-ves` and `flow-ves-sender`.
 
 ```json
 {

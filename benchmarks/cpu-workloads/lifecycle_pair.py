@@ -35,7 +35,11 @@ from profiling import (
 
 
 WORKLOADS = {
-    "affine-f32": ("calibrate-affine", "affine-direct", ("affine-ts", "affine-ves")),
+    "affine-f32": (
+        "calibrate-affine",
+        "affine-direct",
+        ("affine-ts", "affine-ves", "flow-ves", "flow-ves-sender"),
+    ),
     "scalar-recurrence": (
         "calibrate",
         "direct",
@@ -45,6 +49,8 @@ WORKLOADS = {
             "cross-thread",
             "managed-ts",
             "managed-ves",
+            "flow-ts",
+            "flow-ts-sender",
             "dependency-chain",
             "fan-in",
             "bulk",
@@ -103,6 +109,19 @@ def validate_batch(row, path, design, steps, seed):
     for key in ("process_cpu_ns", "wall_ns", "checksum", "busy_retries"):
         if type(row[key]) is not int or row[key] < 0:
             raise ValueError(f"invalid lifecycle batch {key}")
+    if path.startswith("flow-"):
+        full = row.get("full_retries")
+        if type(full) is not int or full < 0:
+            raise ValueError("invalid lifecycle batch full_retries")
+        count = design["count"]
+        counts = {
+            "accepted": count,
+            "delivered": count,
+            "offered": count + row["busy_retries"] + full,
+        }
+        for key, value in counts.items():
+            if type(row.get(key)) is not int or row[key] != value:
+                raise ValueError(f"lifecycle batch differs from planned {key}")
     if not row["wall_ns"]:
         raise ValueError("wall clock did not resolve lifecycle batch")
 

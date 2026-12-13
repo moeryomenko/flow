@@ -317,12 +317,23 @@ and explicitly reset or transfer retained leases if the next admission needs
 their budget. Destroying a by-value copy leaves the retained argument intact.
 After sealing, accepted work drains and a new root gets `roots_sealed`.
 
-The factory and connection perform no submission, allocation, thread creation
-or wait. Start uses bounded nonblocking admission. Report capture,
-classification and delivery preparation use fixed storage without heap
-allocation or scheduling another root. Destruction follows control and lease
-release rules without shutdown or join. User callbacks, enclosing HOSTED
-adaptors, transitions and exception mapping retain their own costs.
+The factory and connection perform no runtime submission, internal allocation,
+thread creation or internal wait. Receiver construction retains its own costs.
+Start performs synchronous admission against fixed capacity. Admission can
+contend on internal synchronization, including scope accounting, and is not
+guaranteed nonblocking or wait-free. It does not wait for graph execution to
+finish. Report capture, classification and delivery preparation use fixed
+storage without heap allocation or scheduling another root. Destruction
+follows control and lease release rules without shutdown or join. User
+callbacks, enclosing HOSTED adaptors, transitions and exception mapping retain
+their own costs.
+
+The `receiver_delivered` trace event and the delivery and downstream
+histograms use the internal handoff timestamp. Deadline and prefetch
+attribution also use this checkpoint. For this sender, it precedes report
+capture, slot retirement and receiver entry. Use completed-operation batch
+measurements to include report preparation and receiver execution in a
+comparison of sender and callback submissions.
 
 ## Application-declared managed flows
 
@@ -388,8 +399,9 @@ It can use only the retained runtime for the notification that follows.
 The owner acquires the current bitmap before each selection and clears
 just the selected bit. The slot stays occupied until the stage finishes
 and the owner records its payload under the logical node ID. Terminal
-delivery runs on a separate turn. The graph remains occupied through
-receiver return.
+delivery runs on a separate turn. For `try_submit`, the graph remains occupied
+through raw callback return. The [sender API](#composing-managed-flows)
+releases the slot before receiver entry while retaining its scope obligation.
 
 The FLOW gate validates hazards and materializes leases before publication
 to an execution domain. Permissions, modeled traffic and device capacity still
