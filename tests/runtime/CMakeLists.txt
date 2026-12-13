@@ -76,6 +76,7 @@ add_test(NAME sched-flow.runtime-installed-consumer
     "-Dproducer_build=${PROJECT_BINARY_DIR}"
     "-Dproducer_libdir=${CMAKE_INSTALL_LIBDIR}"
     "-Dconsumer_source=${CMAKE_CURRENT_SOURCE_DIR}/consumer"
+    "-Dmanaged_example_source=${PROJECT_SOURCE_DIR}/examples/managed.cpp"
     "-Dtest_root=${CMAKE_CURRENT_BINARY_DIR}"
     "-Dgenerator=${CMAKE_GENERATOR}"
     "-Dgenerator_platform=${CMAKE_GENERATOR_PLATFORM}"

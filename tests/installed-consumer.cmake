@@ -22,8 +22,15 @@ file(RENAME "${prefix}" "${moved_prefix}")
 file(COPY "${consumer_source}" DESTINATION "${work_dir}")
 cmake_path(GET consumer_source FILENAME consumer_directory)
 if(DEFINED hosted_test_source AND DEFINED hosted_example_source)
+  cmake_path(GET hosted_example_source PARENT_PATH example_dir)
+  file(COPY "${example_dir}/pipe.cpp" "${example_dir}/scheduling.cpp"
+    DESTINATION "${work_dir}/consumer")
   file(COPY_FILE "${hosted_test_source}" "${work_dir}/consumer/hosted-tests.cpp")
   file(COPY_FILE "${hosted_example_source}" "${work_dir}/consumer/hosted-example.cpp")
+endif()
+
+if(DEFINED managed_example_source)
+  file(COPY "${managed_example_source}" DESTINATION "${work_dir}/consumer")
 endif()
 
 set(try_schedule_arg)

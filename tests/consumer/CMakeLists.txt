@@ -262,6 +262,14 @@ target_compile_options(consumer-inline-senders-no-exceptions PRIVATE
   "$<$<CXX_COMPILER_FRONTEND_VARIANT:MSVC>:/EHs-;/EHc->"
 )
 
+foreach(example IN ITEMS pipe scheduling)
+  add_executable("consumer-${example}" "${example}.cpp")
+  target_link_libraries("consumer-${example}" PRIVATE sched_flow::core sched_flow::hosted)
+  set_target_properties("consumer-${example}" PROPERTIES CXX_EXTENSIONS OFF CXX_SCAN_FOR_MODULES OFF)
+  add_test(NAME "consumer-${example}" COMMAND "consumer-${example}")
+  set_tests_properties("consumer-${example}" PROPERTIES TIMEOUT 20)
+endforeach()
+
 add_executable(consumer-hosted hosted-tests.cpp)
 set_target_properties(consumer-hosted PROPERTIES CXX_EXTENSIONS OFF CXX_SCAN_FOR_MODULES OFF)
 target_link_libraries(consumer-hosted PRIVATE sched_flow::core)
