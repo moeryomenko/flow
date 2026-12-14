@@ -139,13 +139,18 @@ The three-argument `fixed_thread_pool` constructor accepts
 Linux x86-64 `fixed_pool_placement::pinned_vector`; see
 [registered vector dispatch](cpu.md) for placement and setup errors.
 
-Both `schedule()` senders connect lazily into caller-owned immovable
-operation storage and require nonthrowing receiver capture. `start()` makes
-one nonblocking publication attempt. A full pool returns
-`fixed_pool_error::queue_full`; contention returns `fixed_pool_error::busy`.
-These errors and rejection after `finish()` complete inline (closure uses
-`set_stopped`). Start each connected operation once. A caller that wants to
-retry a `busy` result must connect a new operation.
+Both `schedule()` factories copy a borrowing handle. Connection prepares
+caller-owned immovable state with nonthrowing receiver capture. The leaf
+uses the backing allocated by pool construction. `start()` makes one
+nonblocking publication attempt. Start each connected operation once. A
+caller that retries a `busy` result connects a new operation.
+
+| Condition | Channel and placement |
+|---|---|
+| Worker selects value | Empty `set_value()` on the worker |
+| Full pool or contention | Inline `set_error(fixed_pool_error::queue_full)` or `set_error(fixed_pool_error::busy)` |
+| Pre-stop or rejection after `finish()` | Inline `set_stopped()` |
+| Worker observes queued stop | `set_stopped()` on the worker |
 
 Stop is observed before publication and again on the worker before value
 delivery. Stop is cooperative: it does not preempt a receiver, and a request
@@ -153,8 +158,10 @@ after the last observation can race with value. The hosted sender does not
 register a stop callback or wake a worker solely on a stop request. An
 accepted operation may be destroyed from its terminal invocation; its queue
 entry and permit are retired before invoking the receiver, outside internal
-locks. A receiver can reenter the pool and must supply its own synchronization
-for concurrent calls on different workers.
+locks. The pool remains independently alive through the call. A receiver can
+reenter the pool and must synchronize concurrent calls on different workers.
+See [dependent operations and transitions](execution.md#dependent-operations-and-execution-transitions)
+for the storage and placement rules of composed HOSTED and STATIC operations.
 
 The shared CPU fabric may summarize the oldest pending slot in each populated
 bitmap word. The fabric gate updates these summaries when pending membership

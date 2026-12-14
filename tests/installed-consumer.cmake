@@ -30,7 +30,8 @@ if(DEFINED hosted_test_source AND DEFINED hosted_example_source)
 endif()
 
 if(DEFINED managed_example_source)
-  file(COPY "${managed_example_source}" DESTINATION "${work_dir}/consumer")
+  file(COPY "${managed_example_source}" "${managed_probe_header}"
+    DESTINATION "${work_dir}/consumer")
 endif()
 
 set(try_schedule_arg)

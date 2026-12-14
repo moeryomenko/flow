@@ -841,6 +841,22 @@ auto state::retire_file(managed_file_record &file) noexcept
   return file.error;
 }
 
+auto observe_managed_lifecycle(runtime &owner,
+                               managed_lifecycle_probe const &probe) noexcept
+    -> std::uint64_t {
+  return state::observe_managed_lifecycle(owner, probe);
+}
+
+auto state::observe_managed_lifecycle(
+    runtime &owner, managed_lifecycle_probe const &probe) noexcept
+    -> std::uint64_t {
+  auto &self = *owner.ref_.control_->state_;
+
+  self.managed_probe.store(&probe, std::memory_order_release);
+
+  return self.generation;
+}
+
 void state::finish_managed_flow() noexcept {
   auto &item = graph;
 
@@ -858,12 +874,29 @@ void state::finish_managed_flow() noexcept {
     std::terminate();
 
   item.observed.memory_released();
+  const auto handoff_time = item.observed.deliver();
 
-  const auto handoff = item.observed.deliver();
+  using enum managed_lifecycle_event;
+  // Capture before the slot can be reused or the operation can disappear.
+  const auto *probe = managed_probe.load(std::memory_order_acquire);
+
+  const auto identity =
+      probe ? managed_lifecycle_identity{generation, item.observed.offer.id,
+                                         item.accepted}
+            : managed_lifecycle_identity{};
+  if (probe && probe->trace)
+    probe->trace(probe->context, identity, managed_lifecycle_event::handoff,
+                 handoff_time);
+
+  const auto mark = [&](managed_lifecycle_event event) noexcept {
+    if (probe && probe->trace)
+      probe->trace(probe->context, identity, event, metrics_clock::now());
+  };
+
   if (prefetch && item.dated_stages &&
       (item.deadline_missed || item.on_time_stages == item.dated_stages) &&
       !(control.gate_.load(std::memory_order_relaxed) & close_mask))
-    service_prefetch(handoff, item.deadline_missed);
+    service_prefetch(handoff_time, item.deadline_missed);
 
   last_io_obligation.store(runtime_io_shutdown_obligation::application_callback,
                            std::memory_order_release);
@@ -874,27 +907,49 @@ void state::finish_managed_flow() noexcept {
   auto completion = item.completion;
 
   if (completion.deliver) {
+    mark(capture_begin);
+
     runtime_flow_report report{result};
+
+    mark(capture_end);
 
     auto tail = std::move(*item.association);
     item.completion = {};
 
     retire_managed_slot(future);
+
+    mark(slot_released);
     // The slot may already belong to another graph. Only this owner turn
     // writes the lane obligation. The detached association spans delivery.
+    mark(delivery_enter);
+
     completion.deliver(completion.callback.context, std::move(report));
+
+    mark(delivery_return);
 
     last_io_obligation.store(runtime_io_shutdown_obligation::none,
                              std::memory_order_release);
+  } else {
+    mark(delivery_enter);
 
-    return;
+    completion.callback.complete(completion.callback.context, result);
+
+    mark(delivery_return);
+
+    last_io_obligation.store(runtime_io_shutdown_obligation::none,
+                             std::memory_order_release);
+    retire_managed_slot(future);
+
+    mark(slot_released);
   }
 
-  completion.callback.complete(completion.callback.context, result);
+  // The local report and detached association have been destroyed. This
+  // checkpoint only accesses fixture storage and the copied identity.
+  if (probe) {
+    mark(tail_complete);
 
-  last_io_obligation.store(runtime_io_shutdown_obligation::none,
-                           std::memory_order_release);
-  retire_managed_slot(future);
+    probe->tail(probe->context, identity);
+  }
 }
 
 void state::retire_managed_slot(std::span<memory::lease> future) noexcept {

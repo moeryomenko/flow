@@ -178,6 +178,17 @@ payloads, environments, and stop tokens obey the leaf operation's documented
 lifetime contract. User copies or other materializations of payloads and
 receivers are governed by the selected member signatures.
 
+| Stage | Contract under the partial R10-NC23 profile |
+|---|---|
+| Factory | Capture inputs under the factory's ownership rules. A lazy scheduling factory submits no work. Capture and customization errors can propagate where the factory permits exceptions. |
+| `connect` | Capture the receiver and prepare stable state for the selected sender and environment. Connection can propagate permitted capture or connection errors. A connected scheduling operation is still unstarted. |
+| `start` | Start the connected operation at most once. `start` and terminal receiver invocations are nonthrowing. Delivery can begin before `start` returns. |
+| Terminal delivery | The completion signatures specify the possible channels for the selected environment. Payloads follow their declared value or reference categories. The receiver can destroy the public state on entry, subject to independent lifetimes such as borrowed inputs and backing. |
+
+For concrete placement, capacity and storage rules, see the
+[HOSTED scheduling resources](hosted.md#scheduling-and-lifetime) and
+[managed runtime facilities](runtime.md#facilities-and-fixed-limits).
+
 ### Inline senders and continuation adaptors
 
 The [result normalization reference](sync_wait.md) also covers `into_variant`,
@@ -302,16 +313,18 @@ make the receiver token available where the underlying operation
 supports stop. Work already performed by a sender is not undone by a
 subsequent capture or scheduling failure.
 
-Ordinary HOSTED connections allocate one independent, immovable control
-per `let_*` or `schedule_from`, including those used internally by
-transitions. The [checked STATIC connection](static.md#checked-core-connection)
-accepts explicitly supplied backing for nonthrowing compositions. In
-both cases, live controls retain argument and child storage across
+| Connection | Storage and lifetime |
+|---|---|
+| Ordinary HOSTED | Allocates one independent, immovable control per `let_*` or `schedule_from`, including their use inside transitions. |
+| [Checked STATIC](static.md#checked-core-connection) | Uses explicitly supplied backing for nonthrowing compositions. Keep the backing valid until all its live controls release it. |
+
+In both cases, live controls retain argument and child storage across
 `start` and terminal delivery even when a receiver destroys the public
 state. References to retained storage expire at delivery unless the
-referent has an independent owner. A connected operation and all
-scheduler resources must otherwise remain valid through their
-outstanding work. The adaptors do not block waiting for work.
+referent has an independent owner. The scheduler resources must remain
+valid through outstanding work. The adaptors do not wait for child work
+to finish. The underlying leaf operations and user code retain their own
+allocation and synchronization contracts.
 
 ## Fan-in and shared work
 

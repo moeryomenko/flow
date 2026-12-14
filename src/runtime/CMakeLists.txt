@@ -21,7 +21,8 @@ target_link_libraries(sched-flow-runtime
           "$<BUILD_LOCAL_INTERFACE:sched-flow-operation-control>"
 )
 target_sources(sched-flow-runtime
-  PRIVATE development_smt.hpp state.hpp metrics/metrics.hpp policy/prefetch.hpp
+  PRIVATE development_smt.hpp managed_lifecycle_probe.hpp state.hpp
+    metrics/metrics.hpp policy/prefetch.hpp
   PUBLIC
     FILE_SET HEADERS
     BASE_DIRS "${PROJECT_SOURCE_DIR}/include"

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "development_smt.hpp"
+#include "managed_lifecycle_probe.hpp"
 #include "file_provider.hpp"
 #include "kernels.hpp"
 #include "metrics/metrics.hpp"
@@ -426,6 +427,9 @@ struct state {
   void dispatch_managed_file(managed_flow::execution &,
                              runtime_file_stage const &) noexcept;
   void finish_managed_flow() noexcept;
+  static auto
+  observe_managed_lifecycle(runtime &, managed_lifecycle_probe const &) noexcept
+      -> std::uint64_t;
   void attach_file(runtime_file const &, managed_file_record &) noexcept;
   auto retire_file(managed_file_record &) noexcept
       -> std::optional<io::io_error>;
@@ -438,6 +442,7 @@ struct state {
   runtime_config config;
   std::thread::id coordinator{std::this_thread::get_id()};
   std::uint64_t generation;
+  std::atomic<managed_lifecycle_probe const *> managed_probe{};
   metrics_engine observation{control.offers_,
                              topology && topology->placement.count > 1};
   std::optional<prefetch_controller> prefetch;

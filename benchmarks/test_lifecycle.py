@@ -6,6 +6,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from copy import deepcopy
 from unittest.mock import patch
 
 
@@ -13,7 +14,7 @@ BINARY = os.environ.get("SCHED_FLOW_LIFECYCLE_BINARY")
 
 sys.path.insert(0, str(Path(__file__).resolve().parent / "cpu-workloads"))
 from lifecycle_trace import describe, stages
-from lifecycle_pair import evaluate, validate_design
+from lifecycle_pair import batch_contract, evaluate, validate_batch, validate_design
 
 
 class LifecycleTraceTest(unittest.TestCase):
@@ -58,7 +59,10 @@ class LifecycleTraceTest(unittest.TestCase):
 
     def test_paired_design_keeps_matched_paths_and_disjoint_seeds(self):
         design = {
-            "schema_version": 1,
+            "schema_version": 2,
+            "completion_contract_version": 2,
+            "batch_boundary": "caller-done",
+            "pacing": "sequential-caller",
             "workload": "affine-f32",
             "fixed": "affine-ts",
             "candidate": "affine-ves",
@@ -68,15 +72,22 @@ class LifecycleTraceTest(unittest.TestCase):
             "qualification_seed": 29,
         }
         self.assertEqual(validate_design(design)[1], "affine-direct")
+        flow_scope = {
+            "batch_boundary": "runtime-tail-confirmed",
+            "pacing": "depth-one-notification",
+        }
         self.assertEqual(
             validate_design(
-                design | {"fixed": "flow-ves", "candidate": "flow-ves-sender"}
+                design
+                | flow_scope
+                | {"fixed": "flow-ves", "candidate": "flow-ves-sender"}
             )[1],
             "affine-direct",
         )
         self.assertEqual(
             validate_design(
                 design
+                | flow_scope
                 | {
                     "workload": "scalar-recurrence",
                     "fixed": "flow-ts",
@@ -90,6 +101,9 @@ class LifecycleTraceTest(unittest.TestCase):
             {"candidate": "flow-ts-sender"},
             {"qualification_seed": 0},
             {"repetitions": 8},
+            {"schema_version": 1},
+            {"completion_contract_version": 1},
+            flow_scope,
         ):
             with self.subTest(bad=bad), self.assertRaises(ValueError):
                 validate_design(design | bad)
@@ -98,15 +112,22 @@ class LifecycleTraceTest(unittest.TestCase):
         pair = {
             "fixed": {
                 "completed_operations": 100,
-                "process_cpu_ns": 400,
-                "wall_ns": 1000,
+                "batch_boundary": "runtime-tail-confirmed",
+                "process_cpu_ns": 200,
+                "wall_ns": 900,
+                "complete_process_cpu_ns": 400,
+                "complete_wall_ns": 1000,
             },
             "candidate": {
                 "completed_operations": 100,
-                "process_cpu_ns": 800,
-                "wall_ns": 1000,
+                "batch_boundary": "runtime-tail-confirmed",
+                "process_cpu_ns": 200,
+                "wall_ns": 900,
+                "complete_process_cpu_ns": 800,
+                "complete_wall_ns": 1000,
             },
             "reference": {
+                "batch_boundary": "caller-done",
                 "completed_operations": 100,
                 "process_cpu_ns": 200,
                 "wall_ns": 800,
@@ -121,6 +142,127 @@ class LifecycleTraceTest(unittest.TestCase):
             report["scheduling_efficiency_proxy_by_pair"][0],
             {"fixed": 0.5, "candidate": 0.25},
         )
+
+    def flow_receipt(self, mode):
+        path = "flow-ts-sender"
+        design = {"workload": "scalar-recurrence", "count": 2}
+        receipt = {
+            "schema_version": 2,
+            "mode": mode,
+            "path": path,
+            "workload": design["workload"],
+            "completed_operations": 2,
+            "stopped_operations": 0,
+            "iterations": 7,
+            "seed": 29,
+            "checksum": 5,
+            "busy_retries": 1,
+            "full_retries": 0,
+            "offered": 3,
+            "accepted": 2,
+            "delivered": 2,
+            "confirmed_runtime_tails": 2,
+            "runtime_generation": 1,
+            "wall_ns": 36,
+            "process_cpu_ns": 24,
+            "complete_wall_ns": 38,
+            "complete_process_cpu_ns": 26,
+            "shutdown_ns": 2,
+        } | batch_contract(path, mode)
+        if mode == "diagnostic":
+            receipt.update(
+                trace_losses=[0, 0, 0],
+                endpoint_losses=0,
+                fence_observed=38,
+                flow_trace_ns=[[1, 1], [1, 1]],
+                caller_endpoints=[],
+                runtime_endpoints=[],
+            )
+            for offer, base in ((1, 0), (3, 21)):
+                identity = {"generation": 1, "offer_id": offer}
+                receipt["caller_endpoints"].append(
+                    identity
+                    | {
+                        "offer_begin": base,
+                        "api_return": base + 10,
+                        "consumer_enter": base + 5,
+                        "result_published": base + 6,
+                        "caller_done": base + 12,
+                    }
+                )
+                receipt["runtime_endpoints"].append(
+                    identity
+                    | {
+                        "handoff": base + 1,
+                        "report_capture_begin": base + 1,
+                        "report_capture_end": base + 2,
+                        "slot_released": base + 3,
+                        "delivery_enter": base + 4,
+                        "delivery_return": base + 8,
+                        "runtime_tail_complete": base + 15,
+                    }
+                )
+        return receipt, path, design
+
+    def test_batch_scope_mismatch_or_tail_count_is_rejected(self):
+        row, path, design = self.flow_receipt("measurement")
+        validate_batch(row, path, design, 7, 29)
+        for bad in (
+            {"schema_version": 1},
+            {"completion_contract_version": 1},
+            {"batch_boundary": "caller-done"},
+            {"mode": "diagnostic"},
+            {"pacing": "sequential-caller"},
+            {"instrumentation": "none"},
+            {"confirmed_runtime_tails": 1},
+            {"confirmed_runtime_tails": 3},
+            {"confirmed_runtime_tails": None},
+            {"complete_wall_ns": 35},
+            {"complete_process_cpu_ns": 23},
+            {"caller_endpoints": []},
+        ):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                validate_batch(row | bad, path, design, 7, 29)
+
+    def test_diagnostic_phase_order_identity_and_presence(self):
+        row, path, design = self.flow_receipt("diagnostic")
+
+        def validate(receipt):
+            return validate_batch(receipt, path, design, 7, 29, mode="diagnostic")
+
+        phases = validate(row)
+        self.assertEqual(phases["median_ns"]["report_capture_ns"], 1)
+        self.assertEqual(phases["median_ns"]["delivery_call_ns"], 4)
+        self.assertEqual(phases["fence_after_batch_endpoints_ns"], 2)
+        cpu_loss = {"trace_losses": [0, 0, 1], "flow_trace_ns": [None, None]}
+        self.assertEqual(validate(row | cpu_loss)["legacy_flow_trace"], "UNAVAILABLE")
+        with self.assertRaises(ValueError):
+            validate_batch(row, path, design, 7, 29)
+        for key, bad in (
+            ("trace_losses", [0, 1, 0]),
+            ("trace_losses", [0, 0, 1]),
+            ("endpoint_losses", 1),
+            ("fence_observed", 30),
+            ("flow_trace_ns", [None, None]),
+        ):
+            with self.subTest(key=key), self.assertRaises(ValueError):
+                validate(row | {key: bad})
+        for key, bad in (
+            ("offer_id", 1),  # duplicate
+            ("offer_id", 2),  # unknown despite being within offered count
+            ("generation", 2),
+            ("delivery_return", None),
+            ("delivery_return", 12),
+            ("runtime_tail_complete", None),
+        ):
+            malformed = deepcopy(row)
+            malformed["runtime_endpoints"][1][key] = bad
+            with self.subTest(key=key, bad=bad), self.assertRaises(ValueError):
+                validate(malformed)
+        malformed = deepcopy(row)
+        del malformed["runtime_endpoints"][1]["runtime_tail_complete"]
+        with self.assertRaises(ValueError):
+            validate(malformed)
 
 
 @unittest.skipUnless(BINARY, "set SCHED_FLOW_LIFECYCLE_BINARY to run native checks")
@@ -143,7 +285,10 @@ class LifecycleTest(unittest.TestCase):
             design.write_text(
                 json.dumps(
                     {
-                        "schema_version": 1,
+                        "schema_version": 2,
+                        "completion_contract_version": 2,
+                        "batch_boundary": "caller-done",
+                        "pacing": "sequential-caller",
                         "binary_sha256": hashlib.sha256(
                             binary.read_bytes()
                         ).hexdigest(),
@@ -265,9 +410,35 @@ class LifecycleTest(unittest.TestCase):
     def assert_flow_counts(self, row, count):
         self.assertEqual(row["accepted"], count)
         self.assertEqual(row["delivered"], count)
+        self.assertEqual(row["confirmed_runtime_tails"], count)
+        self.assertGreaterEqual(row["complete_wall_ns"], row["wall_ns"])
+        self.assertGreaterEqual(row["complete_process_cpu_ns"], row["process_cpu_ns"])
         self.assertEqual(
             row["offered"], count + row["busy_retries"] + row["full_retries"]
         )
+
+    def test_seeded_managed_diagnostics_are_separate(self):
+        for count in (1, 4):
+            for path in ("flow-ts", "flow-ts-sender"):
+                with self.subTest(path=path, count=count):
+                    completed = self.invoke(path, count, 7, "--trace", "--seed", 29)
+                    if completed.returncode == 77:
+                        self.skipTest(completed.stderr)
+                    self.assertEqual(completed.returncode, 0, completed.stderr)
+                    row = json.loads(completed.stdout)
+                    phases = validate_batch(
+                        row,
+                        path,
+                        {"workload": "scalar-recurrence", "count": count},
+                        7,
+                        29,
+                        mode="diagnostic",
+                    )
+                    self.assertEqual(phases["samples"], count)
+                    self.assertEqual(
+                        row["checksum"],
+                        self.read("direct", count, 7, "--seed", 29)["checksum"],
+                    )
 
     def test_affine_calibration_reports_distinct_workload_geometry(self):
         row = self.read("calibrate-affine", 1000)

@@ -63,23 +63,70 @@ within a bounded interval. Timing includes busy retry cost, and only
 successful checksum-verified completions count as useful work. Use native
 replay traces to inspect registered vector-kernel execution.
 
-The graph paths all use depth-one completion pacing. Each pair uses the same
+## Managed flow batch boundaries
+
+The graph paths all use depth-one notification pacing. Each pair uses the same
 graph and work through `runtime::try_submit` or `runtime::submit_flow`.
 For both VES graph paths, `ITERATIONS` is the affine element count. The
-sender receiver inspects the report by reference. The batch comparison
-measures the net API cost, including admission retries affected by when the
-slot becomes available. The receipt includes offered, accepted and delivered
-counts, plus busy and full retries.
+raw callback borrows result spans. The sender receiver inspects an owning
+report by reference. The comparison measures these two API contracts,
+including report construction and admission retries affected by slot reuse.
+Retained user report and lease copies can outlive either batch interval.
 
-A separate `--trace` run on a graph path returns up to 1024 pairs of native
-observation intervals in nanoseconds. Each pair is CPU execution end to node
-terminal, then first submission attempt to the internal `receiver_delivered`
-handoff checkpoint. Delivery and downstream histograms and deadline/prefetch
-attribution use that checkpoint. It precedes callback or receiver entry and,
-for `submit_flow`, report capture and slot retirement. The trace run also
-records process CPU during a 250 ms idle interval before submission.
-Trace draining changes the measured workload. Use ordinary runs for
-throughput and CPU per completion, and trace runs for handoff intervals.
+| Scope | Fields in the version 2 receipt | End of interval |
+|---|---|---|
+| Caller-visible batch | `wall_ns`, `process_cpu_ns` | The last notification has been observed, the caller has consumed the result and accumulated the checksum, and the sender operation state has been destroyed. This preserves the historic caller-visible timing scope. |
+| Complete runtime batch | `complete_wall_ns`, `complete_process_cpu_ns` | Same start. One final fence confirms all accepted runtime tails after the caller batch. The interval includes the tail counter and the cost of waiting for and observing its final count. There is no tail wait between operations. |
+| Shutdown | `shutdown_ns` | Separate interval from the shutdown request through join. |
+
+The receipt checks `accepted == delivered == confirmed_runtime_tails == count`
+and `offered == count + busy_retries + full_retries`. `delivered` counts the
+historical `receiver_delivered` handoff, which still supplies delivery and
+downstream histograms and deadline/prefetch attribution. The raw slot stays
+occupied through callback return. The sender frees its slot before delivery
+and holds a detached scope obligation through the remaining work.
+
+### Managed completion diagnostics
+
+Use `--trace --seed N` for up to 1024 accepted flows. The receipt identifies
+itself as diagnostic and records the following steady-clock checkpoints in
+nanoseconds. Each pair of caller and runtime records is matched using runtime
+generation and offer ID, with the original flow handle checked inside the
+benchmark. Runtime records exist only for accepted flows.
+
+| Event | Sample point |
+|---|---|
+| `offer_begin`, `api_return` | Before the accepted attempt's sender factory and connection or callback admission, with inputs prepared. `api_return` follows return of `start` or `try_submit`. |
+| `handoff` | The existing internal `receiver_delivered` checkpoint. |
+| `report_capture_begin`, `report_capture_end` | Surround the full owning report constructor, including storage initialization. Both are `null` for callbacks. |
+| `slot_released` | Sampled immediately after the slot's release publication. |
+| `delivery_enter`, `delivery_return` | Surround the runtime delivery call, including sender classification and the terminal chain. |
+| `consumer_enter`, `result_published` | User benchmark callback or receiver entry, then the result publication checkpoint immediately before signalling the semaphore. |
+| `caller_done` | After observing notification, consuming the result, accumulating checksum and destroying the sender operation state. Diagnostic trace draining and the final fence follow this point. |
+| `runtime_tail_complete` | After delivery returns, the slot is released, lane bookkeeping is settled and the runtime-local report and detached association are destroyed. |
+| `fence_observed` | After the shared batch fence returns to the caller. |
+
+The sender order is handoff, capture, slot release, delivery entry, consumer
+entry, publication, delivery return, runtime tail. The raw callback has no
+capture phase and releases its slot between delivery return and runtime tail.
+Equal timestamps are possible. API return and caller observation can occur
+at different points in these sequences.
+
+The diagnostic summary computes report capture and delivery call durations
+per flow, along with `completion_tail_ns = runtime_tail_complete - handoff`
+and `full_endpoint_ns = max(runtime_tail_complete, caller_done) - offer_begin`.
+It also reports the delay from the latest caller or runtime endpoint in the
+batch to fence observation. These are elapsed times. Use matched per-flow
+intervals when deriving a phase duration. Percentiles of separate samples
+cannot be subtracted to recover a phase percentile.
+
+`flow_trace_ns` preserves the old CPU execution-end to node-terminal and
+first attempt to handoff pairs when their trace is intact. Legacy CPU ring
+loss makes those pairs unavailable. The separate completion ledger can
+still be verified using the I/O handoff identity and its own records.
+Missing, ambiguous or lost completion endpoints invalidate the diagnostic
+receipt. The tool also reports process CPU during a 250 ms idle interval.
+Use ordinary measurements for throughput and process CPU comparisons.
 
 ## Managed TS and VES diagnostic traces
 
@@ -139,11 +186,14 @@ with `flow-ves` and `flow-ves-sender`.
 
 ```json
 {
-  "schema_version": 1,
+  "schema_version": 2,
+  "completion_contract_version": 2,
+  "batch_boundary": "runtime-tail-confirmed",
+  "pacing": "depth-one-notification",
   "binary_sha256": "<lifecycle binary digest>",
   "workload": "affine-f32",
-  "fixed": "affine-ts",
-  "candidate": "affine-ves",
+  "fixed": "flow-ves",
+  "candidate": "flow-ves-sender",
   "count": 128,
   "target_ns": 100000,
   "repetitions": 12,
@@ -156,19 +206,27 @@ python3 -B benchmarks/cpu-workloads/lifecycle_pair.py design.json "$bin" \
   --design-sha256 "$design_sha256" --mode measurement --out /path/to/evidence
 ```
 
-The existing exact paired scorer evaluates completion throughput and
-process CPU time per completion. The direct batch supplies the useful CPU
-proxy for each arm's scheduling efficiency. The receipt preserves any
-undefined proxy due to timer resolution and retains raw checksums, timing
-and retry evidence.
+The exact paired scorer uses the selected batch boundary for each matched
+arm. It uses `caller-done` and `sequential-caller` for non-graph arms and
+the direct reference. The frozen design records each arm's ownership,
+pacing, selected boundary and instrumentation by mode. The direct batch
+supplies the useful CPU proxy for each arm's scheduling efficiency. The
+receipt preserves any undefined proxy due to timer resolution and retains
+raw checksums, timing, retries and confirmed tails.
 
 Use the same pinned design with a separate output directory for diagnostics.
-Both backends repeat the verified qualification workload and retain raw
-artifacts and SHA-256 digests. Statistical evaluation stays `NOT_RUN`.
+The runner repeats the verified qualification workload with the seeded
+managed trace. Hardware counters and event recording are optional. The
+runner retains raw artifacts and SHA-256 digests. Statistical evaluation
+stays `NOT_RUN`.
 Pass the measured run's `frozen.json` and digest to profile exactly the
 same calibrated work count and placement.
 
 ```sh
+python3 -B benchmarks/cpu-workloads/lifecycle_pair.py design.json "$bin" \
+  --design-sha256 "$design_sha256" --mode diagnostic \
+  --frozen "$frozen" --frozen-sha256 "$frozen_sha256" \
+  --out /path/to/endpoint-evidence
 python3 -B benchmarks/cpu-workloads/lifecycle_pair.py design.json "$bin" \
   --design-sha256 "$design_sha256" --mode diagnostic \
   --profiler "$counter_bin" --profiler-sha256 "$counter_sha256" \

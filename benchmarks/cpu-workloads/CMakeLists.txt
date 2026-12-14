@@ -32,6 +32,7 @@ target_compile_options(sched-flow-producer-probe PRIVATE -Wall -Wextra -Wpedanti
 
 add_executable(sched-flow-lifecycle lifecycle.cpp)
 target_link_libraries(sched-flow-lifecycle PRIVATE sched_flow::runtime)
+target_include_directories(sched-flow-lifecycle PRIVATE ../../src/runtime)
 target_compile_features(sched-flow-lifecycle PRIVATE cxx_std_23)
 set_target_properties(sched-flow-lifecycle PROPERTIES
   CXX_EXTENSIONS OFF

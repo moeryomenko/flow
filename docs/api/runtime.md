@@ -173,6 +173,18 @@ through joining.
   order. There is no NET, STREAM, TRANSPORT, direct I/O,
   durability-fence stage, or runtime queue for waiting flow roots.
 
+| Runtime scheduling leaf | Channels and placement | Storage and capacity |
+|---|---|---|
+| `task_scheduler()` and `vector_scheduler()` | Same channel and placement rules as the [fixed pool](hosted.md#fixed-thread-pool), with value on the selected runtime worker. | Factory and connection prepare typed state. Start uses the runtime CPU fabric's prepared queue slots and permits, retired before terminal invocation. |
+| `io_scheduler()` | Empty value on the I/O owner. Invalid shard or deadline, busy and capacity errors complete inline. Pre-stop and closure complete stopped inline. Stop observed after admission completes stopped on the I/O owner. | Factory and connection prepare typed state. Start tries the prepared I/O queue. The owner removes the queue entry before terminal invocation. |
+
+These leaves use prepared queue capacity without per-operation library heap
+allocation. A scheduler handle retains its control identity under the
+runtime lifetime rules. Connected state can be destroyed on terminal entry.
+Keep the runtime and its owner or driver available for admitted work. The
+success placement describes the selected resource. See [CPU placement](#cpu-placement)
+for the runtime's CPU binding policy.
+
 ## Fixed CPU admission
 
 Pass a `runtime_fixed_cpu_profile` by value to
@@ -270,13 +282,13 @@ follow the normal concurrent admission rules.
 
 ### Channels and owned results
 
-| Observation | Completion | Ownership |
+| Observation | Completion and placement | Ownership |
 |---|---|---|
-| Already stopped at the precheck | `set_stopped()` | No offer or transfer |
-| Rejection | `set_error(flow::flow_error)` | Original error, caller retains inputs |
-| All nodes successful and no close error | `set_value(runtime_flow_report)` | Owning result |
-| Failed node or file close error | `set_error(runtime_flow_failure)` with `kind == runtime_flow_failure_kind::failed` | Full `report` including effects |
-| Otherwise any stopped node | Same envelope with `runtime_flow_failure_kind::cancelled` | Full `report` including cleanup |
+| Already stopped at the precheck | Inline `set_stopped()` | No offer or transfer |
+| Rejection | Inline `set_error(flow::flow_error)` | Original error, caller retains inputs |
+| All nodes successful and no close error | `set_value(runtime_flow_report)` on the I/O owner | Owning result |
+| Failed node or file close error | `set_error(runtime_flow_failure)` with `kind == runtime_flow_failure_kind::failed` on the I/O owner | Full `report` including effects |
+| Otherwise any stopped node | Same envelope with `runtime_flow_failure_kind::cancelled` on the I/O owner | Full `report` including cleanup |
 
 The receiver environment must supply `never_stop_token` (the default) or
 `inplace_stop_token`. Check the actual token type of a scope adaptor.
@@ -296,8 +308,7 @@ destruction subject to the memory lifetimes above.
 
 ### Placement, retirement and limits
 
-Precheck and rejection can complete inline. Accepted delivery runs on the
-I/O owner. The source advertises no completion scheduler. Plain `then` can
+The source advertises no completion scheduler. Plain `then` can
 run on that owner. For heavy work use `continues_on` with a CPU scheduler.
 A failed transition can replace the prior completion, even after effects.
 
@@ -308,7 +319,12 @@ the runtime copies results and moves leases, detaches the registration and
 scope association, clears graph resources and observation state, and releases
 the slot before entering the receiver outside locks. The owner retains the
 scope obligation through receiver return. Its remaining work uses lane state
-and the detached association. Raw callbacks still hold the slot through return.
+and the detached association.
+
+| Managed API | Delivered data | Slot retirement and independent lifetime |
+|---|---|---|
+| `submit_flow` | A report owns its inline records and acquired leases. | The slot is released before delivery. The runtime-local report and detached scope association span delivery independently of the public state. The receiver can save or copy the report. |
+| `try_submit` | Callback result spans borrow runtime graph storage through callback return. | The slot is released after callback return. The callback context follows the caller's lifetime contract. |
 
 This permits same-runtime `let_value` while roots are open. A competing root
 can take the single slot. `when_all` adds no capacity. The predecessor
@@ -331,9 +347,9 @@ their own costs.
 The `receiver_delivered` trace event and the delivery and downstream
 histograms use the internal handoff timestamp. Deadline and prefetch
 attribution also use this checkpoint. For this sender, it precedes report
-capture, slot retirement and receiver entry. Use completed-operation batch
-measurements to include report preparation and receiver execution in a
-comparison of sender and callback submissions.
+capture, slot retirement and receiver entry. A result notification can
+precede receiver return. The [lifecycle benchmark's complete runtime batch](../../benchmarks/cpu-workloads/lifecycle.md#managed-flow-batch-boundaries)
+waits for the return of delivery and completion of its runtime bookkeeping.
 
 ## Application-declared managed flows
 

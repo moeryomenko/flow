@@ -23,6 +23,10 @@ endif()
 
 add_executable(sched-flow-runtime-flight-test flight.cpp)
 target_link_libraries(sched-flow-runtime-flight-test PRIVATE sched_flow::runtime)
+if(NOT EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/managed_lifecycle_probe.hpp")
+  target_include_directories(sched-flow-runtime-flight-test PRIVATE
+    "${CMAKE_CURRENT_SOURCE_DIR}/../../../src/runtime")
+endif()
 set_target_properties(sched-flow-runtime-flight-test PROPERTIES
   CXX_EXTENSIONS OFF CXX_SCAN_FOR_MODULES OFF COMPILE_WARNING_AS_ERROR ON)
 target_compile_options(sched-flow-runtime-flight-test PRIVATE

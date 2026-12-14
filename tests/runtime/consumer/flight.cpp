@@ -1,3 +1,5 @@
+#include "managed_lifecycle_probe.hpp"
+
 #include <sched-flow/ext/scope.hpp>
 #include <sched-flow/runtime.hpp>
 #include <sched-flow/static-connect.hpp>
@@ -1719,6 +1721,103 @@ struct foreign_sink : flow_sink {
   auto get_env() const noexcept { return env{}; }
 };
 
+namespace dev = sf::runtime_detail;
+using lifecycle_event = dev::managed_lifecycle_event;
+using lifecycle_clock = std::chrono::steady_clock;
+
+struct managed_tail_log {
+  static constexpr auto phases =
+      static_cast<std::size_t>(lifecycle_event::tail_complete) + 1;
+
+  struct record {
+    std::optional<dev::managed_lifecycle_identity> identity;
+    std::array<std::optional<lifecycle_clock::time_point>, phases> time{};
+    bool slot_occupied_on_return{};
+    auto at(lifecycle_event phase) const noexcept
+        -> std::optional<lifecycle_clock::time_point> const & {
+      return time[static_cast<std::size_t>(phase)];
+    }
+  };
+
+  sf::runtime *runtime{};
+  std::uint64_t generation{};
+  dev::managed_tail_counter tails;
+  std::array<record, 24> rows{};
+  std::binary_semaphore returned{0};
+  std::binary_semaphore retire{0};
+  bool hold_retirement{};
+
+  static void publish(void *context,
+                      dev::managed_lifecycle_identity identity) noexcept {
+    auto &self = *static_cast<managed_tail_log *>(context);
+    auto &row = self.rows[self.tails.count()];
+    check(row.identity == identity);
+    check(row.at(lifecycle_event::tail_complete).has_value());
+    self.tails.publish();
+  }
+
+  static void trace(void *context, dev::managed_lifecycle_identity identity,
+                    lifecycle_event phase,
+                    lifecycle_clock::time_point time) noexcept {
+    auto &self = *static_cast<managed_tail_log *>(context);
+    const auto index = self.tails.count();
+    check(index < self.rows.size());
+    check(identity.generation == self.generation);
+    auto &row = self.rows[index];
+    auto &point = row.time[static_cast<std::size_t>(phase)];
+    check(!point && (!row.identity || row.identity == identity));
+    row.identity = identity;
+    point = time;
+    if (phase == lifecycle_event::delivery_return) {
+      const auto metrics = self.runtime->metrics();
+      row.slot_occupied_on_return = metrics.managed_slot_occupied;
+      if (self.hold_retirement) {
+        self.returned.release();
+        check(self.retire.try_acquire_for(5s));
+      }
+    }
+  }
+
+  dev::managed_lifecycle_probe probe{this, &publish, &trace};
+
+  void install(sf::runtime &owner) noexcept {
+    runtime = &owner;
+    generation = dev::observe_managed_lifecycle(owner, probe);
+  }
+
+  void check_pending(std::uint64_t index) const noexcept {
+    using enum lifecycle_event;
+    check(tails.count() == index);
+    check(!rows[index].at(delivery_return) && !rows[index].at(tail_complete));
+    check(!tails.wait_until(index + 1, lifecycle_clock::now()));
+  }
+
+  void check_completed(std::uint64_t index, fl::flow_handle handle,
+                       bool sender) const noexcept {
+    using enum lifecycle_event;
+    check(tails.wait_until(index + 1, lifecycle_clock::now() + 5s));
+    const auto &row = rows[index];
+    check(row.identity && row.identity->flow == handle);
+    const auto before = [&](lifecycle_event from, lifecycle_event to) {
+      check(row.at(from) && row.at(to) && *row.at(from) <= *row.at(to));
+    };
+    before(handoff, delivery_enter);
+    before(delivery_enter, delivery_return);
+    before(delivery_return, tail_complete);
+    if (sender) {
+      before(handoff, capture_begin);
+      before(capture_begin, capture_end);
+      before(capture_end, slot_released);
+      before(slot_released, delivery_enter);
+    } else {
+      check(!row.at(capture_begin) && !row.at(capture_end) &&
+            row.slot_occupied_on_return);
+      before(delivery_return, slot_released);
+      before(slot_released, tail_complete);
+    }
+  }
+};
+
 struct flow_tail_fixture {
   std::binary_semaphore entered{0};
   std::binary_semaphore resume{0};
@@ -1738,8 +1837,10 @@ struct flow_tail_fixture {
 
 void exercise_sender_shutdown_tail(sf::runtime &runtime,
                                    sf::runtime_flow_submission_view view,
-                                   bool owned) {
+                                   bool owned, managed_tail_log &log) {
   flow_tail_fixture fixture;
+  const auto pending_tail = log.tails.count();
+  fl::flow_handle identity;
   flow_sink::result child;
   auto observer = ex::connect(runtime.when_quiescent(),
                               flow_tail_fixture::observer{fixture});
@@ -1749,6 +1850,7 @@ void exercise_sender_shutdown_tail(sf::runtime &runtime,
                  check(report.nodes().size() == 1 &&
                        !runtime.metrics().managed_slot_occupied);
                  check(runtime.join() == sf::runtime_join::would_deadlock);
+                 identity = report.identity;
                  fixture.entered.release();
                  check(fixture.resume.try_acquire_for(5s),
                        "coordinator did not release sender completion");
@@ -1766,6 +1868,7 @@ void exercise_sender_shutdown_tail(sf::runtime &runtime,
   std::thread coordinator([&] {
     check(fixture.entered.try_acquire_for(5s),
           "sender completion did not enter");
+    log.check_pending(pending_tail);
     runtime.request_shutdown(sf::shutdown_mode::drain);
     const auto pending = runtime.shutdown_status();
     check(pending.requested && !pending.execution_quiescent &&
@@ -1785,6 +1888,7 @@ void exercise_sender_shutdown_tail(sf::runtime &runtime,
     drive_to_retirement(runtime);
   }
   coordinator.join();
+  log.check_completed(pending_tail, identity, true);
   check(fixture.quiescent.try_acquire_for(5s),
         "quiescence did not arrive after sender return");
   check(child.calls == 1 && child.rejected == fl::flow_error::roots_sealed &&
@@ -1795,11 +1899,54 @@ void exercise_sender_shutdown_tail(sf::runtime &runtime,
     check(runtime.join() == sf::runtime_join::joined);
 }
 
+void exercise_callback_tail(sf::runtime &runtime,
+                            sf::runtime_flow_submission_view view, bool owned,
+                            managed_tail_log &log) {
+  // Two batch fences with the last tail deliberately held after notification.
+  log.hold_retirement = true;
+  for (std::uint64_t index = 0; index != 2; ++index) {
+    flow_tail_fixture fixture;
+    const auto accepted = runtime.try_submit(
+        view.plan, view.stages, view.files,
+        {&fixture, +[](void *context, sf::runtime_flow_result result) noexcept {
+           auto &fixture = *static_cast<flow_tail_fixture *>(context);
+           check(result.nodes.size() == 1 &&
+                 result.nodes[0].outcome == fl::outcome::success);
+           fixture.entered.release();
+           check(fixture.resume.try_acquire_for(5s));
+         }});
+    check(accepted.has_value());
+    std::thread coordinator([&] {
+      check(fixture.entered.try_acquire_for(5s));
+      check(runtime.metrics().managed_slot_occupied);
+      log.check_pending(index);
+      fixture.resume.release();
+      check(log.returned.try_acquire_for(5s));
+      check(log.rows[index].at(lifecycle_event::delivery_return) &&
+            !log.rows[index].at(lifecycle_event::tail_complete) &&
+            !log.tails.wait_until(index + 1, lifecycle_clock::now()));
+      log.retire.release();
+    });
+    if (!owned) {
+      const auto limit = lifecycle_clock::now() + 5s;
+      while (log.tails.count() == index) {
+        check(lifecycle_clock::now() < limit);
+        static_cast<void>(runtime.drive(sf::runtime_lane::io, 1));
+        static_cast<void>(runtime.drive(sf::runtime_lane::cpu, 1));
+      }
+    }
+    coordinator.join();
+    log.check_completed(index, *accepted, false);
+    check(!runtime.metrics().managed_slot_occupied);
+  }
+  log.hold_retirement = false;
+}
+
 void exercise_sender(sf::runtime &runtime, bool owned,
                      sf::memory::root_account &root,
                      sf::memory::reserve_request output,
                      sf::runtime_flow_report &saved,
-                     sf::runtime_flow_report &copied) {
+                     sf::runtime_flow_report &copied, managed_tail_log &log) {
   unsigned runs{};
   const std::array nodes{fl::node{control_route, {}}};
   const std::array<sf::runtime_stage, 1> stages{sf::runtime_task_stage{
@@ -1808,6 +1955,8 @@ void exercise_sender(sf::runtime &runtime, bool owned,
         return fl::outcome::success;
       }}};
   const sf::runtime_flow_submission_view view{{nodes, {}, {}, {}}, stages};
+  exercise_callback_tail(runtime, view, owned, log);
+  runs = 0;
   using sender = decltype(runtime.submit_flow(view));
   static_assert(!std::copy_constructible<sender> &&
                 !connects<sender &, flow_sink>);
@@ -1829,7 +1978,8 @@ void exercise_sender(sf::runtime &runtime, bool owned,
     ex::start(*active);
     check(!early_delivery && early.calls == 1 &&
           early.report.nodes().size() == 1);
-    exercise_sender_shutdown_tail(runtime, view, true);
+    log.check_completed(2, early.report.identity, true);
+    exercise_sender_shutdown_tail(runtime, view, true, log);
     return;
   }
   auto drive = [&](flow_sink::result &out) {
@@ -1853,18 +2003,29 @@ void exercise_sender(sf::runtime &runtime, bool owned,
         ex::connect(runtime.submit_flow(request), flow_sink{&stopped});
     (void)unused;
   }
-  auto pre = ex::connect(runtime.submit_flow(request),
-                         flow_sink{&stopped, stop.get_token()});
-  ex::start(pre);
-  check(stopped.stopped && !runs &&
+  const auto start_inline = [](auto source, flow_sink sink) {
+    using operation = decltype(ex::connect(std::move(source), sink));
+    alignas(operation) std::byte bytes[sizeof(operation)];
+    auto *active =
+        ::new (bytes) operation(ex::connect(std::move(source), sink));
+    sink.out->operation = active;
+    sink.out->destroy = [](void *p) noexcept {
+      std::destroy_at(static_cast<operation *>(p));
+    };
+    ex::start(*active);
+    check(sink.out->calls == 1);
+  };
+  start_inline(runtime.submit_flow(request),
+               flow_sink{&stopped, stop.get_token()});
+  check(stopped.stopped && !runs && log.tails.count() == 2 &&
         runtime.metrics().offers.offered == offers &&
         !runtime.metrics().managed_slot_occupied && ::fcntl(fd, F_GETFD) >= 0);
   flow_sink::result invalid;
   auto bad = request;
   bad.stages = {};
-  auto reject = ex::connect(runtime.submit_flow(bad), flow_sink{&invalid});
-  ex::start(reject);
-  check(invalid.rejected == fl::flow_error::invalid_description && !runs);
+  start_inline(runtime.submit_flow(bad), flow_sink{&invalid});
+  check(invalid.rejected == fl::flow_error::invalid_description && !runs &&
+        log.tails.count() == 2);
   flow_sink::result first, busy;
   auto start = ex::connect(runtime.submit_flow(view), flow_sink{&first});
   ex::start(start);
@@ -1892,6 +2053,7 @@ void exercise_sender(sf::runtime &runtime, bool owned,
   ex::start(*pending);
   cancel.request_stop();
   drive(cancelled);
+  log.check_completed(3, cancelled.report.identity, true);
   check(cancelled.calls == 1 &&
         cancelled.failure == sf::runtime_flow_failure_kind::cancelled &&
         cancelled.report.nodes().size() == 1 &&
@@ -2019,6 +2181,7 @@ void exercise_sender(sf::runtime &runtime, bool owned,
 
   {
     flow_sink::result child;
+    const auto parent_tail = log.tails.count();
     fl::flow_handle first_id;
     auto chain = runtime.submit_flow(view) |
                  ex::let_value([&](sf::runtime_flow_report &report) noexcept {
@@ -2038,8 +2201,17 @@ void exercise_sender(sf::runtime &runtime, bool owned,
     drive(child);
     check(child.report.nodes().size() == 1 &&
           child.report.identity != first_id);
+    const auto &parent = log.rows[parent_tail];
+    const auto &next = log.rows[parent_tail + 1];
+    check(log.tails.count() == parent_tail + 2 && parent.identity &&
+          next.identity && parent.identity->flow == first_id &&
+          next.identity->flow == child.report.identity &&
+          parent.identity->offer < next.identity->offer &&
+          parent.slot_occupied_on_return &&
+          parent.at(lifecycle_event::tail_complete) <=
+              next.at(lifecycle_event::handoff));
   }
-  exercise_sender_shutdown_tail(runtime, view, false);
+  exercise_sender_shutdown_tail(runtime, view, false, log);
   check(runs == 22);
   // Both reports from A survive the failing graph and the sequential B roots.
   check(saved.identity == saved_identity && copied.identity == saved_identity &&
@@ -2109,6 +2281,7 @@ int parallel_managed_flight(int cpu, std::string_view name) {
   check(::posix_memalign(&allocation, layout->alignment, layout->bytes) == 0);
   std::unique_ptr<void, decltype(&std::free)> backing{allocation, &std::free};
   config.backing = {static_cast<std::byte *>(allocation), layout->bytes};
+  managed_tail_log log;
   auto owner = sf::make_runtime(config);
   if (!owner) {
     const auto error = owner.error();
@@ -2121,11 +2294,12 @@ int parallel_managed_flight(int cpu, std::string_view name) {
   }
   auto &runtime = **owner;
   if (name.starts_with("parallel-pipe-")) {
+    log.install(runtime);
     alignas(64) std::array<std::byte, 64> bytes{};
     sf::memory::unit_slot unit{root};
     sf::runtime_flow_report saved, copied;
     exercise_sender(runtime, name.ends_with("owned"), root,
-                    {&unit, bytes, 64, 64}, saved, copied);
+                    {&unit, bytes, 64, 64}, saved, copied, log);
     auto late = runtime.submit_flow({{{}, {}, {}, {}}, {}});
 
     if (name.ends_with("caller"))

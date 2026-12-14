@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Version the managed lifecycle benchmark receipts. Add a complete batch
+  scope that confirms runtime tails, alongside the caller-visible and
+  shutdown timings. Refresh runtime backing size queries when rebuilding.
+
 - Add `runtime::submit_flow(runtime_flow_submission_view)` and copyable
   `runtime_flow_report` and `runtime_flow_failure` results. Sender continuations
   can reuse the managed slot. Raw callbacks retain their original timing.

@@ -161,6 +161,20 @@ void staged_transitions() {
   check(result == 7);
   result = 0;
 
+  bool child_started = false;
+  auto deferred_child = ex::let_value(ex::just(), [&]() noexcept {
+    child_started = true;
+    return ex::then(ex::schedule(on_origin), []() noexcept { return 11; });
+  });
+  auto deferred_start = ex::connect(
+      ex::starts_on(on_target, std::move(deferred_child)), observe{&result});
+  ex::start(deferred_start);
+
+  check(!child_started && result == 0 && !origin.run_one());
+  check(target.run_one() && child_started && result == 0);
+  check(origin.run_one() && result == 11);
+  result = 0;
+
   target.finish();
 
   auto rejected = ex::connect(ex::continues_on(ex::just_error(29), on_target),

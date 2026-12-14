@@ -6,6 +6,7 @@ from itertools import permutations
 import os
 from pathlib import Path
 import signal
+from statistics import median
 import subprocess
 import sys
 
@@ -58,11 +59,33 @@ WORKLOADS = {
     ),
 }
 
+SCHEMA_VERSION = 2
+COMPLETION_CONTRACT_VERSION = 2
+
+
+def batch_contract(path, mode):
+    flow = path.startswith("flow-")
+    return {
+        "completion_contract_version": COMPLETION_CONTRACT_VERSION,
+        "batch_boundary": "runtime-tail-confirmed" if flow else "caller-done",
+        "pacing": "depth-one-notification" if flow else "sequential-caller",
+        "instrumentation": (
+            ("tail-counter-and-endpoints" if mode == "diagnostic" else "tail-counter")
+            if flow
+            else "none"
+        ),
+        "result_ownership": (
+            ("owning-report" if path.endswith("-sender") else "borrowed-spans")
+            if flow
+            else "path-result"
+        ),
+    }
+
 
 def validate_design(design):
     if (
         type(design["schema_version"]) is not int
-        or design["schema_version"] != 1
+        or design["schema_version"] != SCHEMA_VERSION
         or design["workload"] not in WORKLOADS
     ):
         raise ValueError("invalid lifecycle design schema or workload")
@@ -73,6 +96,14 @@ def validate_design(design):
         raise ValueError(
             "lifecycle arms must use the same workload with distinct paths"
         )
+    for role in ("fixed", "candidate"):
+        scope = batch_contract(design[role], "measurement")
+        for key in ("completion_contract_version", "batch_boundary", "pacing"):
+            if (
+                type(design.get(key)) is not type(scope[key])
+                or design[key] != scope[key]
+            ):
+                raise ValueError(f"lifecycle design differs from {role} {key}")
     count, target, repeats, seed = (
         design[key]
         for key in ("count", "target_ns", "repetitions", "qualification_seed")
@@ -92,38 +123,189 @@ def validate_design(design):
     return workload
 
 
-def validate_batch(row, path, design, steps, seed):
+def natural(row, key):
+    value = row.get(key)
+    if type(value) is not int or value < 0:
+        raise ValueError(f"invalid lifecycle batch {key}")
+    return value
+
+
+def validate_batch(row, path, design, steps, seed, *, mode="measurement"):
     expected = {
-        "schema_version": 1,
-        "mode": "measurement",
+        "schema_version": SCHEMA_VERSION,
+        "mode": mode,
         "path": path,
         "workload": design["workload"],
         "completed_operations": design["count"],
         "stopped_operations": 0,
         "iterations": steps,
         "seed": seed,
+        **batch_contract(path, mode),
     }
     for key, value in expected.items():
         if type(row.get(key)) is not type(value) or row[key] != value:
             raise ValueError(f"lifecycle batch differs from planned {key}")
     for key in ("process_cpu_ns", "wall_ns", "checksum", "busy_retries"):
-        if type(row[key]) is not int or row[key] < 0:
-            raise ValueError(f"invalid lifecycle batch {key}")
-    if path.startswith("flow-"):
-        full = row.get("full_retries")
-        if type(full) is not int or full < 0:
-            raise ValueError("invalid lifecycle batch full_retries")
+        natural(row, key)
+    if not row["wall_ns"]:
+        raise ValueError("wall clock did not resolve lifecycle batch")
+    flow = path.startswith("flow-")
+    endpoint_fields = (
+        "caller_endpoints",
+        "runtime_endpoints",
+        "trace_losses",
+        "endpoint_losses",
+        "fence_observed",
+        "flow_trace_ns",
+    )
+    if (mode != "diagnostic" or not flow) and any(
+        key in row for key in endpoint_fields
+    ):
+        raise ValueError("unexpected lifecycle diagnostic endpoints")
+    if flow:
+        full = natural(row, "full_retries")
         count = design["count"]
         counts = {
             "accepted": count,
             "delivered": count,
+            "confirmed_runtime_tails": count,
             "offered": count + row["busy_retries"] + full,
         }
         for key, value in counts.items():
             if type(row.get(key)) is not int or row[key] != value:
                 raise ValueError(f"lifecycle batch differs from planned {key}")
-    if not row["wall_ns"]:
-        raise ValueError("wall clock did not resolve lifecycle batch")
+        for complete, caller in (
+            ("complete_wall_ns", "wall_ns"),
+            ("complete_process_cpu_ns", "process_cpu_ns"),
+        ):
+            if natural(row, complete) < row[caller]:
+                raise ValueError(f"{complete} ends before the caller batch")
+        natural(row, "shutdown_ns")
+        if not natural(row, "runtime_generation"):
+            raise ValueError("missing lifecycle runtime generation")
+        if mode == "diagnostic":
+            return validate_endpoints(row)
+    return None
+
+
+def validate_endpoints(row):
+    losses = row.get("trace_losses")
+    if (
+        not isinstance(losses, list)
+        or len(losses) != 3
+        or any(type(loss) is not int or loss < 0 for loss in losses)
+        or any(losses[:2])  # submission and I/O; the I/O handoff identifies callers
+        or natural(row, "endpoint_losses")
+    ):
+        raise ValueError("lifecycle trace lost endpoints")
+
+    def index(key):
+        entries = row.get(key)
+        if not isinstance(entries, list) or len(entries) != row["accepted"]:
+            raise ValueError(f"invalid lifecycle {key} count")
+        by_offer = {}
+        for entry in entries:
+            offer = natural(entry, "offer_id")
+            if natural(entry, "generation") != row["runtime_generation"]:
+                raise ValueError("lifecycle endpoint generation differs from batch")
+            if not 0 < offer <= row["offered"] or offer in by_offer:
+                raise ValueError("unknown or duplicate lifecycle offer ID")
+            by_offer[offer] = entry
+        return by_offer
+
+    def ordered(*points):
+        if any(start > end for start, end in zip(points, points[1:])):
+            raise ValueError("lifecycle endpoint order produced a negative interval")
+
+    callers = index("caller_endpoints")
+    tails = index("runtime_endpoints")
+    if tails.keys() != callers.keys():
+        raise ValueError("lifecycle runtime offer IDs differ from caller offer IDs")
+    legacy = row.get("flow_trace_ns")
+    if not isinstance(legacy, list) or len(legacy) != row["accepted"]:
+        raise ValueError("missing lifecycle handoff intervals")
+    if losses[2]:
+        if any(pair is not None for pair in legacy):
+            raise ValueError("lossy CPU trace must leave legacy intervals unavailable")
+    elif any(
+        not isinstance(pair, list)
+        or len(pair) != 2
+        or any(type(interval) is not int or interval < 0 for interval in pair)
+        for pair in legacy
+    ):
+        raise ValueError("missing or invalid lifecycle handoff intervals")
+    fence = natural(row, "fence_observed")
+    sender = row["result_ownership"] == "owning-report"
+    samples = []
+    latest = 0
+    for offer, caller in callers.items():
+        tail = tails[offer]
+        begin, api, consumer, published, done = (
+            natural(caller, key)
+            for key in (
+                "offer_begin",
+                "api_return",
+                "consumer_enter",
+                "result_published",
+                "caller_done",
+            )
+        )
+        handoff, released, enter, returned, complete = (
+            natural(tail, key)
+            for key in (
+                "handoff",
+                "slot_released",
+                "delivery_enter",
+                "delivery_return",
+                "runtime_tail_complete",
+            )
+        )
+        ordered(begin, api, done, fence)
+        ordered(begin, handoff, enter, consumer, published, returned, complete, fence)
+        ordered(published, done)
+        capture = None
+        if sender:
+            capture_begin = natural(tail, "report_capture_begin")
+            capture_end = natural(tail, "report_capture_end")
+            ordered(handoff, capture_begin, capture_end, released, enter)
+            capture = capture_end - capture_begin
+        else:
+            if any(
+                tail.get(key, False) is not None
+                for key in ("report_capture_begin", "report_capture_end")
+            ):
+                raise ValueError("callback receipt must mark report capture absent")
+            ordered(returned, released, complete)
+        endpoint = max(complete, done)
+        latest = max(latest, endpoint)
+        samples.append(
+            {
+                "report_capture_ns": capture,
+                "delivery_call_ns": returned - enter,
+                "completion_tail_ns": complete - handoff,
+                "tail_outside_capture_and_delivery_ns": (
+                    complete - handoff - (capture or 0) - (returned - enter)
+                ),
+                "full_endpoint_ns": endpoint - begin,
+            }
+        )
+    # One shared fence follows the final caller/runtime endpoint in the batch.
+    medians = {}
+    for key in samples[0]:
+        values = [sample[key] for sample in samples if sample[key] is not None]
+        medians[key] = median(values) if values else None
+    return {
+        "samples": len(samples),
+        "legacy_flow_trace": "UNAVAILABLE" if losses[2] else "AVAILABLE",
+        "fence_after_batch_endpoints_ns": fence - latest,
+        "median_ns": medians,
+    }
+
+
+def selected_metric(row, name):
+    if row["batch_boundary"] == "runtime-tail-confirmed":
+        return row[f"complete_{name}"]
+    return row[name]
 
 
 def evaluate(pairs):
@@ -132,30 +314,25 @@ def evaluate(pairs):
         fixed, candidate, direct = (
             pair[arm] for arm in ("fixed", "candidate", "reference")
         )
+        cost = [
+            selected_metric(row, "process_cpu_ns") for row in (fixed, candidate, direct)
+        ]
         throughput.append(
             tuple(
-                Fraction(row["completed_operations"], row["wall_ns"])
+                Fraction(row["completed_operations"], selected_metric(row, "wall_ns"))
                 for row in (fixed, candidate)
             )
         )
         cpu_cost.append(
             tuple(
-                (
-                    Fraction(row["process_cpu_ns"], row["completed_operations"])
-                    if row["process_cpu_ns"]
-                    else None
-                )
-                for row in (fixed, candidate)
+                (Fraction(cpu, row["completed_operations"]) if cpu else None)
+                for cpu, row in zip(cost, (fixed, candidate))
             )
         )
         efficiency.append(
             {
-                arm: (
-                    Fraction(direct["process_cpu_ns"], row["process_cpu_ns"])
-                    if direct["process_cpu_ns"] and row["process_cpu_ns"]
-                    else None
-                )
-                for arm, row in (("fixed", fixed), ("candidate", candidate))
+                arm: (Fraction(cost[2], cpu) if cost[2] and cpu else None)
+                for arm, cpu in zip(("fixed", "candidate"), cost)
             }
         )
     reports = {
@@ -193,7 +370,7 @@ def capture(args, design, stem, command, evidence, *, diagnostic=False):
             profiler = bind(args.profiler, args.profiler_sha256)
             entry["profiler_sha256"] = args.profiler_sha256
             entry["argv"] = native_command(profiler, profile, entry["argv"])
-        else:
+        elif args.record_event:
             profile = args.out / (stem + ".perf.data")
             entry["argv"] = record_command(profile, args.record_event, entry["argv"])
     evidence["captures"].append(entry)
@@ -279,6 +456,7 @@ def execute(args, evidence):
             environment=environment,
             before=resource_snapshot(),
         )
+        source = None
         if args.frozen:
             frozen_bytes = read_pinned(args.frozen, args.frozen_sha256)
             source = decode_json(frozen_bytes)
@@ -315,13 +493,21 @@ def execute(args, evidence):
         paths = {arm: design[arm] for arm in ("fixed", "candidate")} | {
             "reference": reference
         }
-        order = list(permutations(paths))
+        order = [list(arms) for arms in permutations(paths)]
         frozen = {
+            "schema_version": SCHEMA_VERSION,
+            "completion_contract_version": COMPLETION_CONTRACT_VERSION,
             "design_sha256": evidence["design_sha256"],
+            "binary_sha256": evidence["binary_sha256"],
             "paths": paths,
+            "receipt_contracts": {
+                mode: {arm: batch_contract(path, mode) for arm, path in paths.items()}
+                for mode in ("measurement", "diagnostic")
+            },
             "placement": evidence["placement"],
             "iterations": steps,
             "count": design["count"],
+            "qualification_seed": design["qualification_seed"],
             "balanced_order": order,
             "repetitions": design["repetitions"],
             "thresholds": {
@@ -329,6 +515,8 @@ def execute(args, evidence):
                 for name in ("throughput", "cpu_seconds_per_on_time")
             },
         }
+        if source is not None and source != frozen:
+            raise ValueError("frozen lifecycle contract or geometry differs")
         write_json(args.out / "frozen.json", frozen)
         evidence["frozen_sha256"] = file_digest(args.out / "frozen.json")
         pairs = []
@@ -371,21 +559,26 @@ def execute(args, evidence):
                     args,
                     design,
                     f"diagnostic-{arm}",
-                    (path, design["count"], steps, "--seed", seed),
+                    (path, design["count"], steps, "--seed", seed, "--trace"),
                     evidence,
                     diagnostic=True,
                 )
                 if stable_environment() != environment:
                     raise ValueError("lifecycle diagnostic environment drifted")
                 if row is not None:
-                    validate_batch(row, path, design, steps, seed)
+                    phases = validate_batch(
+                        row, path, design, steps, seed, mode="diagnostic"
+                    )
                     if row["checksum"] != checksum:
                         raise ValueError("diagnostic work differs from qualification")
                     entry["workload_status"] = "PASS"
+                    if phases is not None:
+                        entry["completion_phases"] = phases
                     available = (
                         entry["hardware_counters"]["status"] == "available"
                         if args.profiler
-                        else any(
+                        else not args.record_event
+                        or any(
                             event["status"] == "available"
                             for event in entry["recording_events"]
                         )
@@ -421,8 +614,8 @@ def main():
     args = parser.parse_args()
     if not args.lock.is_absolute():
         parser.error("measurement lock path must be absolute")
-    if (args.mode == "diagnostic") != bool(args.profiler or args.record_event):
-        parser.error("diagnostic mode requires a profiler or recording event")
+    if args.mode != "diagnostic" and (args.profiler or args.record_event):
+        parser.error("profiling requires diagnostic mode")
     if bool(args.profiler) != bool(args.profiler_sha256):
         parser.error("--profiler and --profiler-sha256 must be supplied together")
     if bool(args.frozen) != bool(args.frozen_sha256) or (
@@ -434,7 +627,8 @@ def main():
     args.out.mkdir()
     signal.signal(signal.SIGTERM, interrupt)
     evidence = {
-        "schema_version": 1,
+        "schema_version": SCHEMA_VERSION,
+        "completion_contract_version": COMPLETION_CONTRACT_VERSION,
         "execution_mode": args.mode,
         "captures": [],
         "qualification": {"status": "NOT_RUN"},

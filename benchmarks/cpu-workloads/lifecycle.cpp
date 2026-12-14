@@ -1,3 +1,5 @@
+#include "managed_lifecycle_probe.hpp"
+
 #include <sched-flow/execution.hpp>
 #include <sched-flow/hosted.hpp>
 #include <sched-flow/runtime.hpp>
@@ -29,6 +31,7 @@
 namespace {
 namespace sf = sched_flow;
 namespace ex = sched_flow::execution;
+namespace dev = sf::runtime_detail;
 using clock_type = std::chrono::steady_clock;
 using ns = std::chrono::nanoseconds;
 constexpr std::uint32_t affine_max_elements = 1U << 24;
@@ -123,6 +126,21 @@ auto complete_value(Sender &&source, Drive drive) -> std::uint64_t {
   return result;
 }
 
+struct caller_trace {
+  std::optional<dev::managed_lifecycle_identity> identity;
+  std::optional<clock_type::time_point> offer_begin, api_return, consumer_enter,
+      result_published, caller_done;
+  std::optional<ns> end_to_terminal, turn_to_handoff;
+};
+
+using event = dev::managed_lifecycle_event;
+constexpr auto phase_count = static_cast<std::size_t>(event::tail_complete) + 1;
+
+struct runtime_trace {
+  std::optional<dev::managed_lifecycle_identity> identity;
+  std::array<std::optional<clock_type::time_point>, phase_count> points{};
+};
+
 struct sample {
   ns wall;
   ns cpu;
@@ -132,10 +150,18 @@ struct sample {
   std::uint64_t offered{};
   std::uint64_t accepted{};
   std::uint64_t delivered{};
+  std::uint64_t confirmed_tails{};
+  std::uint64_t generation{};
+  ns complete_wall{};
+  ns complete_cpu{};
   ns shutdown{};
   ns idle_wall{};
   ns idle_cpu{};
-  std::vector<std::array<std::int64_t, 2>> flow_trace{};
+  std::array<std::uint64_t, 3> trace_losses{};
+  std::uint64_t endpoint_losses{};
+  clock_type::time_point fence_observed{};
+  std::vector<caller_trace> caller_trace_rows{};
+  std::vector<runtime_trace> runtime_trace_rows{};
 };
 
 struct unsupported : std::runtime_error {
@@ -278,16 +304,71 @@ void verify_flow_success(
     std::abort();
 }
 
+struct flow_fixture {
+  std::binary_semaphore complete{0};
+  dev::managed_tail_counter tails;
+  caller_trace *current{};
+  std::vector<caller_trace> caller_rows;
+  std::vector<runtime_trace> runtime_rows;
+  std::uint64_t losses{};
+  dev::managed_lifecycle_probe probe{
+      this, +[](void *context, dev::managed_lifecycle_identity) noexcept {
+        static_cast<flow_fixture *>(context)->tails.publish();
+      }};
+
+  void consumer_enter() noexcept {
+    if (current)
+      current->consumer_enter = clock_type::now();
+  }
+
+  void publish(std::span<const sf::runtime_node_result> nodes) noexcept {
+    verify_flow_success(nodes);
+
+    if (current)
+      current->result_published = clock_type::now();
+
+    complete.release();
+  }
+
+  void prepare_trace(std::uint32_t count) {
+    caller_rows.resize(count);
+    runtime_rows.resize(count);
+
+    probe.trace = +[](void *context, dev::managed_lifecycle_identity identity,
+                      event phase, clock_type::time_point time) noexcept {
+      auto &self = *static_cast<flow_fixture *>(context);
+
+      const auto slot = self.tails.count();
+      if (slot >= self.runtime_rows.size()) {
+        ++self.losses;
+        return;
+      }
+
+      auto &row = self.runtime_rows[slot];
+
+      auto &point = row.points[static_cast<std::size_t>(phase)];
+
+      if (point || (row.identity && *row.identity != identity)) {
+        ++self.losses;
+        return;
+      }
+
+      row.identity = identity;
+      point = time;
+    };
+  }
+};
+
 struct flow_sender_receiver {
   using receiver_concept = ex::receiver_t;
-  std::binary_semaphore &complete;
+  flow_fixture &fixture;
   sf::flow::flow_handle &identity;
   std::optional<sf::flow::flow_error> &rejection;
 
   void set_value(sf::runtime_flow_report &&report) && noexcept {
-    verify_flow_success(report.nodes());
+    fixture.consumer_enter();
     identity = report.identity;
-    complete.release();
+    fixture.publish(report.nodes());
   }
   void set_error(sf::flow::flow_error error) && noexcept { rejection = error; }
   void set_error(sf::runtime_flow_failure &&) && noexcept {
@@ -298,28 +379,32 @@ struct flow_sender_receiver {
 };
 
 auto submit_sender(sf::runtime &runtime, sf::runtime_flow_submission_view view,
-                   std::binary_semaphore &complete,
-                   clock_type::time_point deadline)
+                   flow_fixture &fixture, clock_type::time_point deadline,
+                   caller_trace *trace)
     -> std::expected<sf::flow::flow_handle, sf::flow::flow_error> {
   sf::flow::flow_handle identity;
 
   std::optional<sf::flow::flow_error> rejection;
   auto operation =
       ex::connect(runtime.submit_flow(view),
-                  flow_sender_receiver{complete, identity, rejection});
+                  flow_sender_receiver{fixture, identity, rejection});
   ex::start(operation);
+
+  if (trace)
+    trace->api_return = clock_type::now();
 
   if (rejection)
     return std::unexpected(*rejection);
-
-  if (!complete.try_acquire_until(deadline))
+  if (!fixture.complete.try_acquire_until(deadline)) {
+    std::fputs("managed sender notification timed out\n", stderr);
     std::abort();
+  }
 
   return identity;
 }
 
 template <typename Submit, typename Result>
-auto measure_flow(sf::runtime &runtime, std::binary_semaphore &complete,
+auto measure_flow(sf::runtime &runtime, flow_fixture &fixture,
                   std::uint32_t count, bool trace, bool sender, Submit submit,
                   Result result_value) -> sample {
   using namespace std::chrono_literals;
@@ -329,17 +414,16 @@ auto measure_flow(sf::runtime &runtime, std::binary_semaphore &complete,
   using enum sf::runtime_trace_lane;
 
   const sf::runtime_flow_completion completion{
-      &complete, +[](void *context, sf::runtime_flow_result result) noexcept {
-        verify_flow_success(result.nodes);
+      &fixture, +[](void *context, sf::runtime_flow_result result) noexcept {
+        auto &fixture = *static_cast<flow_fixture *>(context);
 
-        static_cast<std::binary_semaphore *>(context)->release();
+        fixture.consumer_enter();
+        fixture.publish(result.nodes);
       }};
-  std::vector<std::array<std::int64_t, 2>> samples;
-
-  ns idle_wall{}, idle_cpu{};
+  sample result{};
 
   if (trace) {
-    samples.reserve(count);
+    fixture.prepare_trace(count);
 
     const auto before_wall = clock_type::now();
 
@@ -347,61 +431,76 @@ auto measure_flow(sf::runtime &runtime, std::binary_semaphore &complete,
 
     std::this_thread::sleep_for(250ms);
 
-    idle_cpu = cpu_time() - before_cpu;
-    idle_wall = clock_type::now() - before_wall;
+    result.idle_cpu = cpu_time() - before_cpu;
+    result.idle_wall = clock_type::now() - before_wall;
   }
 
-  const auto record = [&](sf::flow::flow_handle accepted,
-                          clock_type::time_point offered_at) {
+  result.generation = dev::observe_managed_lifecycle(runtime, fixture.probe);
+
+  const auto record = [&](caller_trace &row, sf::flow::flow_handle accepted,
+                          clock_type::time_point turn_begin) {
     std::array<sf::runtime_trace_event, sf::runtime_trace_capacity> events{};
     const auto drain = [&](sf::runtime_trace_lane lane, auto receive) {
-      for (auto const &event :
+      for (auto const &entry :
            std::span{events}.first(runtime.drain_trace(lane, events)))
-        if (event.flow == accepted)
-          receive(event);
+        if (entry.flow == accepted)
+          receive(entry);
     };
-    std::optional<clock_type::time_point> ended, terminal, delivered;
+    std::optional<clock_type::time_point> ended, terminal;
     drain(submission, [](const auto &) {});
-    drain(cpu, [&](const auto &event) {
-      if (event.transition == execution_ended)
-        ended = event.time;
+    drain(cpu, [&](const auto &entry) {
+      if (entry.transition == execution_ended)
+        ended = entry.time;
     });
-    drain(io, [&](const auto &event) {
-      if (event.transition == node_terminal)
-        terminal = event.time;
-      if (event.transition == receiver_delivered)
-        delivered = event.time;
+    drain(io, [&](const auto &entry) {
+      if (entry.transition == node_terminal)
+        terminal = entry.time;
+      if (entry.transition == receiver_delivered) {
+        row.identity = dev::managed_lifecycle_identity{entry.owner_generation,
+                                                       entry.offer, entry.flow};
+        row.turn_to_handoff = entry.time - turn_begin;
+      }
     });
-    if (!ended || !terminal || !delivered || *terminal < *ended ||
-        *delivered < offered_at)
-      std::abort();
-
-    samples.push_back(
-        {(*terminal - *ended).count(), (*delivered - offered_at).count()});
+    if (ended && terminal)
+      row.end_to_terminal = *terminal - *ended;
   };
-  std::uint64_t busy{}, full{};
-  auto result = measure(count, [&](std::uint64_t turn) {
-    const auto offered_at = clock_type::now();
-    const auto deadline = offered_at + 5s;
+
+  const auto cpu_begin = cpu_time();
+
+  const auto wall_begin = clock_type::now();
+  for (std::uint64_t turn = 1; turn <= count; ++turn) {
+    const auto turn_begin = clock_type::now();
+    const auto deadline = turn_begin + 5s;
+
+    auto *row = trace ? &fixture.caller_rows[turn - 1] : nullptr;
+    if (row)
+      fixture.current = row;
 
     sf::flow::flow_handle identity;
 
     for (;;) {
       auto accepted = submit(turn, [&](sf::runtime_flow_submission_view view) {
+        if (row)
+          row->offer_begin = clock_type::now();
         if (sender)
-          return submit_sender(runtime, view, complete, deadline);
+          return submit_sender(runtime, view, fixture, deadline, row);
 
-        return runtime.try_submit(view.plan, view.stages, view.files,
-                                  completion);
+        auto offered =
+            runtime.try_submit(view.plan, view.stages, view.files, completion);
+
+        if (row)
+          row->api_return = clock_type::now();
+
+        return offered;
       });
       if (accepted) {
         identity = *accepted;
         break;
       }
       if (accepted.error() == sf::flow::flow_error::contended)
-        ++busy;
+        ++result.busy_retries;
       else if (accepted.error() == sf::flow::flow_error::frontier_exhausted)
-        ++full;
+        ++result.full_retries;
       else
         throw std::runtime_error("managed graph rejected valid work");
       if (clock_type::now() >= deadline)
@@ -410,44 +509,56 @@ auto measure_flow(sf::runtime &runtime, std::binary_semaphore &complete,
       std::this_thread::yield();
     }
 
-    if (!sender && !complete.try_acquire_until(deadline))
+    if (!sender && !fixture.complete.try_acquire_until(deadline)) {
+      std::fputs("managed callback notification timed out\n", stderr);
       std::abort();
+    }
 
-    if (trace)
-      record(identity, offered_at);
-
-    return result_value(turn);
-  });
-  // The raw callback still borrows graph storage after it signals completion.
-  const auto deadline = clock_type::now() + 5s;
-  while (runtime.metrics().managed_slot_occupied) {
-    if (clock_type::now() >= deadline)
-      std::abort();
-
-    std::this_thread::yield();
+    result.checksum += result_value(turn);
+    if (row) {
+      row->caller_done = clock_type::now();
+      record(*row, identity, turn_begin);
+    }
   }
+  const auto caller_end = clock_type::now();
+  result.wall = caller_end - wall_begin;
+  result.cpu = cpu_time() - cpu_begin;
 
-  result.busy_retries = busy;
-  result.full_retries = full;
+  if (!fixture.tails.wait_until(count, caller_end + 5s))
+    throw std::runtime_error("managed runtime tail count did not match batch");
+
+  result.fence_observed = clock_type::now();
+  result.complete_wall = result.fence_observed - wall_begin;
+  result.complete_cpu = cpu_time() - cpu_begin;
+  result.confirmed_tails = fixture.tails.count();
+
   const auto metrics = runtime.metrics();
 
   const auto &offers = metrics.offers;
 
   if (offers.accepted != count || offers.delivered != count ||
-      offers.rejected != busy + full || offers.offered != count + busy + full)
+      offers.rejected != result.busy_retries + result.full_retries ||
+      offers.offered != count + result.busy_retries + result.full_retries ||
+      result.confirmed_tails != offers.accepted)
     throw std::runtime_error("managed graph counts differ from the offers");
 
   result.offered = offers.offered;
   result.accepted = offers.accepted;
   result.delivered = offers.delivered;
 
-  if (trace && (metrics.trace_losses[static_cast<std::size_t>(cpu)] != 0 ||
-                metrics.trace_losses[static_cast<std::size_t>(io)] != 0))
-    throw std::runtime_error("managed graph diagnostic trace lost events");
+  if (trace) {
+    for (std::size_t lane = 0; lane != result.trace_losses.size(); ++lane)
+      result.trace_losses[lane] = metrics.trace_losses[lane];
 
-  result.idle_wall = idle_wall;
-  result.idle_cpu = idle_cpu;
-  result.flow_trace = std::move(samples);
+    result.endpoint_losses = fixture.losses;
+
+    for (std::size_t i = 0; i != count; ++i) {
+      const auto &caller = fixture.caller_rows[i];
+      if (!caller.identity ||
+          caller.identity != fixture.runtime_rows[i].identity)
+        ++result.endpoint_losses;
+    }
+  }
 
   return result;
 }
@@ -474,8 +585,8 @@ auto measure_affine(std::string_view path, std::uint32_t count,
 
   const bool sender = path == "flow-ves-sender";
   const bool managed_flow = sender || path == "flow-ves";
-  // Keep the completion signal alive until the owned lane has joined.
-  std::binary_semaphore complete{0};
+  // Keep completion and probe storage alive through the owned lane join.
+  flow_fixture fixture;
   const auto execute = [&](sf::runtime &runtime,
                            sf::memory::root_account &runtime_account) {
     if (path == "affine-ts")
@@ -525,7 +636,7 @@ auto measure_affine(std::string_view path, std::uint32_t count,
           *handle, 0, 1, {}, {.scale = 1.0F, .bias = 1.0F}}};
 
       return measure_flow(
-          runtime, complete, count, trace, sender,
+          runtime, fixture, count, trace, sender,
           [&](std::uint64_t turn, auto offer) {
             const auto &in = leases[(turn - 1) % 2];
             const auto &out = leases[turn % 2];
@@ -596,6 +707,8 @@ auto measure_affine(std::string_view path, std::uint32_t count,
   }
 
   result.checksum = checksum;
+  result.caller_trace_rows = std::move(fixture.caller_rows);
+  result.runtime_trace_rows = std::move(fixture.runtime_rows);
 
   return result;
 }
@@ -621,9 +734,8 @@ auto measure_path(std::string_view path, std::uint32_t count,
                  : measure_scheduler(runtime.task_scheduler(), count, direct);
     });
   if (path == "flow-ts" || path == "flow-ts-sender") {
-    std::binary_semaphore complete{0};
-
-    return with_runtime([&](sf::runtime &runtime, auto &) {
+    flow_fixture fixture;
+    auto sample = with_runtime([&](sf::runtime &runtime, auto &) {
       struct task {
         std::uint64_t value{};
         std::uint32_t steps;
@@ -639,7 +751,7 @@ auto measure_path(std::string_view path, std::uint32_t count,
           }}};
 
       return measure_flow(
-          runtime, complete, count, trace, path == "flow-ts-sender",
+          runtime, fixture, count, trace, path == "flow-ts-sender",
           [&](std::uint64_t seed, auto offer) {
             context.value = seed + seed_offset;
 
@@ -647,6 +759,11 @@ auto measure_path(std::string_view path, std::uint32_t count,
           },
           [&](std::uint64_t) { return context.value; });
     });
+
+    sample.caller_trace_rows = std::move(fixture.caller_rows);
+    sample.runtime_trace_rows = std::move(fixture.runtime_rows);
+
+    return sample;
   }
   if (path == "inline") {
     return measure(count, [&](std::uint64_t seed) {
@@ -808,6 +925,100 @@ void calibrate(std::uint32_t target_ns, bool affine) {
             << ",\"cpu_ns\":" << result.cpu.count()
             << ",\"checksum\":" << result.checksum << "}\n";
 }
+
+void print_endpoint(std::string_view name,
+                    std::optional<clock_type::time_point> time) {
+  std::cout << ",\"" << name << "\":";
+  if (time)
+    std::cout << ns(time->time_since_epoch()).count();
+  else
+    std::cout << "null";
+}
+
+void print_identity(std::optional<dev::managed_lifecycle_identity> identity) {
+  if (!identity) {
+    std::cout << "\"generation\":null,\"offer_id\":null";
+    return;
+  }
+
+  std::cout << "\"generation\":" << identity->generation
+            << ",\"offer_id\":" << identity->offer;
+}
+
+void print_trace(sample const &result) {
+  std::cout << ",\"idle_wall_ns\":" << result.idle_wall.count()
+            << ",\"idle_cpu_ns\":" << result.idle_cpu.count()
+            << ",\"endpoint_losses\":" << result.endpoint_losses
+            << ",\"trace_losses\":[" << result.trace_losses[0] << ','
+            << result.trace_losses[1] << ',' << result.trace_losses[2] << ']';
+  print_endpoint("fence_observed", result.fence_observed);
+
+  std::cout << ",\"caller_endpoints\":[";
+
+  bool comma = false;
+  for (const auto &row : result.caller_trace_rows) {
+    if (std::exchange(comma, true))
+      std::cout << ',';
+
+    std::cout << '{';
+
+    print_identity(row.identity);
+    print_endpoint("offer_begin", row.offer_begin);
+    print_endpoint("api_return", row.api_return);
+    print_endpoint("consumer_enter", row.consumer_enter);
+    print_endpoint("result_published", row.result_published);
+    print_endpoint("caller_done", row.caller_done);
+
+    std::cout << '}';
+  }
+
+  std::cout << "],\"runtime_endpoints\":[";
+
+  constexpr std::array phases{"handoff",
+                              "report_capture_begin",
+                              "report_capture_end",
+                              "slot_released",
+                              "delivery_enter",
+                              "delivery_return",
+                              "runtime_tail_complete"};
+
+  static_assert(phases.size() == phase_count);
+
+  comma = false;
+  for (const auto &row : result.runtime_trace_rows) {
+    if (std::exchange(comma, true))
+      std::cout << ',';
+
+    std::cout << '{';
+
+    print_identity(row.identity);
+
+    for (std::size_t i = 0; i != phases.size(); ++i)
+      print_endpoint(phases[i], row.points[i]);
+
+    std::cout << '}';
+  }
+
+  std::cout << "],\"flow_trace_ns\":[";
+
+  // The legacy CPU ring can fill during a single VES offer. The managed
+  // endpoint ledger uses its own storage and the I/O handoff identity.
+  const auto cpu = static_cast<std::size_t>(sf::runtime_trace_lane::cpu);
+
+  comma = false;
+  for (const auto &row : result.caller_trace_rows) {
+    if (std::exchange(comma, true))
+      std::cout << ',';
+
+    if (!result.trace_losses[cpu] && row.end_to_terminal && row.turn_to_handoff)
+      std::cout << '[' << row.end_to_terminal->count() << ','
+                << row.turn_to_handoff->count() << ']';
+    else
+      std::cout << "null";
+  }
+
+  std::cout << ']';
+}
 } // namespace
 
 int main(int argc, char **argv) {
@@ -821,26 +1032,37 @@ int main(int argc, char **argv) {
         return 0;
       }
     }
-
-    const bool trace = argc == 5 && std::string_view(argv[4]) == "--trace";
-    if (argc != 4 && !trace &&
-        !(argc == 6 && std::string_view(argv[4]) == "--seed"))
+    if (argc < 4)
       throw std::invalid_argument("usage: lifecycle calibrate TARGET_NS or "
-                                  "lifecycle PATH COUNT ITERATIONS [--seed N "
-                                  "| --trace]");
+                                  "lifecycle PATH COUNT ITERATIONS [--seed N] "
+                                  "[--trace]");
 
     const auto path = std::string_view(argv[1]);
     const auto count = number(argv[2]);
     const auto steps = number(argv[3]);
-    const auto seed = argc == 6 ? number(argv[5]) : 0U;
+
+    bool trace = false;
+
+    std::optional<std::uint32_t> seed_option;
+
+    for (int i = 4; i < argc; ++i) {
+      const auto option = std::string_view(argv[i]);
+      if (option == "--trace" && !trace)
+        trace = true;
+      else if (option == "--seed" && !seed_option && i + 1 < argc)
+        seed_option = number(argv[++i]);
+      else
+        throw std::invalid_argument("invalid lifecycle option");
+    }
+
+    const auto seed = seed_option.value_or(0);
 
     const bool affine_flow = path == "flow-ves" || path == "flow-ves-sender";
 
     const bool flow =
         affine_flow || path == "flow-ts" || path == "flow-ts-sender";
-    if (trace && (!flow || count > 1024))
-      throw std::invalid_argument(
-          "trace needs a flow path and at most 1024 offers");
+    if (trace && flow && count > 1024)
+      throw std::invalid_argument("managed trace supports at most 1024 flows");
     if (count == 0 || count > 10'000'000 || steps > (1U << 24) ||
         std::uint64_t{count} * steps > (1ULL << 32))
       throw std::invalid_argument("workload exceeds execution bounds");
@@ -858,8 +1080,21 @@ int main(int argc, char **argv) {
         throw std::runtime_error("work checksum differs from reference");
     }
 
-    std::cout << "{\"schema_version\":1,\"mode\":\"measurement\",\"path\":\""
-              << path << "\",\"completed_operations\":"
+    const bool sender = path.ends_with("-sender");
+
+    std::cout << "{\"schema_version\":2,\"completion_contract_version\":2"
+              << ",\"mode\":\"" << (trace ? "diagnostic" : "measurement") << '"'
+              << ",\"batch_boundary\":\""
+              << (flow ? "runtime-tail-confirmed" : "caller-done") << '"'
+              << ",\"pacing\":\""
+              << (flow ? "depth-one-notification" : "sequential-caller") << '"'
+              << ",\"instrumentation\":\""
+              << (flow ? (trace ? "tail-counter-and-endpoints" : "tail-counter")
+                       : "none")
+              << '"' << ",\"result_ownership\":\""
+              << (flow ? (sender ? "owning-report" : "borrowed-spans")
+                       : "path-result")
+              << '"' << ",\"path\":\"" << path << "\",\"completed_operations\":"
               << (path == "cancel-queued" ? 0 : count)
               << ",\"stopped_operations\":"
               << (path == "cancel-queued" ? count : 0)
@@ -875,23 +1110,14 @@ int main(int argc, char **argv) {
                 << ",\"offered\":" << result.offered
                 << ",\"accepted\":" << result.accepted
                 << ",\"delivered\":" << result.delivered
+                << ",\"confirmed_runtime_tails\":" << result.confirmed_tails
+                << ",\"runtime_generation\":" << result.generation
+                << ",\"complete_wall_ns\":" << result.complete_wall.count()
+                << ",\"complete_process_cpu_ns\":"
+                << result.complete_cpu.count()
                 << ",\"shutdown_ns\":" << result.shutdown.count();
-
-    if (trace) {
-      std::cout << ",\"idle_wall_ns\":" << result.idle_wall.count()
-                << ",\"idle_cpu_ns\":" << result.idle_cpu.count()
-                << ",\"flow_trace_ns\":[";
-
-      for (std::size_t i = 0; i != result.flow_trace.size(); ++i) {
-        if (i != 0)
-          std::cout << ',';
-
-        const auto &[handoff, delivery] = result.flow_trace[i];
-        std::cout << '[' << handoff << ',' << delivery << ']';
-      }
-
-      std::cout << ']';
-    }
+    if (trace && flow)
+      print_trace(result);
 
     std::cout << ",\"checksum\":" << result.checksum << "}\n";
   } catch (unsupported const &error) {
