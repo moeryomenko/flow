@@ -3,6 +3,7 @@
 
 #include <sched-flow/execution26/runtime.hpp>
 
+#include "custom-stop.hpp"
 #include <array>
 #include <atomic>
 #include <chrono>
@@ -460,13 +461,18 @@ void *managed_flows(sf::runtime &runtime, sf::runtime_flow_report &saved) {
 
   std::stop_source cancel;
   flow_result cancelled;
-  std::unique_ptr<SharedOp> cancel_op;
+  execution26_test::stop_observation registration;
+  using Custom = flow_receiver<execution26_test::custom_stop_token>;
+  std::unique_ptr<ex::connect_result_t<runtime_source, Custom>> cancel_op;
   connect_retiring(ex::submit_flow(runtime, with_file),
-                   Shared{&cancelled, cancel.get_token()}, cancel_op);
+                   Custom{&cancelled, execution26_test::custom_stop_token(
+                                          cancel.get_token(), &registration)},
+                   cancel_op);
+  check(registration.registrations == 1 && registration.retirements == 0);
   start_from_submitter(*cancel_op);
   cancel.request_stop();
   drive_until(runtime, [&] { return cancelled.calls != 0; });
-  check(!cancel_op &&
+  check(!cancel_op && registration.retirements == 1 &&
         cancelled.failure == sf::runtime_flow_failure_kind::cancelled &&
         cancelled.agent == std::this_thread::get_id() &&
         cancelled.report.nodes().front().outcome == fl::outcome::stopped &&

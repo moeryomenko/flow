@@ -1,6 +1,7 @@
 #pragma once
 
 #include <sched-flow/detail/execution26/awaitable.hpp>
+#include <sched-flow/detail/execution26/scheduler-bulk.hpp>
 
 #include <concepts>
 #include <memory>
@@ -14,9 +15,22 @@ namespace detail {
 struct task_schedule_receiver {
   using receiver_concept = receiver_tag;
   void *context;
-  void (*notify)(void *) noexcept;
+  void (*notify)(void *, bool) noexcept;
+  inplace_stop_token token;
+  std::shared_ptr<inplace_stop_source> source;
 
-  void set_value() && noexcept { notify(context); }
+  void set_value() && noexcept { notify(context, token.stop_requested()); }
+};
+
+using task_schedule_environment = prop<get_stop_token_t, inplace_stop_token>;
+
+struct stoppable_task_schedule_receiver : task_schedule_receiver {
+  auto get_env() const noexcept {
+    return task_schedule_environment{get_stop_token, token};
+  }
+
+  void set_value() && noexcept { notify(context, false); }
+  void set_stopped() && noexcept { notify(context, true); }
 };
 
 struct task_schedule_state {
@@ -28,10 +42,45 @@ struct task_schedule_backend {
   virtual ~task_schedule_backend() = default;
   virtual std::shared_ptr<task_schedule_state>
       prepare(task_schedule_receiver) const = 0;
+  virtual std::shared_ptr<task_schedule_state>
+  prepare_bulk(std::size_t, bulk_item_receiver_proxy &, bulk_form) const = 0;
   virtual forward_progress_guarantee progress() const noexcept = 0;
   virtual const std::type_info &type() const noexcept = 0;
   virtual const void *scheduler() const noexcept = 0;
   virtual bool equal(const std::type_info &, const void *) const noexcept = 0;
+};
+
+template <class Sch> struct task_bulk_source {
+  using sender_concept = sender_tag;
+  Sch scheduler;
+
+  const Sch &get_env() const noexcept { return scheduler; }
+
+  template <class Self, class... E>
+  static consteval auto get_completion_signatures() {
+    return completion_signatures<set_value_t()>{};
+  }
+
+  template <receiver R> auto connect(R &&receiver) const {
+    return execution26::connect(just(), std::forward<R>(receiver));
+  }
+};
+
+struct task_bulk_receiver {
+  using receiver_concept = receiver_tag;
+  bulk_item_receiver_proxy *proxy;
+
+  auto get_env() const noexcept {
+    return prop{get_stop_token,
+                proxy->template try_query<inplace_stop_token>(get_stop_token)
+                    .value_or(inplace_stop_token{})};
+  }
+
+  void set_value() && noexcept { proxy->set_value(); }
+  void set_error(std::exception_ptr error) && noexcept {
+    proxy->set_error(std::move(error));
+  }
+  void set_stopped() && noexcept { proxy->set_stopped(); }
 };
 
 template <class Sch, class Alloc>
@@ -46,15 +95,83 @@ class typed_task_scheduler final : public task_schedule_backend {
     }
     using Source = decltype(make_source(std::declval<Sch &>()));
 
+    static auto receiver_for(task_schedule_receiver receiver) noexcept {
+      if constexpr (sender_in<Source, task_schedule_environment>) {
+        using Sigs =
+            completion_signatures_of_t<Source, task_schedule_environment>;
+        if constexpr (std::same_as<merge_signatures<Sigs, completion_signatures<
+                                                              set_value_t()>>,
+                                   Sigs> &&
+                      count_signatures<set_value_t, Sigs> == 1 &&
+                      count_signatures<set_error_t, Sigs> == 0 &&
+                      sends_stopped<Source, task_schedule_environment>) {
+          return stoppable_task_schedule_receiver{std::move(receiver)};
+        } else {
+          return receiver;
+        }
+      } else {
+        return receiver;
+      }
+    }
+
   public:
     operation(const Sch &scheduler, task_schedule_receiver receiver)
         : scheduler_(scheduler),
-          child_(execution26::connect(make_source(scheduler_), receiver)) {}
+          child_(execution26::connect(make_source(scheduler_),
+                                      receiver_for(std::move(receiver)))) {}
     void run() noexcept override { execution26::start(child_); }
 
   private:
     [[no_unique_address]] Sch scheduler_;
-    connect_result_t<Source, task_schedule_receiver> child_;
+    connect_result_t<Source, decltype(receiver_for(
+                                 std::declval<task_schedule_receiver>()))>
+        child_;
+  };
+
+  template <bulk_form Form>
+  class bulk_operation final : public task_schedule_state {
+    static auto make_source(const Sch &scheduler, std::size_t size,
+                            bulk_item_receiver_proxy &receiver) {
+      // One chunk is a valid partition for the erased underlying scheduler.
+      const auto count =
+          Form == bulk_form::chunked ? std::size_t{size != 0} : size;
+
+      return execution26::bulk(task_bulk_source<Sch>{scheduler},
+                               std::execution::par, count,
+                               [&receiver, size](std::size_t index) noexcept {
+                                 if constexpr (Form == bulk_form::chunked) {
+                                   receiver.execute(0, size);
+                                 } else {
+                                   receiver.execute(index, index + 1);
+                                 }
+                               });
+    }
+
+    using Source =
+        decltype(make_source(std::declval<const Sch &>(), std::size_t{},
+                             std::declval<bulk_item_receiver_proxy &>()));
+
+  public:
+    bulk_operation(const Sch &scheduler, std::size_t size,
+                   bulk_item_receiver_proxy &receiver)
+        : receiver_(&receiver),
+          child_(execution26::connect(make_source(scheduler, size, receiver),
+                                      task_bulk_receiver{&receiver})) {}
+
+    void run() noexcept override {
+      const auto token =
+          receiver_->try_query<inplace_stop_token>(get_stop_token);
+      if (token && token->stop_requested()) {
+        receiver_->set_stopped();
+        return;
+      }
+
+      execution26::start(child_);
+    }
+
+  private:
+    bulk_item_receiver_proxy *receiver_;
+    connect_result_t<Source, task_bulk_receiver> child_;
   };
 
 public:
@@ -66,6 +183,17 @@ public:
   std::shared_ptr<task_schedule_state>
   prepare(task_schedule_receiver receiver) const override {
     return std::allocate_shared<operation>(allocator_, scheduler_, receiver);
+  }
+  std::shared_ptr<task_schedule_state>
+  prepare_bulk(std::size_t size, bulk_item_receiver_proxy &receiver,
+               bulk_form form) const override {
+    if (form == bulk_form::chunked) {
+      return std::allocate_shared<bulk_operation<bulk_form::chunked>>(
+          allocator_, scheduler_, size, receiver);
+    }
+
+    return std::allocate_shared<bulk_operation<bulk_form::unchunked>>(
+        allocator_, scheduler_, size, receiver);
   }
   forward_progress_guarantee progress() const noexcept override {
     return scheduler_.query(get_forward_progress_guarantee);
@@ -88,7 +216,47 @@ private:
 } // namespace detail
 
 class task_scheduler {
-  struct domain : default_domain {};
+  struct domain : default_domain {
+    using default_domain::transform_sender;
+
+    template <sender S, class E>
+      requires(std::same_as<tag_of_t<S>, bulk_chunked_t> ||
+               std::same_as<tag_of_t<S>, bulk_unchunked_t>) &&
+              sender_in<detail::expression_child_t<S>,
+                        detail::forwarded_environment<const E &>> &&
+              requires(const E &environment) {
+                {
+                  get_completion_scheduler<set_value_t>(
+                      get_env(std::declval<detail::expression_child_t<S>>()),
+                      detail::forwarded_environment<const E &>{environment})
+                } -> std::same_as<task_scheduler>;
+              }
+    static constexpr auto
+    transform_sender(set_value_t, S &&source, const E &environment) noexcept(
+        std::is_nothrow_constructible_v<
+            std::remove_cvref_t<detail::expression_data_t<S>>,
+            detail::expression_data_t<S>> &&
+        std::is_nothrow_move_constructible_v<
+            std::remove_cvref_t<detail::expression_data_t<S>>> &&
+        std::is_nothrow_constructible_v<
+            std::remove_cvref_t<detail::expression_child_t<S>>,
+            detail::expression_child_t<S>>) {
+      auto &&child = std::forward<S>(source).template get<1>();
+      auto scheduler = get_completion_scheduler<set_value_t>(
+          get_env(child),
+          detail::forwarded_environment<const E &>{environment});
+      constexpr auto form = std::same_as<tag_of_t<S>, bulk_chunked_t>
+                                ? detail::bulk_form::chunked
+                                : detail::bulk_form::unchunked;
+
+      using Data = std::remove_cvref_t<detail::expression_data_t<S>>;
+
+      return detail::make_sender<detail::parallel_bulk_tag<form>>(
+          detail::parallel_bulk_data<Data, task_scheduler>{
+              std::forward<S>(source).template get<0>(), std::move(scheduler)},
+          std::forward<decltype(child)>(child));
+    }
+  };
   class schedule_sender;
 
 public:
@@ -132,7 +300,38 @@ public:
   }
 
 private:
+  friend struct detail::scheduler_bulk_backend<task_scheduler>;
   std::shared_ptr<const detail::task_schedule_backend> backend_;
+};
+
+template <> struct detail::scheduler_bulk_backend<task_scheduler> {
+  static constexpr bool always_partition = true;
+
+  struct prepared_bulk {
+    std::shared_ptr<const task_schedule_backend> scheduler;
+    std::shared_ptr<task_schedule_state> operation;
+  };
+
+  static auto prepare(const task_scheduler &scheduler, std::size_t,
+                      bulk_item_receiver_proxy &, bulk_form) noexcept {
+    return prepared_bulk{scheduler.backend_, {}};
+  }
+
+  template <bulk_form Form>
+  static void start(prepared_bulk &prepared, std::size_t size,
+                    bulk_item_receiver_proxy &receiver,
+                    std::span<std::byte>) noexcept {
+    try {
+      prepared.operation =
+          prepared.scheduler->prepare_bulk(size, receiver, Form);
+    } catch (...) {
+      receiver.set_error(std::current_exception());
+      return;
+    }
+
+    auto active = prepared.operation;
+    active->run();
+  }
 };
 
 class task_scheduler::schedule_sender {
@@ -144,20 +343,26 @@ class task_scheduler::schedule_sender {
     operation(std::shared_ptr<const detail::task_schedule_backend> backend,
               Receiver &&receiver)
         : receiver_(std::forward<Receiver>(receiver)),
-          backend_(std::move(backend)),
-          child_(
-              backend_->prepare({this, [](void *context) noexcept {
-                                   static_cast<operation *>(context)->deliver();
-                                 }})) {}
+          stop_(get_stop_token(execution26::get_env(receiver_))),
+          child_(backend->prepare({this,
+                                   [](void *context, bool stopped) noexcept {
+                                     static_cast<operation *>(context)->deliver(
+                                         stopped);
+                                   },
+                                   stop_.token(), stop_.retain_source()})) {}
 
     operation(operation &&) = delete;
 
-    void start() & noexcept { child_->run(); }
+    void start() & noexcept {
+      auto active = child_;
+      active->run();
+    }
 
   private:
-    void deliver() noexcept {
+    void deliver(bool stopped) noexcept {
+      stop_.detach();
       if constexpr (!unstoppable_token<stop_token_of_t<env_of_t<R>>>) {
-        if (get_stop_token(execution26::get_env(receiver_)).stop_requested()) {
+        if (stopped) {
           execution26::set_stopped(std::move(receiver_));
           return;
         }
@@ -167,7 +372,8 @@ class task_scheduler::schedule_sender {
     }
 
     [[no_unique_address]] R receiver_;
-    std::shared_ptr<const detail::task_schedule_backend> backend_;
+    [[no_unique_address]] detail::task_stop_binding<
+        inplace_stop_source, stop_token_of_t<env_of_t<R>>> stop_;
     std::shared_ptr<detail::task_schedule_state> child_;
   };
 
@@ -179,7 +385,11 @@ public:
 
   template <class Self, class... E>
   static consteval auto get_completion_signatures() {
-    if constexpr (sizeof...(E) == 0) {
+    if constexpr (!(detail::task_stop_environment<inplace_stop_source, E> &&
+                    ...)) {
+      throw detail::invalid_signatures{};
+      return completion_signatures<>{};
+    } else if constexpr (sizeof...(E) == 0) {
       return completion_signatures<set_value_t(), set_stopped_t()>{};
     } else if constexpr ((unstoppable_token<stop_token_of_t<E>> && ...)) {
       return completion_signatures<set_value_t()>{};
@@ -188,7 +398,9 @@ public:
     }
   }
 
-  template <receiver R> auto connect(R &&receiver) const {
+  template <receiver R>
+    requires detail::task_stop_environment<inplace_stop_source, env_of_t<R>>
+  auto connect(R &&receiver) const {
     return operation<std::remove_cvref_t<R>>(scheduler_.backend_,
                                              std::forward<R>(receiver));
   }

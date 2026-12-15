@@ -1,5 +1,6 @@
 #pragma once
 
+#include <sched-flow/detail/execution26/stop-binding.hpp>
 #include <sched-flow/detail/execution26/task-scheduler.hpp>
 
 #include <array>
@@ -121,64 +122,6 @@ template <class... Errors>
 inline constexpr bool
     all_task_errors<completion_signatures<set_error_t(Errors)...>> = true;
 
-template <class Source> struct task_stop_request {
-  std::shared_ptr<Source> source;
-  void operator()() const noexcept {
-    auto active = source;
-    active->request_stop();
-  }
-};
-
-template <class Source>
-using task_stop_token_t = decltype(std::declval<Source &>().get_token());
-
-template <class Source, class Token,
-          bool Direct = std::same_as<Token, task_stop_token_t<Source>>,
-          bool Never = unstoppable_token<Token>>
-class task_stop_binding;
-
-template <class Source, class Token, bool Never>
-class task_stop_binding<Source, Token, true, Never> {
-public:
-  explicit task_stop_binding(Token token) noexcept : token_(std::move(token)) {}
-  Token token() const noexcept { return token_; }
-  void detach() noexcept {}
-
-private:
-  Token token_;
-};
-
-template <class Source, class Token>
-class task_stop_binding<Source, Token, false, true> {
-public:
-  explicit task_stop_binding(Token) noexcept {}
-  task_stop_token_t<Source> token() const noexcept { return {}; }
-  void detach() noexcept {}
-};
-
-template <class Source, class Token>
-class task_stop_binding<Source, Token, false, false> {
-  using Request = task_stop_request<Source>;
-  using Callback = stop_callback_for_t<Token, Request>;
-
-public:
-  explicit task_stop_binding(Token token) {
-    if (token.stop_possible()) {
-      source_ = std::make_shared<Source>();
-      callback_.emplace(std::move(token), Request{source_});
-    }
-  }
-
-  task_stop_token_t<Source> token() const noexcept {
-    return source_ ? source_->get_token() : task_stop_token_t<Source>{};
-  }
-  void detach() noexcept { callback_.reset(); }
-
-private:
-  std::shared_ptr<Source> source_;
-  std::optional<Callback> callback_;
-};
-
 class task_frame {
   struct alignas(__STDCPP_DEFAULT_NEW_ALIGNMENT__) word {
     std::byte bytes[__STDCPP_DEFAULT_NEW_ALIGNMENT__];
@@ -262,8 +205,7 @@ public:
   using start_scheduler_type =
       typename detail::task_start_scheduler<Environment>::type;
   using stop_source_type = typename detail::task_stop_source<Environment>::type;
-  using stop_token_type =
-      decltype(std::declval<stop_source_type &>().get_token());
+  using stop_token_type = detail::task_stop_token_t<stop_source_type>;
   using error_types = typename detail::task_errors<Environment>::type;
 
   static_assert(scheduler<start_scheduler_type> &&
@@ -485,7 +427,7 @@ private:
           own_(own_environment(receiver_)),
           environment_(task_environment(own_, receiver_)),
           allocator_(task_allocator(receiver_)),
-          stop_(get_stop_token(execution26::get_env(receiver_))),
+          stop_(get_stop_token(execution26::get_env(receiver_)), allocator_),
           handle_(std::exchange(handle, {})) {
       this->environment = &environment_;
       this->allocator = &allocator_;
@@ -565,12 +507,19 @@ public:
 
   template <class Self, class... E>
   static consteval auto get_completion_signatures() {
+    if constexpr (!(detail::task_stop_environment<stop_source_type, E> &&
+                    ...)) {
+      throw detail::invalid_signatures{};
+    }
+
     return detail::merge_signatures<
         completion_signatures<detail::value_signature<T>>, error_types,
         completion_signatures<set_stopped_t()>>{};
   }
 
-  template <receiver R> auto connect(R &&receiver) && {
+  template <receiver R>
+    requires detail::task_stop_environment<stop_source_type, env_of_t<R>>
+  auto connect(R &&receiver) && {
     return operation<std::remove_cvref_t<R>>(handle_,
                                              std::forward<R>(receiver));
   }

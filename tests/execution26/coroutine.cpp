@@ -1,5 +1,8 @@
 #include <sched-flow/execution26.hpp>
 
+#include "custom-stop.hpp"
+
+#include <array>
 #include <concepts>
 #include <coroutine>
 #include <cstddef>
@@ -316,6 +319,133 @@ bool task_scheduler() {
   return scheduled && std::get<0>(*scheduled) == driver;
 }
 
+struct environment_selected_bulk_source {
+  using sender_concept = ex::sender_tag;
+  int *value;
+  ex::task_scheduler scheduler;
+
+  struct attributes {
+    ex::task_scheduler scheduler;
+    auto query(ex::get_completion_scheduler_t<ex::set_value_t>) const noexcept {
+      return scheduler;
+    }
+    auto query(ex::get_completion_scheduler_t<ex::set_value_t>,
+               const auto &) const noexcept {
+      return ex::inline_scheduler{};
+    }
+  };
+
+  attributes get_env() const noexcept { return {scheduler}; }
+
+  template <class Self, class... E>
+  static consteval auto get_completion_signatures() {
+    return ex::completion_signatures<ex::set_value_t(int &)>{};
+  }
+
+  template <class R> auto connect(R &&receiver) const {
+    return ex::connect(
+        ex::then(ex::just(value),
+                 [](int *stored) noexcept -> int & { return *stored; }),
+        std::forward<R>(receiver));
+  }
+};
+
+bool task_scheduler_bulk() {
+  const ex::task_scheduler scheduler(ex::inline_scheduler{});
+  auto source = ex::schedule(scheduler);
+
+  std::array<unsigned, 7> visits{};
+  auto chunked =
+      ex::bulk_chunked(source, std::execution::seq, visits.size(),
+                       [&](std::size_t begin, std::size_t end) noexcept {
+                         for (auto index = begin; index < end; ++index) {
+                           ++visits[index];
+                         }
+                       });
+
+  static_assert(
+      std::same_as<
+          ex::completion_signatures_of_t<decltype(chunked)>,
+          ex::completion_signatures<ex::set_value_t(), ex::set_stopped_t(),
+                                    ex::set_error_t(std::exception_ptr)>>);
+
+  auto specialized = ex::transform_sender(std::move(chunked), ex::env<>{});
+
+  static_assert(!std::same_as<decltype(specialized), decltype(chunked)>);
+
+  static_assert(
+      std::same_as<ex::completion_signatures_of_t<decltype(chunked), ex::env<>>,
+                   ex::completion_signatures<
+                       ex::set_value_t(), ex::set_error_t(std::exception_ptr),
+                       ex::set_stopped_t()>>);
+
+  if (!th::sync_wait(std::move(specialized)) ||
+      visits != std::array{1u, 1u, 1u, 1u, 1u, 1u, 1u}) {
+    return false;
+  }
+
+  auto unchunked =
+      ex::bulk_unchunked(source, std::execution::par, visits.size(),
+                         [&](std::size_t index) noexcept { ++visits[index]; });
+  if (!th::sync_wait(std::move(unchunked)) ||
+      visits != std::array{2u, 2u, 2u, 2u, 2u, 2u, 2u}) {
+    return false;
+  }
+
+  int original = 40;
+  auto borrowed =
+      source | ex::then([&]() noexcept -> int & { return original; });
+
+  auto copied = th::sync_wait(
+      ex::bulk_unchunked(std::move(borrowed), std::execution::par, 2,
+                         [](int, int &value) noexcept { ++value; }));
+  if (!copied || std::get<0>(*copied) != 42 || original != 40) {
+    return false;
+  }
+
+  auto selected = ex::bulk_unchunked(
+      environment_selected_bulk_source{&original, scheduler},
+      std::execution::par, 1, [](int, int &value) noexcept { ++value; });
+#if defined(SCHED_FLOW_CHECK_CONSTEXPR) || defined(__cpp_constexpr_exceptions)
+  static_assert(ex::dependent_sender<decltype(selected)>);
+#endif
+  static_assert(std::same_as<
+                ex::completion_signatures_of_t<decltype(selected), ex::env<>>,
+                ex::completion_signatures<ex::set_value_t(int &)>>);
+
+  auto forwarded = th::sync_wait(std::move(selected));
+  if (!forwarded || std::get<0>(*forwarded) != 41 || original != 41) {
+    return false;
+  }
+
+  std::unique_ptr<int> noncopyable;
+  auto noncopyable_child =
+      source | ex::then([&]() noexcept -> std::unique_ptr<int> & {
+        return noncopyable;
+      });
+  auto invalid_bulk =
+      ex::bulk_unchunked(std::move(noncopyable_child), std::execution::par, 1,
+                         [](int, std::unique_ptr<int> &) noexcept {});
+
+  static_assert(!ex::sender_in<decltype(invalid_bulk), ex::env<>>);
+
+  unsigned unexpected = 0;
+  if (!th::sync_wait(
+          ex::bulk_chunked(source, std::execution::par, 0,
+                           [&](int, int) noexcept { ++unexpected; })) ||
+      unexpected != 0) {
+    return false;
+  }
+  try {
+    static_cast<void>(th::sync_wait(
+        ex::bulk(source, std::execution::par, 1, [](int) { throw 19; })));
+  } catch (int error) {
+    return error == 19;
+  }
+
+  return false;
+}
+
 ex::task<void, inline_task_environment> check_stop(ex::run_loop &loop) {
   co_await ex::schedule(loop.get_scheduler());
 }
@@ -344,6 +474,136 @@ bool forwarded_stop() {
   loop.run();
 
   return pending && !owner && result.calls == 1 && result.stopped;
+}
+
+struct custom_task_environment : inline_task_environment {
+  using stop_source_type = execution26_test::custom_stop_source;
+};
+
+ex::task<int, custom_task_environment> inspect_custom_stop() {
+  const auto token = co_await ex::read_env(ex::get_stop_token);
+  co_return token.stop_possible() ? (token.stop_requested() ? 2 : 1) : 0;
+}
+
+struct stop_during_await {
+  using sender_concept = ex::sender_tag;
+  using promise_type = ex::task<void, custom_task_environment>::promise_type;
+
+  struct notify_stop {
+    std::coroutine_handle<promise_type> frame;
+
+    void operator()() const noexcept {
+      auto active = frame;
+      active.promise().unhandled_stopped();
+    }
+  };
+
+  struct stopped_awaiter {
+    execution26_test::custom_stop_token token;
+    std::optional<execution26_test::custom_stop_callback<notify_stop>> callback;
+
+    bool await_ready() const noexcept { return false; }
+    void await_suspend(decltype(notify_stop::frame) frame) {
+      callback.emplace(std::move(token), notify_stop{frame});
+    }
+    void await_resume() const noexcept { std::terminate(); }
+  };
+
+  auto as_awaitable(promise_type &promise) const noexcept {
+    return stopped_awaiter{ex::get_stop_token(ex::get_env(promise)), {}};
+  }
+};
+
+ex::task<void, custom_task_environment> stop_from_custom_callback() {
+  co_await stop_during_await{};
+}
+
+template <class Token> struct token_retiring_receiver : retiring_receiver {
+  Token token;
+  auto get_env() const noexcept {
+    return ex::env{retiring_receiver::get_env(),
+                   ex::prop{ex::get_stop_token, token}};
+  }
+};
+
+bool custom_stop() {
+  namespace fixture = execution26_test;
+
+  const auto inactive = th::sync_wait(inspect_custom_stop());
+  if (!inactive || std::get<0>(*inactive) != 0) {
+    return false;
+  }
+
+  std::stop_source source;
+  fixture::stop_observation registration{0, 0, &source};
+  const fixture::custom_stop_token token(source.get_token(), &registration);
+
+  output direct;
+
+  auto first = inspect_custom_stop() | ex::then([&](int state) noexcept {
+                 return registration.registrations == 0 ? state : -1;
+               });
+
+  using Target = token_retiring_receiver<fixture::custom_stop_token>;
+
+  using Operation = ex::connect_result_t<decltype(first), Target>;
+
+  auto owner = std::make_unique<Operation>(ex::detail::emplace_operation{
+      [&] { return ex::connect(std::move(first), Target{{&direct}, token}); }});
+
+  start_owned(owner, direct);
+  if (owner || direct.calls != 1 || direct.value != 1 ||
+      source.stop_requested()) {
+    return false;
+  }
+
+  ex::run_loop loop;
+  ex::task_scheduler scheduler(loop.get_scheduler());
+
+  output stopped;
+
+  auto work = ex::schedule(scheduler);
+
+  using ScheduleOp = ex::connect_result_t<decltype(work), Target>;
+
+  auto scheduled = std::make_unique<ScheduleOp>(ex::detail::emplace_operation{
+      [&] { return ex::connect(std::move(work), Target{{&stopped}, token}); }});
+
+  if (registration.registrations != 1 || !source.stop_requested()) {
+    return false;
+  }
+
+  start_owned(scheduled, stopped);
+
+  loop.finish();
+  loop.run();
+
+  if (scheduled || stopped.calls != 1 || !stopped.stopped ||
+      registration.retirements != 1) {
+    return false;
+  }
+
+  std::stop_source foreign;
+
+  output cancelled;
+
+  using Foreign = token_retiring_receiver<std::stop_token>;
+
+  using TaskOp =
+      ex::connect_result_t<decltype(stop_from_custom_callback()), Foreign>;
+
+  auto suspended = std::make_unique<TaskOp>(ex::detail::emplace_operation{[&] {
+    return ex::connect(stop_from_custom_callback(),
+                       Foreign{{&cancelled}, foreign.get_token()});
+  }});
+  start_owned(suspended, cancelled);
+
+  if (cancelled.calls != 0) {
+    return false;
+  }
+
+  return foreign.request_stop() && !suspended && cancelled.calls == 1 &&
+         cancelled.stopped;
 }
 
 struct adapted_sender {
@@ -462,7 +722,8 @@ bool coroutine_frame_allocation() {
 
 int main() {
   return ex::dependent_sender<stopped_awaitable> && connect_awaitables() &&
-                 tasks() && task_scheduler() && forwarded_stop() &&
+                 tasks() && task_scheduler() && task_scheduler_bulk() &&
+                 forwarded_stop() && custom_stop() &&
                  await_completion_adaptation() && coroutine_frame_allocation()
              ? 0
              : 1;

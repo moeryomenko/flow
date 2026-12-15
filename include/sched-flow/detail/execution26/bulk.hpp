@@ -92,6 +92,20 @@ consteval auto bulk_signatures(completion_signatures<Sigs...>) {
   }
 }
 
+template <class Sig> struct owned_bulk_signature {
+  using type = Sig;
+};
+
+template <class... A> struct owned_bulk_signature<set_value_t(A...)> {
+  using type = set_value_t(std::decay_t<A>...);
+};
+
+template <class... Sigs>
+consteval auto owned_bulk_signatures(completion_signatures<Sigs...>) {
+  return merge_signatures<
+      completion_signatures<typename owned_bulk_signature<Sigs>::type>...>{};
+}
+
 template <bulk_form Form> struct bulk_policy : forwarding_policy {
   template <class R, class Data, class Channel, class... A>
   static constexpr void complete(unary_context<R, Data> &state, Channel channel,
@@ -163,19 +177,28 @@ template <class Tag, bulk_form Form> struct bulk_adaptor {
   template <class Self, class... E> static consteval auto signatures() {
     using Child = expression_child_t<Self>;
 
-    auto answer =
-        bulk_signatures<Form, std::remove_cvref_t<expression_data_t<Self>>>(
-            get_completion_signatures<Child, forwarded_environment<E>...>());
-    if constexpr (sizeof...(E) == 0 &&
-                  count_signatures<set_value_t, decltype(answer)> != 0 &&
-                  !empty_bulk_attributes<
-                      std::remove_cvref_t<env_of_t<Child>>>) {
-      // Supplying an environment can expose a completion resource that the
-      // attributes do not identify on their own. Keep its failure channels.
-      return merge_signatures<decltype(answer), exception_signature,
-                              completion_signatures<set_stopped_t()>>{};
+    using Data = std::remove_cvref_t<expression_data_t<Self>>;
+
+    auto child =
+        get_completion_signatures<Child, forwarded_environment<E>...>();
+    constexpr bool environment_selects_backend =
+        sizeof...(E) == 0 &&
+        !empty_bulk_attributes<std::remove_cvref_t<env_of_t<Child>>>;
+    if constexpr (environment_selects_backend &&
+                  !std::same_as<decltype(owned_bulk_signatures(child)),
+                                decltype(child)>) {
+      // The environment can select between forwarding and owning the values.
+      throw dependent_sender_error{};
+      return completion_signatures<>{};
     } else {
-      return answer;
+      auto answer = bulk_signatures<Form, Data>(child);
+      if constexpr (environment_selects_backend &&
+                    count_signatures<set_value_t, decltype(answer)> != 0) {
+        return merge_signatures<decltype(answer), exception_signature,
+                                completion_signatures<set_stopped_t()>>{};
+      } else {
+        return answer;
+      }
     }
   }
 

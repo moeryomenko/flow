@@ -1,9 +1,27 @@
 #include <exception>
+#include <execution>
+#include <type_traits>
 #include <typeinfo>
 
 namespace {
 
 struct dependent : std::exception {};
+
+template <class Aggregate> consteval auto first(Aggregate value) {
+  auto &&[... members] = value;
+  return members...[0];
+}
+
+struct probe_aggregate {
+  int tag;
+  int data;
+};
+
+static_assert(first(probe_aggregate{42, 0}) == 42);
+static_assert(std::is_execution_policy_v<
+              std::remove_cvref_t<decltype(std::execution::par)>>);
+static_assert(
+    std::is_execution_policy_v<std::execution::parallel_unsequenced_policy>);
 
 consteval int discover(bool absent) {
   if (absent) {

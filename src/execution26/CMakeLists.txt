@@ -18,7 +18,8 @@ if(NOT execution26_foundations)
   message(FATAL_ERROR
     "SCHED_FLOW_ENABLE_EXECUTION26 requires C++26 constexpr throwing and "
     "catching of a std::exception-derived type with the selected standard "
-    "library, plus exceptions and RTTI.\n${execution26_probe_output}")
+    "library, structured binding packs, execution policies from <execution>, "
+    "exceptions and RTTI.\n${execution26_probe_output}")
 endif()
 
 find_package(Threads REQUIRED)
@@ -55,8 +56,10 @@ target_sources(sched-flow-execution26
       "${PROJECT_SOURCE_DIR}/include/sched-flow/detail/execution26/protocol.hpp"
       "${PROJECT_SOURCE_DIR}/include/sched-flow/detail/execution26/queries.hpp"
       "${PROJECT_SOURCE_DIR}/include/sched-flow/detail/execution26/scheduler.hpp"
+      "${PROJECT_SOURCE_DIR}/include/sched-flow/detail/execution26/scheduler-bulk.hpp"
       "${PROJECT_SOURCE_DIR}/include/sched-flow/detail/execution26/scope.hpp"
       "${PROJECT_SOURCE_DIR}/include/sched-flow/detail/execution26/spawn.hpp"
+      "${PROJECT_SOURCE_DIR}/include/sched-flow/detail/execution26/stop-binding.hpp"
       "${PROJECT_SOURCE_DIR}/include/sched-flow/detail/execution26/task-scheduler.hpp"
       "${PROJECT_SOURCE_DIR}/include/sched-flow/detail/execution26/task.hpp"
       "${PROJECT_SOURCE_DIR}/include/sched-flow/detail/execution26/transitions.hpp"
