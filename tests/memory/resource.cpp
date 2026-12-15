@@ -420,6 +420,8 @@ int main() {
     system.deallocate(p, 0, alignment);
   }
 
+  if (system.try_allocate(std::numeric_limits<std::size_t>::max(), 1))
+    return 11;
   if (system.try_allocate(std::numeric_limits<std::size_t>::max(), 64))
     return 11;
   if (system.try_allocate(1, 0) || system.try_allocate(1, 3))

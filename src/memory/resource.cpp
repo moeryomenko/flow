@@ -6,6 +6,7 @@
 #include <sched-flow/memory/resource.hpp>
 
 #include <bit>
+#include <cstddef>
 #include <cstdint>
 #include <limits>
 #include <mutex>
@@ -13,6 +14,7 @@
 #include <span>
 #include <stdexcept>
 #include <typeinfo>
+#include <utility>
 #include <vector>
 #ifdef SCHED_FLOW_MEMORY_LINUX_VM
 #include "linux/extent.hpp"
@@ -44,9 +46,9 @@ void *memory_resource::allocate(std::size_t bytes, std::size_t alignment,
 }
 void *system_resource::try_allocate(std::size_t bytes, std::size_t alignment,
                                     allocation_properties) noexcept {
-  if (!std::has_single_bit(alignment))
+  if (!std::has_single_bit(alignment) ||
+      std::cmp_greater(bytes, std::numeric_limits<std::ptrdiff_t>::max()))
     return nullptr;
-
   if (bytes == 0)
     bytes = 1;
   if (alignment <= __STDCPP_DEFAULT_NEW_ALIGNMENT__)

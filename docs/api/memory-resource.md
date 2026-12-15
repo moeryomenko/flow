@@ -26,7 +26,9 @@ safe. The base destructor does not reclaim outstanding allocations.
 
 `system_resource` uses the system allocation functions, ignores hints, and is
 safe for concurrent calls. All instances compare equal. It may block or allocate
-internally. `default_resource()` returns a process-lifetime system resource.
+internally. It rejects sizes greater than the maximum `std::ptrdiff_t` value
+before calling the system allocator. `default_resource()` returns a
+process-lifetime system resource.
 
 `allocator<T>` is a non-owning standard allocator. Its default constructor
 uses `default_resource`; its resource constructor and converting constructor

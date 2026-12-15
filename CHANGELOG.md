@@ -28,6 +28,8 @@
   public memory headers in the feature manifest. The package includes its
   Apache 2.0 license text.
 
+- Reject unrepresentable allocation sizes in `system_resource` before
+  invoking the system allocator, including in instrumented builds.
 - Reject inferred v2 awaitable connections when the predicted value
   completion under the connection promise disagrees with the advertised
   signature. This also covers the direct sender fallback in
