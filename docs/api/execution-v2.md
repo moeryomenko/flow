@@ -245,11 +245,27 @@ signature discovery when scheduler selection determines whether the values
 are copied or forwarded. The task bulk domain requires copyable referred-to
 values for lvalue results.
 
-Construction of an erased scheduler and allocation of its typed schedule
-and bulk operations use the supplied allocator. The separate adaptation of
-a foreign stop token on the erased schedule sender still uses the default
-allocator. This is a limitation of the current allocator propagation against
-[N5050 `exec.task.scheduler`]/5.
+The erased scheduler uses copies of its constructor allocator for the
+backend, typed schedule and bulk operations, and any shared foreign stop
+source created for a schedule sender or task bulk proxy.
+A stop-capable foreign token gets a source and callback during connection,
+including when it already has a stop request. An in-place token, a
+never-stop token, or a foreign token with `stop_possible() == false`
+needs no adapter source.
+
+Connection propagates allocation failure before start or completion. If task
+bulk fails to allocate its typed operation after the predecessor delivers
+value, it completes with `set_error(std::exception_ptr)`.
+The operation deregisters its foreign callback before terminal delivery.
+An in-flight stop callback retains the source until its request returns,
+even when the receiver destroys the operation during the request.
+
+Allocator copies accompany each allocation through deallocation. Keep any
+external memory resource alive until the last deallocation, including releases
+on completion or stop-request threads, and use a resource suitable for the
+threads that access it. User schedulers, receivers, callables and token
+implementations control their own allocations. The execution inventory tracks
+the remaining qualification of [N5050 `exec.task.scheduler`].
 
 ## Parallel scheduler and replacement
 
