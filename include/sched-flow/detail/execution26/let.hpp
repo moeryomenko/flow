@@ -178,6 +178,12 @@ template <class Factory> struct emplace_operation {
 };
 
 template <class Selected, class Fn, class R, class Child> class let_operation {
+  [[no_unique_address]] R receiver_;
+
+public:
+  constexpr const R &receiver() const noexcept { return receiver_; }
+
+private:
   using E = env_of_t<R>;
   using Overlay = let_overlay<Selected, Child, E>;
   using Predecessor = predecessor_receiver<let_operation, E>;
@@ -229,8 +235,6 @@ public:
     execution26::start(std::get<PredecessorOp>(operations_));
   }
 
-  constexpr const R &receiver() const noexcept { return receiver_; }
-
   template <class Channel, class... A>
   constexpr void complete(Channel signal, A &&...args) noexcept {
     if constexpr (std::same_as<Channel, Selected>) {
@@ -274,7 +278,6 @@ public:
   }
 
 private:
-  [[no_unique_address]] R receiver_;
   [[no_unique_address]] Fn fn_;
   [[no_unique_address]] Overlay overlay_;
   Arguments arguments_;
