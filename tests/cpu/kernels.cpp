@@ -1,3 +1,4 @@
+#include "../consumer/test-latch.hpp"
 #include "platform.hpp"
 
 #include <sched-flow/cpu.hpp>
@@ -7,7 +8,6 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
-#include <latch>
 #include <limits>
 #include <semaphore>
 #include <source_location>
@@ -69,7 +69,7 @@ enum class signal { none, value, stopped, other_error, busy };
 struct observation {
   std::binary_semaphore done{0};
   std::binary_semaphore *release{};
-  std::latch *left{};
+  sched_flow_test::test_latch *left{};
   signal result{};
   cpu::dispatch_error error{};
   int cpu{-1};
@@ -402,7 +402,7 @@ void streaming(cpu::vector_scheduler scheduler, bool two_issuers) {
     check(a.result == signal::other_error &&
           a.error == cpu::dispatch_error::invalid_bindings);
     std::binary_semaphore permit{0};
-    std::latch left{1};
+    sched_flow_test::test_latch left{1};
     a.release = two_issuers ? &permit : nullptr;
     a.left = &left;
     output.fill(55.0F);

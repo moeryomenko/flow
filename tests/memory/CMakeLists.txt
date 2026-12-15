@@ -99,7 +99,12 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
   set_target_properties(sched-flow-owner-free-lifetime-test PROPERTIES
     CXX_EXTENSIONS OFF CXX_SCAN_FOR_MODULES OFF COMPILE_WARNING_AS_ERROR ON)
   target_compile_options(sched-flow-owner-free-lifetime-test PRIVATE -Wall -Wextra -Wpedantic)
-  target_link_options(sched-flow-owner-free-lifetime-test PRIVATE LINKER:--wrap=pthread_mutex_lock)
+  target_link_options(sched-flow-owner-free-lifetime-test PRIVATE
+    LINKER:--wrap=pthread_mutex_lock)
+  if(SCHED_FLOW_STANDARD_LIBRARY MATCHES "libc[+][+]")
+    target_link_options(sched-flow-owner-free-lifetime-test PRIVATE
+      LINKER:--wrap=_ZNSt3__15mutex4lockEv)
+  endif()
   add_test(NAME sched-flow.owner-free-lifetime COMMAND sched-flow-owner-free-lifetime-test)
   set_tests_properties(sched-flow.owner-free-lifetime PROPERTIES LABELS unit TIMEOUT 20)
 endif()

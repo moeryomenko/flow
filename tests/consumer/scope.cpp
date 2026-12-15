@@ -1,3 +1,4 @@
+#include "test-latch.hpp"
 #include <sched-flow/ext/cleanup.hpp>
 #include <sched-flow/ext/scope.hpp>
 #include <sched-flow/hosted.hpp>
@@ -6,7 +7,6 @@
 #include <cstdio>
 #include <cstdlib>
 #include <functional>
-#include <latch>
 #include <memory>
 #include <thread>
 
@@ -150,8 +150,8 @@ struct tail_receiver {
   using receiver_concept = ex::receiver_t;
   ex::static_operation *operation;
   bool *destroyed;
-  std::latch *entered;
-  std::latch *resume;
+  sched_flow_test::test_latch *entered;
+  sched_flow_test::test_latch *resume;
 
   void set_value(int &&value) && noexcept {
     auto *flag = destroyed;
@@ -205,9 +205,9 @@ void deferred_join_waits_for_destruction(bool fail_delivery) {
       *ex::static_connection_requirements<decltype(child), tail_receiver>();
   alignas(needs.alignment) std::array<std::byte, needs.bytes> bytes{};
   ex::static_operation_storage storage{bytes};
-  std::latch entered_tail(1);
+  sched_flow_test::test_latch entered_tail(1);
 
-  std::latch resume_tail(1);
+  sched_flow_test::test_latch resume_tail(1);
 
   alignas(ex::static_operation)
       std::array<std::byte, sizeof(ex::static_operation)>
@@ -668,9 +668,9 @@ void checked_join_from_nested_work() {
 
   check(!checked);
   // Create the thread before disabling allocation in the checked paths.
-  std::latch ready(1);
+  sched_flow_test::test_latch ready(1);
 
-  std::latch go(1);
+  sched_flow_test::test_latch go(1);
   std::jthread worker([&] {
     ready.count_down();
 

@@ -1,10 +1,10 @@
+#include "test-latch.hpp"
 #include <sched-flow/hosted.hpp>
 
 #include <array>
 #include <chrono>
 #include <cstdlib>
 #include <exception>
-#include <latch>
 #include <memory>
 #include <new>
 #include <thread>
@@ -339,13 +339,15 @@ void loop_wakes_and_publishes_multiple_producers() {
   ex::run_loop loop;
   const auto offer = ex::schedule(loop.get_scheduler());
 
-  std::latch dispatched{1};
+  sched_flow_test::test_latch dispatched{1};
 
   int wakeup = 0;
   auto handshake = ex::connect(
-      offer, receiver{&wakeup, {}, &dispatched, [](void *address) noexcept {
-                        static_cast<std::latch *>(address)->count_down();
-                      }});
+      offer,
+      receiver{
+          &wakeup, {}, &dispatched, [](void *address) noexcept {
+            static_cast<sched_flow_test::test_latch *>(address)->count_down();
+          }});
 
   std::thread driver([&] { loop.run(); });
 
@@ -385,7 +387,7 @@ void loop_wakes_and_publishes_multiple_producers() {
 
   const auto driver_id = driver.get_id();
 
-  std::latch producing{2};
+  sched_flow_test::test_latch producing{2};
   const auto submit = [&](auto &receipts, auto &work) {
     producing.arrive_and_wait();
 

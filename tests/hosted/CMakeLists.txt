@@ -1,5 +1,6 @@
 add_executable(sched-flow-hosted-test hosted.cpp)
 target_link_libraries(sched-flow-hosted-test PRIVATE sched_flow::core)
+target_include_directories(sched-flow-hosted-test PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/../consumer")
 set_target_properties(sched-flow-hosted-test PROPERTIES
   CXX_EXTENSIONS OFF
   CXX_SCAN_FOR_MODULES OFF

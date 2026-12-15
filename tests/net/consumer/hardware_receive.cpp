@@ -4,6 +4,7 @@
 #include <memory>
 #include <string_view>
 #include <system_error>
+#include <type_traits>
 
 namespace net = sched_flow::net;
 
@@ -37,7 +38,9 @@ int main(int argc, char **argv) {
 
   constexpr auto legacy_stream = &net::open_receive_stream;
 
-  static_assert(legacy_start && legacy_receive && legacy_stream);
+  static_assert(std::is_pointer_v<decltype(legacy_start)> &&
+                std::is_pointer_v<decltype(legacy_receive)> &&
+                std::is_pointer_v<decltype(legacy_stream)>);
 
   sched_flow::io::linux_uring::hardware_receive_config config{};
 

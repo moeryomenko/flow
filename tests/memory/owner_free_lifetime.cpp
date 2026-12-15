@@ -6,6 +6,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <memory>
+#include <mutex>
 #include <pthread.h>
 #include <semaphore>
 #include <thread>
@@ -30,8 +31,7 @@ struct pause_at_admission {
 thread_local pthread_mutex_t **capture_mutex{};
 thread_local pause_at_admission *pause_target{};
 
-extern "C" int __real_pthread_mutex_lock(pthread_mutex_t *);
-extern "C" int __wrap_pthread_mutex_lock(pthread_mutex_t *mutex) {
+void before_mutex_lock(pthread_mutex_t *mutex) {
   if (capture_mutex && !*capture_mutex) {
     *capture_mutex = mutex;
   }
@@ -43,9 +43,22 @@ extern "C" int __wrap_pthread_mutex_lock(pthread_mutex_t *mutex) {
     pause->reached.release();
     check(pause->resume.try_acquire_for(10s), "owner resume watchdog");
   }
+}
 
+extern "C" int __real_pthread_mutex_lock(pthread_mutex_t *);
+extern "C" int __wrap_pthread_mutex_lock(pthread_mutex_t *mutex) {
+  before_mutex_lock(mutex);
   return __real_pthread_mutex_lock(mutex);
 }
+
+#ifdef _LIBCPP_VERSION
+// libc++ locks pthread mutexes inside its shared library.
+extern "C" void __real__ZNSt3__15mutex4lockEv(std::mutex *);
+extern "C" void __wrap__ZNSt3__15mutex4lockEv(std::mutex *mutex) {
+  before_mutex_lock(mutex->native_handle());
+  __real__ZNSt3__15mutex4lockEv(mutex);
+}
+#endif
 
 pthread_mutex_t *credit_mutex(detail::adaptive_credit_domain &domain,
                               detail::credit_owner_id id) {
