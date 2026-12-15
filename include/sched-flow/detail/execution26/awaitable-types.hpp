@@ -25,12 +25,24 @@ concept awaiter = requires(
   object.await_resume();
 };
 
+template <class T>
+concept has_member_co_await =
+    requires(T &&operand) { std::forward<T>(operand).operator co_await(); };
+
+template <class T>
+concept has_adl_co_await =
+    requires(T &&operand) { operator co_await(std::forward<T>(operand)); };
+
+struct unresolved_awaiter {};
+
 template <class T> decltype(auto) get_awaiter(T &&operand) {
-  if constexpr (requires { std::forward<T>(operand).operator co_await(); }) {
+  if constexpr (has_member_co_await<T> && has_adl_co_await<T>) {
+    // Neither explicit call performs the combined overload resolution of
+    // co_await. Leave that resolution to an actual coroutine expression.
+    return unresolved_awaiter{};
+  } else if constexpr (has_member_co_await<T>) {
     return std::forward<T>(operand).operator co_await();
-  } else if constexpr (requires {
-                         operator co_await(std::forward<T>(operand));
-                       }) {
+  } else if constexpr (has_adl_co_await<T>) {
     return operator co_await(std::forward<T>(operand));
   } else {
     return std::forward<T>(operand);

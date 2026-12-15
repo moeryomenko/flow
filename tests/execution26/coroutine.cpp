@@ -60,7 +60,22 @@ struct adl_awaitable {
   }
 };
 
+struct mixed_awaitable {
+  await_int operator co_await() const & noexcept { return {-1}; }
+  friend await_int operator co_await(mixed_awaitable &&) noexcept {
+    return {42};
+  }
+};
+
+struct ambiguous_awaitable {
+  await_int operator co_await() && noexcept { return {-1}; }
+  friend await_int operator co_await(ambiguous_awaitable &&) noexcept {
+    return {-2};
+  }
+};
+
 static_assert(ex::sender<await_int> && ex::sender<adl_awaitable>);
+static_assert(!ex::sender<ambiguous_awaitable>);
 #if defined(SCHED_FLOW_CHECK_CONSTEXPR) || defined(__cpp_constexpr_exceptions)
 static_assert(ex::dependent_sender<stopped_awaitable>);
 #endif
@@ -374,13 +389,25 @@ manual_coroutine custom_await(int &result) {
   result = co_await adapted_sender{41};
 }
 
+manual_coroutine native_mixed_await(int &result) {
+  result = co_await mixed_awaitable{};
+}
+
 bool await_completion_adaptation() {
   int result = 0;
   auto coroutine = custom_await(result);
 
   coroutine.frame.resume();
+  if (!coroutine.frame.done() || result != 42) {
+    return false;
+  }
 
-  return coroutine.frame.done() && result == 42;
+  result = 0;
+  auto mixed = native_mixed_await(result);
+
+  mixed.frame.resume();
+
+  return mixed.frame.done() && result == 42;
 }
 
 struct frame_counts {
