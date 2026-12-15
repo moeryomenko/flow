@@ -292,7 +292,16 @@ customization before lowering to the default transitions.
 
 Signatures use the connected sender category and effective environment.
 `let_*` merges the returned senders' signatures with the unselected
-predecessor channels. Transfers merge decayed source signatures with the
+predecessor channels. The replacement can change the completion scheduler,
+so `let_*` does not forward the predecessor's completion scheduler queries.
+A new success from error or stopped recovery can suppress the value
+scheduler query. An exception from a callable can suppress the error
+scheduler query when it introduces another resource. Closure-form `on`
+uses the receiver's current scheduler when a value origin is unavailable.
+It can keep the predecessor's scheduler for a known inline `let_value`
+replacement under the default domain.
+
+Transfers merge decayed source signatures with the
 target scheduling errors and stopped channel. A transfer advertises the
 target as value-completion scheduler; its stopped-completion scheduler
 is advertised when the target scheduling sender guarantees that

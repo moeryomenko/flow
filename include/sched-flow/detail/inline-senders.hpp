@@ -9,6 +9,50 @@ namespace sched_flow::execution {
 
 namespace detail {
 
+template <class Query, class... Channels>
+inline constexpr bool forwards_completion_scheduler = true;
+
+template <completion_tag Tag, class... Channels>
+inline constexpr bool forwards_completion_scheduler<
+    get_completion_scheduler_t<Tag>, Channels...> =
+    (std::same_as<Tag, Channels> || ...);
+
+template <class Env, class... Channels>
+struct completion_attrs : forwarding_env<Env> {
+  template <class Query, class... Args>
+    requires forwards_completion_scheduler<Query, Channels...> &&
+             requires(const forwarding_env<Env> &env, const Query &key,
+                      Args &&...args) {
+               env.query(key, std::forward<Args>(args)...);
+             }
+  constexpr decltype(auto) query(const Query &key, Args &&...args) const
+      noexcept(noexcept(std::declval<const forwarding_env<Env> &>().query(
+          key, std::forward<Args>(args)...))) {
+    return forwarding_env<Env>::query(key, std::forward<Args>(args)...);
+  }
+};
+
+template <class Tag> inline constexpr bool inline_sender_tag = false;
+
+template <class S> inline constexpr bool completes_inline = false;
+
+template <class Tag, class Data, class... Children>
+inline constexpr bool
+    completes_inline<sender_expression<Tag, Data, Children...>> =
+        inline_sender_tag<Tag> && (completes_inline<Children> && ...);
+
+template <class Scheduler, bool StoppedOnScheduler> struct schedule_attributes;
+
+template <class Env> inline constexpr bool fixed_schedule_attributes = false;
+
+template <class Scheduler, bool StoppedOnScheduler>
+inline constexpr bool fixed_schedule_attributes<
+    schedule_attributes<Scheduler, StoppedOnScheduler>> = true;
+
+template <class S>
+concept fixed_schedule_sender = fixed_schedule_attributes<env_of_t<S>> &&
+                                requires { typename S::completion_signatures; };
+
 template <class T>
 concept sender_capture = std::move_constructible<std::decay_t<T>> &&
                          std::constructible_from<std::decay_t<T>, T> &&
@@ -308,6 +352,31 @@ struct mapped_signatures<Selected, F, completion_signatures<Sigs...>>
     : merge_signatures<
           type_list<typename mapped_signature<Selected, F, Sigs>::type...>> {};
 
+template <class Selected, class F, class Channel, class... Args>
+consteval bool mapping_is_nothrow(Channel (*)(Args...)) {
+  return !std::same_as<Channel, Selected> ||
+         std::is_nothrow_invocable_v<F, Args...>;
+}
+
+template <class Selected, class F, class... Sigs>
+consteval bool mapping_is_nothrow(completion_signatures<Sigs...>) {
+  return (mapping_is_nothrow<Selected, F>(static_cast<Sigs *>(nullptr)) && ...);
+}
+
+template <class Selected, class F, class Child>
+consteval bool mapping_is_nothrow() {
+  if constexpr (!execution_exceptions) {
+    return true;
+  } else if constexpr (std::same_as<Selected, set_stopped_t>) {
+    return std::is_nothrow_invocable_v<F>;
+  } else if constexpr (fixed_schedule_sender<Child>) {
+    return mapping_is_nothrow<Selected, F>(
+        typename Child::completion_signatures{});
+  } else {
+    return false;
+  }
+}
+
 template <class Selected, class F, class R> struct mapped_receiver {
   using receiver_concept = receiver_t;
 
@@ -414,6 +483,24 @@ constexpr auto make_inline_adaptor(S &&source, F &&callable) noexcept(noexcept(
 template <class Tag, class Selected> struct inline_adaptor {
   using nonthrowing_connection = void;
 
+  template <class F, class Child>
+  static constexpr auto get_attrs(const F &, const Child &child) noexcept {
+    using Env = env_of_t<Child>;
+
+    using Value = std::conditional_t<std::same_as<Selected, set_value_t>,
+                                     set_value_t, void>;
+
+    using Stopped = std::conditional_t<!std::same_as<Selected, set_stopped_t>,
+                                       set_stopped_t, void>;
+
+    using Error =
+        std::conditional_t<std::same_as<Selected, set_error_t> ||
+                               mapping_is_nothrow<Selected, F, Child>(),
+                           set_error_t, void>;
+
+    return completion_attrs<Env, Value, Error, Stopped>{{get_env(child)}};
+  }
+
   template <sender S, sender_capture F>
     requires requires(S &&source, F &&callable) {
       make_inline_adaptor<Tag>(std::forward<S>(source),
@@ -476,6 +563,18 @@ struct upon_stopped_t : detail::inline_adaptor<upon_stopped_t, set_stopped_t> {
 inline constexpr then_t then{};
 inline constexpr upon_error_t upon_error{};
 inline constexpr upon_stopped_t upon_stopped{};
+
+namespace detail {
+
+template <> inline constexpr bool inline_sender_tag<just_t> = true;
+template <> inline constexpr bool inline_sender_tag<just_error_t> = true;
+template <> inline constexpr bool inline_sender_tag<just_stopped_t> = true;
+template <> inline constexpr bool inline_sender_tag<read_env_t> = true;
+template <> inline constexpr bool inline_sender_tag<then_t> = true;
+template <> inline constexpr bool inline_sender_tag<upon_error_t> = true;
+template <> inline constexpr bool inline_sender_tag<upon_stopped_t> = true;
+
+} // namespace detail
 
 } // namespace sched_flow::execution
 

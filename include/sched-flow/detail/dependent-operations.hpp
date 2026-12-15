@@ -279,6 +279,22 @@ using let_plan_t =
                         scoped_forwarding_env<Env>>,
              completion_signatures_of_t<Child, scoped_forwarding_env<Env>>>;
 
+template <class Selected, class F, class Channel, class... Args>
+consteval bool inline_let_branch(Channel (*)(Args...)) {
+  if constexpr (!std::same_as<Channel, Selected>) {
+    return true;
+  } else if constexpr (requires { typename let_sender_t<F, Args...>; }) {
+    return completes_inline<std::remove_cvref_t<let_sender_t<F, Args...>>>;
+  } else {
+    return false;
+  }
+}
+
+template <class Selected, class F, class... Sigs>
+consteval bool inline_let_branch(completion_signatures<Sigs...>) {
+  return (inline_let_branch<Selected, F>(static_cast<Sigs *>(nullptr)) && ...);
+}
+
 template <class... Branches>
 constexpr static_storage_requirements
 let_branch_storage(const std::variant<Branches...> *) noexcept {
@@ -373,6 +389,12 @@ private:
 
 public:
   using nonthrowing_connection = void;
+
+  template <class F, class Child>
+  static constexpr auto get_attrs(const F &, const Child &child) noexcept {
+    // The replacement is connected in the eventual receiver environment.
+    return completion_attrs<env_of_t<Child>>{{execution::get_env(child)}};
+  }
 
   template <sender S, sender_capture F>
     requires(!std::same_as<Selected, set_stopped_t> ||

@@ -1,9 +1,12 @@
 #include <sched-flow/execution.hpp>
 #include <sched-flow/hosted.hpp>
 
+#include <chrono>
 #include <cstdlib>
+#include <latch>
 #include <memory>
 #include <optional>
+#include <thread>
 
 namespace {
 
@@ -99,6 +102,216 @@ void selected_and_forwarded_channels() {
   check(result == 3);
   run(ex::let_value(ex::just_error(9), not_a_sender{}), observe{&result});
   check(result == -9);
+}
+
+template <class Channel, class S>
+concept has_completion_scheduler = requires(const S &source) {
+  ex::get_completion_scheduler<Channel>(ex::get_env(source));
+};
+
+using manual_context = ex::manual_execution_context;
+using manual_scheduler =
+    decltype(std::declval<manual_context &>().get_scheduler());
+
+struct placement_receiver {
+  using receiver_concept = ex::receiver_t;
+  manual_scheduler fallback;
+  int &signal;
+  std::thread::id &thread;
+
+  auto get_env() const noexcept { return environment{fallback}; }
+
+  void record(int value) noexcept {
+    check(signal == 0);
+    signal = value;
+    thread = std::this_thread::get_id();
+  }
+
+  void set_value() && noexcept { record(1); }
+  void set_stopped() && noexcept { record(2); }
+  template <class Error> void set_error(Error &&) && noexcept { record(3); }
+};
+
+struct redirect_read_domain {
+  template <class S, class Env>
+    requires std::same_as<ex::tag_of_t<S>, ex::read_env_t> &&
+             std::invocable<ex::get_delegation_scheduler_t, const Env &>
+  auto transform_sender(S &&, const Env &env) const noexcept {
+    return ex::schedule(ex::get_delegation_scheduler(env)) |
+           ex::then([]() noexcept { return 7; });
+  }
+};
+
+struct redirect_receiver : placement_receiver {
+  manual_scheduler nested;
+
+  struct environment {
+    manual_scheduler fallback;
+    manual_scheduler nested;
+
+    manual_scheduler query(ex::get_scheduler_t) const noexcept {
+      return fallback;
+    }
+    manual_scheduler query(ex::get_delegation_scheduler_t) const noexcept {
+      return nested;
+    }
+    redirect_read_domain query(ex::get_domain_t) const noexcept { return {}; }
+  };
+
+  auto get_env() const noexcept { return environment{fallback, nested}; }
+};
+
+void completion_placement() {
+  manual_context a, b, target, fallback;
+  auto as = a.get_scheduler();
+
+  auto bs = b.get_scheduler();
+
+  auto fs = fallback.get_scheduler();
+
+  const auto on_b = [&]() noexcept { return ex::schedule(bs); };
+  const auto prior = [&] { return ex::schedule(as) | ex::let_value(on_b); };
+
+  const auto noop = []() noexcept {};
+
+  const auto unknown = prior();
+
+  static_assert(!has_completion_scheduler<ex::set_value_t, decltype(unknown)>);
+
+  static_assert(!has_completion_scheduler<ex::set_error_t, decltype(unknown)>);
+
+  static_assert(
+      !has_completion_scheduler<ex::set_stopped_t, decltype(unknown)>);
+
+  int signal = 0;
+
+  std::thread::id delivery;
+  const auto receiver = placement_receiver{fs, signal, delivery};
+  auto operation = ex::connect(prior(), receiver);
+  ex::start(operation);
+
+  std::latch dispatched{1}, delivered{1};
+
+  std::thread::id driver_b;
+
+  std::jthread driver_a([&] {
+    check(a.run_one() && signal == 0);
+
+    dispatched.count_down();
+
+    delivered.wait();
+  });
+  std::jthread driver([&] {
+    dispatched.wait();
+
+    driver_b = std::this_thread::get_id();
+
+    check(b.run_one());
+
+    delivered.count_down();
+  });
+  driver.join();
+
+  driver_a.join();
+
+  check(signal == 1 && delivery == driver_b);
+  signal = 0;
+
+  auto scoped = ex::on(prior(), target.get_scheduler(), ex::then(noop));
+
+  static_assert(!ex::sender_in<decltype(scoped)>);
+
+  auto transition = ex::connect(std::move(scoped), receiver);
+  ex::start(transition);
+
+  check(a.run_one() && b.run_one() && target.run_one());
+  check(!a.run_one() && !b.run_one() && signal == 0);
+  check(fallback.run_one() && signal == 1);
+  signal = 0;
+
+  auto inline_read = ex::schedule(as) | ex::let_value([]() noexcept {
+                       return ex::read_env(ex::get_scheduler);
+                     });
+
+  static_assert(
+      !has_completion_scheduler<ex::set_value_t, decltype(inline_read)>);
+
+  auto redirected =
+      ex::connect(ex::on(std::move(inline_read), target.get_scheduler(),
+                         ex::then([](auto) noexcept {})),
+                  redirect_receiver{receiver, bs});
+  ex::start(redirected);
+
+  check(a.run_one() && signal == 0 && !target.run_one());
+  check(b.run_one() && target.run_one() && signal == 0 && !a.run_one());
+  check(fallback.run_one() && signal == 1);
+  signal = 0;
+
+  auto two_argument =
+      ex::connect(ex::on(target.get_scheduler(), prior()), receiver);
+  ex::start(two_argument);
+
+  check(target.run_one() && a.run_one() && b.run_one() && signal == 0);
+  check(fallback.run_one() && signal == 1);
+  signal = 0;
+
+  auto same = ex::schedule(as) | ex::then(noop);
+  check(ex::get_completion_scheduler<ex::set_value_t>(ex::get_env(same)) == as);
+  auto same_operation = ex::connect(std::move(same), receiver);
+  ex::start(same_operation);
+
+  check(a.run_one() && signal == 1);
+  signal = 0;
+
+  auto transfer = prior() | ex::continues_on(fs);
+  check(ex::get_completion_scheduler<ex::set_value_t>(ex::get_env(transfer)) ==
+        fs);
+  auto transfer_operation = ex::connect(std::move(transfer), receiver);
+  ex::start(transfer_operation);
+
+  check(a.run_one() && b.run_one() && signal == 0);
+  check(fallback.run_one() && signal == 1);
+  signal = 0;
+
+  auto throws =
+      ex::schedule(as) | ex::let_value([&]() -> decltype(on_b()) { throw 42; });
+
+  static_assert(!has_completion_scheduler<ex::set_error_t, decltype(throws)>);
+
+  auto throwing_operation = ex::connect(std::move(throws), receiver);
+  ex::start(throwing_operation);
+
+  check(signal == 0 && a.run_one() && signal == 3 && !b.run_one());
+
+  const auto bad_time = [&] {
+    return as.schedule_after(std::chrono::hours::max());
+  };
+
+  const auto recovered_inline = [&]<class S>(S source) {
+    static_assert(!has_completion_scheduler<ex::set_value_t, S>);
+
+    signal = 0;
+    auto recovery = ex::connect(std::move(source), receiver);
+    ex::start(recovery);
+    check(signal == 1 && delivery == std::this_thread::get_id());
+  };
+  const auto recovered_on_b = [&]<class S>(S source) {
+    static_assert(!has_completion_scheduler<ex::set_value_t, S>);
+
+    signal = 0;
+    auto recovery = ex::connect(std::move(source), receiver);
+    ex::start(recovery);
+    check(!a.run_one() && signal == 0 && b.run_one() && signal == 1);
+  };
+
+  recovered_inline(bad_time() | ex::upon_error([](auto) noexcept {}));
+  recovered_on_b(bad_time() |
+                 ex::let_error([&](auto &) noexcept { return on_b(); }));
+
+  a.finish();
+
+  recovered_inline(ex::schedule(as) | ex::upon_stopped(noop));
+  recovered_on_b(ex::schedule(as) | ex::let_stopped(on_b));
 }
 
 void staged_transitions() {
@@ -569,6 +782,8 @@ void domain_customizations() {
 int main() {
 #if !defined(TEST_WITHOUT_EXCEPTIONS)
   selected_and_forwarded_channels();
+
+  completion_placement();
 
   staged_transitions();
 

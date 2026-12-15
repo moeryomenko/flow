@@ -461,19 +461,61 @@ constexpr auto write_scheduler(S &&source, const Sch &scheduler) noexcept(
                      std::forward<S>(source));
 }
 
-template <class Child, class Env>
+template <class E> consteval bool uses_default_domain() {
+  if constexpr (requires(const E &env) { get_domain(env); }) {
+    return std::same_as<
+        std::remove_cvref_t<decltype(get_domain(std::declval<const E &>()))>,
+        default_domain>;
+  } else {
+    return true;
+  }
+}
+
+template <class C> inline constexpr bool preserves_input_domain = false;
+
+template <class Tag, class F>
+inline constexpr bool preserves_input_domain<bound_inline_adaptor<Tag, F>> =
+    inline_sender_tag<Tag> || std::same_as<Tag, let_value_t> ||
+    std::same_as<Tag, let_error_t> || std::same_as<Tag, let_stopped_t>;
+
+template <class F, fixed_schedule_sender Child>
+  requires let_has_scheduler<set_value_t, Child> &&
+           (inline_let_branch<set_value_t, F>(
+               typename Child::completion_signatures{}))
+constexpr auto inline_origin(
+    const sender_expression<let_value_t, F, Child> &source) noexcept {
+  return get_completion_scheduler<set_value_t>(
+      execution::get_env(source.template get<2>()));
+}
+
+template <class Child, class Sch, class Closure, class Env>
+concept has_inline_origin =
+    preserves_input_domain<Closure> && uses_default_domain<Sch>() &&
+    uses_default_domain<Env>() && requires(const Child &child) {
+      requires uses_default_domain<decltype(inline_origin(child))>();
+    };
+
+template <class Child, class Sch, class Closure, class Env>
 concept has_origin = requires(const Child &child) {
   get_completion_scheduler<set_value_t>(execution::get_env(child));
-} || requires(const Env &env) { get_scheduler(env); };
+} || has_inline_origin<Child, Sch, Closure, Env> || requires(const Env &env) {
+  get_scheduler(env);
+};
 
-template <class Child, class Env>
-  requires has_origin<Child, Env>
-constexpr auto origin_scheduler(const Child &child, const Env &env) noexcept {
+template <class Child, class Sch, class Closure, class Env>
+  requires has_origin<Child, Sch, Closure, Env>
+constexpr auto origin_scheduler(const Child &child,
+                                const std::pair<Sch, Closure> &,
+                                const Env &env) noexcept {
   if constexpr (requires {
                   get_completion_scheduler<set_value_t>(
                       execution::get_env(child));
                 }) {
     return get_completion_scheduler<set_value_t>(execution::get_env(child));
+  } else if constexpr (has_inline_origin<Child, Sch, Closure, Env>) {
+    // This closure leaves the predecessor in the default domain. Its known
+    // inline replacement therefore completes at the predecessor's resource.
+    return inline_origin(child);
   } else {
     return get_scheduler(env);
   }
@@ -622,13 +664,16 @@ struct on_t : detail::scheduler_adaptor<on_t> {
           std::forward<S>(source).template get<2>(),
           source.template get<1>().first,
           std::forward<S>(source).template get<1>().second,
-          detail::origin_scheduler(source.template get<2>(), env))))
+          detail::origin_scheduler(source.template get<2>(),
+                                   source.template get<1>(), env))))
       -> decltype(detail::scoped_closure_transition(
           std::forward<S>(source).template get<2>(),
           source.template get<1>().first,
           std::forward<S>(source).template get<1>().second,
-          detail::origin_scheduler(source.template get<2>(), env))) {
-    auto origin = detail::origin_scheduler(source.template get<2>(), env);
+          detail::origin_scheduler(source.template get<2>(),
+                                   source.template get<1>(), env))) {
+    auto origin = detail::origin_scheduler(source.template get<2>(),
+                                           source.template get<1>(), env);
 
     return detail::scoped_closure_transition(
         std::forward_like<S>(source.template get<2>()),
@@ -641,7 +686,10 @@ struct on_t : detail::scheduler_adaptor<on_t> {
              ((scheduler<detail::sender_part_t<S, 1>> &&
                !requires(const Env &env) { get_scheduler(env); }) ||
               (!scheduler<detail::sender_part_t<S, 1>> &&
-               !detail::has_origin<detail::sender_part_t<S, 2>, Env>))
+               !requires(S &&source, const Env &env) {
+                 detail::origin_scheduler(source.template get<2>(),
+                                          source.template get<1>(), env);
+               }))
   static constexpr detail::missing_origin_scheduler
   transform_sender(S &&, const Env &) noexcept {
     return {};
