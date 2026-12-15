@@ -863,6 +863,64 @@ struct category_awaitable {
   }
 };
 
+struct lvalue_connection_awaitable {
+  await_long operator co_await() & noexcept { return {47L}; }
+  await_int operator co_await() && noexcept { return {46}; }
+};
+
+static_assert(std::same_as<ex::completion_signatures_of_t<
+                               lvalue_connection_awaitable &, ex::env<>>,
+                           await_signatures<long>>);
+static_assert(
+    ex::detail::receiver_of<retiring_receiver, await_signatures<long>>);
+static_assert(
+    ex::detail::receiver_of<retiring_receiver, await_signatures<int>>);
+static_assert(
+    !await_connects<lvalue_connection_awaitable &, exact_await_receiver<long>>);
+static_assert(
+    !await_connects<lvalue_connection_awaitable &, retiring_receiver>);
+static_assert(
+    await_connects<lvalue_connection_awaitable, exact_await_receiver<int>>);
+
+struct promise_category_awaitable {
+  template <class P>
+    requires(!std::same_as<P, manual_coroutine::promise_type>)
+  auto as_awaitable(P &promise) && noexcept {
+    if constexpr (std::is_reference_v<decltype(ex::get_env(promise))>) {
+      return await_long{52L};
+    } else {
+      return await_int{51};
+    }
+  }
+};
+
+static_assert(
+    std::same_as<
+        ex::completion_signatures_of_t<promise_category_awaitable, ex::env<>>,
+        await_signatures<long>>);
+static_assert(
+    !await_connects<promise_category_awaitable, exact_await_receiver<long>>);
+static_assert(!await_connects<promise_category_awaitable, retiring_receiver>);
+static_assert(!ex::detail::adapt_awaited_sender<
+              promise_category_awaitable, manual_coroutine::promise_type>);
+static_assert(ex::detail::select_awaiter<promise_category_awaitable,
+                                         manual_coroutine::promise_type>() ==
+              ex::detail::await_path::mismatched_completion);
+
+struct declared_promise_awaitable : promise_category_awaitable {
+  template <class Self, class... E>
+  static consteval auto get_completion_signatures() {
+    return await_signatures<int>{};
+  }
+};
+
+static_assert(
+    std::same_as<
+        ex::completion_signatures_of_t<declared_promise_awaitable, ex::env<>>,
+        await_signatures<int>>);
+static_assert(
+    await_connects<declared_promise_awaitable, exact_await_receiver<int>>);
+
 template <bool Ambiguous> struct mixed_sender {
   using sender_concept = ex::sender_tag;
 
@@ -1005,10 +1063,12 @@ bool await_completion_adaptation() {
   adaptation.frame.resume();
 
   auto explicit_result = th::sync_wait(explicit_mixed_awaitable{});
+  auto declared_result = th::sync_wait(declared_promise_awaitable{});
 
   return categories.frame.done() && categories_match &&
          adaptation.frame.done() && adaptation_matches && explicit_result &&
-         std::get<0>(*explicit_result) == 42L;
+         std::get<0>(*explicit_result) == 42L && declared_result &&
+         std::get<0>(*declared_result) == 51;
 }
 
 struct frame_counts {
