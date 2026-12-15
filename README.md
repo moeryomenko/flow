@@ -188,6 +188,10 @@ directory containing `sched-flow-config.cmake`.
 `sched_flow::core` propagates C++23, the public include path, and the CMake
 Threads target. It has no compiled objects.
 
+For [first-party C++26 execution](docs/api/execution26.md), configure with
+`-DSCHED_FLOW_ENABLE_EXECUTION26=ON`, request the `execution26` component,
+and link `sched_flow::execution26`.
+
 For caller-backed root storage, request the `memory` component and link
 `sched_flow::memory`. For [bounded managed flow frontiers], request the `flow`
 component and link `sched_flow::flow`. For [portable I/O values], request the

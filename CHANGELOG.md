@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- Add opt-in [first-party C++26 execution](docs/api/execution26.md) with an
+  independent sender and receiver protocol, typed composition, run loop,
+  and synchronous waits. The C++26 target requires constant-evaluation
+  exceptions with the selected compiler and standard library. The hosted
+  component submits to the existing loop and worker pool. Native builds also
+  offer I/O scheduling and managed flow submission with owning reports. The
+  opt-in profile also includes policy-taking bulk, counting scopes, coroutine
+  interoperation, tasks and a replaceable parallel scheduler.
+
 - Version the managed lifecycle benchmark receipts. Add a complete batch
   scope that confirms runtime tails, alongside the caller-visible and
   shutdown timings. Refresh runtime backing size queries when rebuilding.

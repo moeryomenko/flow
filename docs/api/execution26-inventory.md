@@ -1,0 +1,116 @@
+# C++26 execution clause inventory
+
+This inventory uses the N5050 `[execution.syn]` together with the clauses that
+define the behavior of each declaration. The reviewed source revision is
+`49faf5b4905267d00804621832a60bdf8a441ef5`. Implemented rows have scoped coverage in the execution26 CTest fixtures.
+The listed checks also describe acceptance criteria, including negative
+cases that remain open. A test ID in a planned row identifies coverage to
+add. Full clause qualification is a separate milestone.
+
+- Standard `std::execution` names use `sched_flow::execution26`.
+- The synchronous consumers use `sched_flow::this_thread26`.
+- The execution query, environment and stop vocabulary from `std` uses
+  `sched_flow::execution26`. Platform execution policies keep their standard spelling.
+- Header locations are relative to `include/sched-flow/`. Source paths are relative to the repository.
+
+[Pinned source](https://github.com/cplusplus/draft/blob/n5050/source/exec.tex)
+· [Editor's report](https://open-std.org/JTC1/SC22/WG21/docs/papers/2026/n5051.html)
+
+| Clause | Spelling | Implementation | Compile checks | Behavior checks | Status | Deviation |
+| --- | --- | --- | --- | --- | --- | --- |
+| execpol.type | `std::is_execution_policy[_v]` | `<execution>` | P16-M6 policy and non-policy | P16-M6 policy selection | Standard library | — |
+| execpol.seq / par / parunseq / unseq / objects | `std::execution::{sequenced_policy, parallel_policy, parallel_unsequenced_policy, unsequenced_policy, seq, par, par_unseq, unseq}` | `<execution>` | P16-M6 all policies and invalid policy | P16-M6 policy execution | Standard library | — |
+| exec.fwd.env | `forwarding_query_t`, `forwarding_query` | detail/execution26/queries.hpp | P02 query type and fallback | P02 forwarding barrier | Implemented | — |
+| exec.get.allocator | `get_allocator_t`, `get_allocator` | detail/execution26/queries.hpp | P02 allocator and missing query | P02 property precedence | Implemented | — |
+| exec.get.stop.token | `get_stop_token_t`, `get_stop_token`, `stop_token_of_t` | detail/execution26/queries.hpp | P02 default and P03 invalid token | P11 stop sampling | Implemented | — |
+| exec.get.env | `get_env_t`, `get_env`, `env_of_t` | detail/execution26/queries.hpp | P02 borrowed and empty environment | P02 noncopyable environment | Implemented | — |
+| exec.get.domain | `get_domain_t`, `get_domain` | detail/execution26/queries.hpp | P14 domain and missing query | P14 transformation trace | Implemented | — |
+| exec.get.scheduler | `get_scheduler_t`, `get_scheduler` | detail/execution26/queries.hpp | P06 scheduler and missing query | P06 current scheduler | Implemented | — |
+| exec.get.start.scheduler | `get_start_scheduler_t`, `get_start_scheduler` | detail/execution26/queries.hpp | P06 scheduler and missing query | P06 start scheduler | Implemented | — |
+| exec.get.delegation.scheduler | `get_delegation_scheduler_t`, `get_delegation_scheduler` | detail/execution26/queries.hpp | P06 scheduler and missing query | P05 wait delegation | Implemented | — |
+| exec.get.fwd.progress | `forward_progress_guarantee`, `get_forward_progress_guarantee_t`, `get_forward_progress_guarantee` | detail/execution26/queries.hpp | P06 query, default and invalid result | P06 agent and progress | Implemented | — |
+| exec.get.compl.sched | `get_completion_scheduler_t`, `get_completion_scheduler` | detail/execution26/queries.hpp | P06 public pairs and absent channel | P06 actual completion agents | Partial | Loop and installed adapter query pairs covered. See LWG 4657 below. |
+| exec.get.compl.domain | `get_completion_domain_t`, `get_completion_domain` | detail/execution26/queries.hpp | P06 public pairs and fallback | P14 domain dispatch | Implemented | — |
+| exec.get.await.adapt | `get_await_completion_adaptor_t`, `get_await_completion_adaptor` | detail/execution26/awaitable.hpp | P16-M7 available and unavailable adaptor | P16-M7 coroutine completion | Implemented | — |
+| exec.domain.indeterminate | `indeterminate_domain` | detail/execution26/domains.hpp | P14 indeterminate domain detection | P14 resolved transform | Partial | Standard common-type customization is absent under the namespace restriction. |
+| exec.domain.default | `default_domain` | detail/execution26/domains.hpp | P14 default rule selection | P14 default dispatch | Implemented | — |
+| exec.sched | `scheduler_tag`, `scheduler` | detail/execution26/protocol.hpp | P02 custom scheduler and P03 invalid scheduler | P06 equality and progress | Implemented | — |
+| exec.recv.concepts | `receiver_tag`, `receiver`, `inlinable_receiver` | detail/execution26/protocol.hpp | P02 final versus modeled receiver, P03 incompatible receiver | P04 terminal-entry destruction | Implemented | — |
+| exec.set.value | `set_value_t`, `set_value` | detail/execution26/protocol.hpp | P02 void and noexcept, P03 invalid receiver category | P04 value delivery | Implemented | — |
+| exec.set.error | `set_error_t`, `set_error` | detail/execution26/protocol.hpp | P02 typed error, P03 invalid channel | P04 error delivery | Implemented | — |
+| exec.set.stopped | `set_stopped_t`, `set_stopped` | detail/execution26/protocol.hpp | P02 void and noexcept, P03 invalid channel | P04 stopped delivery | Implemented | — |
+| exec.opstate | `operation_state_tag`, `operation_state`, `start_t`, `start` | detail/execution26/protocol.hpp | P02 immovable state, P03 rvalue start | P04 start and destruction | Implemented | — |
+| exec.snd.concepts | `sender_tag`, `enable_sender`, `sender`, `sender_in`, `dependent_sender` | detail/execution26/protocol.hpp | P02 opaque sender and P15 invalid and dependent senders | P01 external sender | Implemented | — |
+| exec.snd.concepts | `value_types_of_t`, `error_types_of_t`, `sends_stopped` | detail/execution26/protocol.hpp | P02 exact alternatives, P15 empty versus empty tuple | P05 matching channels | Implemented | — |
+| exec.snd.concepts | `tag_of_t` | detail/execution26/domains.hpp | P14 expression and opaque tags | P14 routing | Partial | First-party expression tags and tuple protocol are supported. General aggregate structured-binding detection is open. |
+| exec.snd.transform | `transform_sender` | detail/execution26/domains.hpp | P14 transformed categories and invalid transforms | P14 fixed point order | Partial | Custom completion and start domain ordering covered. Cross-product of all adaptor attributes is open. |
+| exec.snd.apply | `apply_sender` | detail/execution26/domains.hpp | P14 default/custom dispatch and unavailable application | P05 wait dispatch | Implemented | — |
+| exec.getcomplsigs | `get_completion_signatures`, `completion_signatures_of_t` | detail/execution26/protocol.hpp | P15 explicit or absent environment, malformed result and cv/ref | P14 no execution on inspection | Partial | Awaitable deduction covers raw, ADL and promise-member cases. Ambiguity between member and free operator candidates is open. |
+| exec.connect | `connect_t`, `connect`, `connect_result_t` | detail/execution26/protocol.hpp | P02 exception consistency and P03 invalid connection | P01 external sender and P04 lifetime | Implemented | Awaitable operations own frames and terminal entry may destroy them. |
+| exec.just | `just_t`, `just` | detail/execution26/algorithms.hpp | P02 move-only and invalid copy | P04 lazy value | Implemented | — |
+| exec.just | `just_error_t`, `just_error` | detail/execution26/algorithms.hpp | P02 error argument and signature | P05 typed error recovery | Implemented | — |
+| exec.just | `just_stopped_t`, `just_stopped` | detail/execution26/algorithms.hpp | P02 stopped and invalid arguments | P05 stopped recovery | Implemented | — |
+| exec.schedule | `schedule_t`, `schedule`, `schedule_result_t` | detail/execution26/protocol.hpp | P02 valid and invalid schedule | P06 lazy scheduling and agent | Implemented | — |
+| exec.read.env | `read_env` | detail/execution26/algorithms.hpp | P15 present and absent query | P06 environment lookup | Implemented | — |
+| exec.adapt.obj | `sender_adaptor_closure`, pipe operator | detail/execution26/expression.hpp | P05 closure categories, invalid composition | P01 reuse and both pipe forms | Implemented | — |
+| exec.write.env | `write_env` | detail/execution26/algorithms.hpp | P02 environment and invalid input | P06 precedence and forwarding | Implemented | — |
+| exec.unstoppable | `unstoppable` | detail/execution26/algorithms.hpp | P02 stop-token type, invalid input | P11 stop suppression | Implemented | — |
+| exec.starts.on | `starts_on_t`, `starts_on` | detail/execution26/transitions.hpp | P06 valid and invalid target | P06 starting agent | Implemented | — |
+| exec.continues.on | `continues_on_t`, `continues_on` | detail/execution26/transitions.hpp | P06 valid and invalid target | P06 delivery agent | Implemented | — |
+| exec.on | `on_t`, `on` | detail/execution26/transitions.hpp | P06 two forms and missing origin | P06 restoration | Implemented | — |
+| exec.schedule.from | `schedule_from_t`, `schedule_from` | detail/execution26/transitions.hpp | P06 unary and invalid arity | P06 delivery resource | Implemented | — |
+| exec.then | `then_t`, `then` | detail/execution26/algorithms.hpp | P15 callable, return and exception alternatives | P05 value and exceptions | Implemented | — |
+| exec.then | `upon_error_t`, `upon_error` | detail/execution26/algorithms.hpp | P15 selected and untouched alternatives | P05 recovery | Implemented | — |
+| exec.then | `upon_stopped_t`, `upon_stopped` | detail/execution26/algorithms.hpp | P15 selected and untouched alternatives | P05 recovery | Implemented | — |
+| exec.let | `let_value_t`, `let_value` | detail/execution26/let.hpp | P15 returned sender and invalid function | P05 nested completion and lifetime | Implemented | — |
+| exec.let | `let_error_t`, `let_error` | detail/execution26/let.hpp | P15 returned sender and invalid function | P05 nested recovery | Implemented | — |
+| exec.let | `let_stopped_t`, `let_stopped` | detail/execution26/let.hpp | P15 returned sender and invalid function | P05 nested recovery | Implemented | — |
+| exec.bulk | `bulk_t`, `bulk` | detail/execution26/bulk.hpp | P16-M6 policies, shapes and callable constraints | P16-M6 coverage and failure | Implemented | Portable execution on the child value agent. |
+| exec.bulk | `bulk_chunked_t`, `bulk_chunked` | detail/execution26/bulk.hpp | P16-M6 chunk constraints | P16-M6 chunk coverage | Implemented | Default zero work skips the empty range. |
+| exec.bulk | `bulk_unchunked_t`, `bulk_unchunked` | detail/execution26/bulk.hpp | P16-M6 index and policy constraints | P16-M6 per-index coverage | Implemented | Portable execution uses one agent. |
+| exec.when.all | `when_all_t`, `when_all` | detail/execution26/fan-in.hpp | P05 valid, invalid and empty children | P11 cancellation and publication | Implemented | — |
+| exec.when.all | `when_all_with_variant_t`, `when_all_with_variant` | detail/execution26/fan-in.hpp | P05 alternatives and invalid children | P05 ordered variant values | Implemented | — |
+| exec.into.variant | `into_variant_t`, `into_variant` | detail/execution26/variants.hpp | P05 no value channel and alternatives | P05 variant construction | Implemented | — |
+| exec.stopped.opt | `stopped_as_optional_t`, `stopped_as_optional` | detail/execution26/variants.hpp | P05 single and incompatible values | P05 empty optional and value | Implemented | — |
+| exec.stopped.err | `stopped_as_error_t`, `stopped_as_error` | detail/execution26/variants.hpp | P05 valid and invalid error payload | P05 typed error conversion | Implemented | — |
+| exec.associate | `associate_t`, `associate` | detail/execution26/scope.hpp | P16-M6 valid and invalid association | P16-M6 close race | Implemented | — |
+| exec.spawn.future | `spawn_future_t`, `spawn_future` | detail/execution26/spawn.hpp | P16-M6 sender/token eligibility | P16-M6 discarded future and join | Partial | Early observer cancellation keeps the child and association alive until native child completion. |
+| exec.sync.wait | `sync_wait_t`, `sync_wait` | detail/execution26/wait.hpp | P05 one or several value alternatives | P05 result, stop and exception | Partial | Uses default domain when the completion-domain query is unavailable. |
+| exec.sync.wait.var | `sync_wait_with_variant_t`, `sync_wait_with_variant` | detail/execution26/wait.hpp | P05 variant and invalid input | P05 alternative results | Partial | Uses default domain when the completion-domain query is unavailable. |
+| exec.spawn | `spawn_t`, `spawn` | detail/execution26/spawn.hpp | P16-M6 sender/token eligibility | P16-M6 detach and retire | Implemented | — |
+| exec.cmplsig | `completion_signatures`, `dependent_sender_error` | detail/execution26/protocol.hpp | P15 valid, malformed and dependent signatures | P14 no execution on inspection | Implemented | — |
+| exec.prop | `prop` | detail/execution26/queries.hpp | P02 deduction and absent query | P02 property precedence | Implemented | — |
+| exec.env | `env` | detail/execution26/queries.hpp | P02 deduction and missing query | P02 left-to-right lookup | Implemented | — |
+| exec.run.loop | `run_loop` | detail/execution26/loop.hpp | P08 conditional signatures and invalid start | P08 FIFO, finite drain and retirement | Partial | See the stop lookup and stopped scheduler wording below. |
+| exec.as.awaitable | `as_awaitable_t`, `as_awaitable` | detail/execution26/awaitable.hpp | P16-M7 sender and awaiter selection | P16-M7 suspend and frame lifetime | Partial | Aggregate overload resolution of member and ADL await operators is open. |
+| exec.with.awaitable.senders | `with_awaitable_senders` | detail/execution26/awaitable.hpp | P16-M7 promise constraints | P16-M7 transform and stop | Implemented | — |
+| exec.affine | `affine_t`, `affine` | detail/execution26/awaitable.hpp | P16-M7 valid and invalid affinity | P16-M7 scheduler restoration | Implemented | — |
+| exec.inline.scheduler | `inline_scheduler` | detail/execution26/loop.hpp | P06 scheduler and signature checks | P06 no migration | Implemented | — |
+| exec.task.scheduler | `task_scheduler` | detail/execution26/task-scheduler.hpp | P16-M7 valid and invalid underlying scheduler | P16-M7 equality and agent | Partial | Task-scheduler bulk-domain specialization and custom scheduler token sampling remain open. |
+| exec.task | `with_error`, `task` | detail/execution26/task.hpp | P16-M7 value/error/environment constraints | P16-M7 stop, failure and ownership | Partial | Foreign stop registration takes place during connection and is retired before terminal entry. Custom stop-source and environment combinations have limited coverage. |
+| exec.scope.concepts | `scope_association`, `scope_token` | detail/execution26/scope.hpp | P16-M6 valid and invalid models | P16-M6 association lifetime | Implemented | — |
+| exec.scope.simple.counting | `simple_counting_scope` | detail/execution26/scope.hpp | P16-M6 token and initialization | P16-M6 close and join | Implemented | — |
+| exec.scope.counting | `counting_scope` | detail/execution26/scope.hpp | P16-M6 token and initialization | P16-M6 close, cancellation and join | Partial | An active stop request delays join until the embedded source can be destroyed. |
+| exec.par.scheduler | `parallel_scheduler`, `get_parallel_scheduler` | detail/execution26/parallel-scheduler.hpp | P16-M8 scheduler and queries | P16-M8 concurrent submission | Partial | See LWG 4657 for inline error delivery and the one-environment fallback. |
+| exec.parschedrepl | `parallel_scheduler_replacement::{receiver_proxy, bulk_item_receiver_proxy, parallel_scheduler_backend, query_parallel_scheduler_backend}` | detail/execution26/parallel-backend.hpp, src/execution26/parallel-scheduler.cpp | P16-M8 backend and proxy requirements | P16-M8 replacement lifetime | Implemented | Verified static linking and independent replacement process on Linux. |
+| stoptoken | `never_stop_token`, `inplace_stop_source`, `inplace_stop_token`, `inplace_stop_callback`, `stoppable_token`, `unstoppable_token`, `stop_callback_for_t` | detail/execution26/queries.hpp | P02 native and shared token requirements, P03 invalid token | P11 callbacks and retirement | Implemented | — |
+| Sched-Flow resources | `enqueue`, `as_scheduler` | `execution26/hosted.hpp`, `execution26/runtime.hpp` | P03 unsupported resources and P06 query pairs | P07–P09 native outcomes | Implemented | The ordinary loop qualifies. Pool and I/O expose ordinary senders. Linux fixtures hold the actual publication gates and check one native call, its exact busy enum and its inline delivery agent. |
+| Sched-Flow resources | `submit_flow` | `execution26/runtime.hpp` | P03 consuming connect only | P10 effects, cancellation and report lifetime | Partial | On a supported native host. General user-defined stop callback implementations are outside the race evidence. |
+
+## Subsequent corrections and open wording
+
+| Item | Scope | Disposition |
+| --- | --- | --- |
+| [LWG 4657](https://cplusplus.github.io/LWG/issue4657) | Completion scheduler fallback and schedule-sender attributes | Open. The ordinary loop adapter uses its scheduler as attributes. The value and stopped queries agree with or without an environment. The error query is absent with zero environments. With any one environment it falls back to the same loop scheduler on both sides. The legacy leaf declares its error alternative, and that outcome is unreachable. The pool leaves expose empty attributes because native rejection can complete inline. |
+| N5050 `[exec.run.loop.types]` | Conditional stopped signature and stopped scheduler attribute | With an unstoppable environment the named loop advertises value only. Its explicit stopped scheduler query is unavailable with that environment. The general nonempty-pack fallback can still return the scheduler. |
+| N5050 `[exec.run.loop.types]/6, /10.2` | Stop lookup on the receiver itself versus its environment | The signature rule uses `stop_token_of_t<E>`. The execution example calls `get_stop_token(REC(o))`. The project calls `get_stop_token(get_env(REC(o)))` so receivers that publish stop through their environment get the behavior described by their signatures. |
+| N5050 `[exec.sync.wait]` and `[exec.sync.wait.var]` | Domain lookup on a sender with empty attributes | The pinned dispatch expression refers directly to the result type of a completion-domain query. For `get_completion_domain<set_value_t>(get_env(just(42)), wait_environment{})`, the query is unavailable. The project selects `default_domain` in this case so that the installed `just` pipeline can use both waits. |
+| N5050 `[exec.when.all]/2` | Zero children | The pinned overload rejects a zero-length pack. The project supports empty success as required by the execution26 project contract. |
+| N5050 `[exec.bulk]/5, /9.1.1.3` | Empty chunk | The default action constructs the range [0, shape). The explicit range rule requires that each invocation have begin less than end. The project skips the call at zero. |
+| N5050 `[exec.spawn.future]/12` | State destruction during early observer cancellation | The pinned wording calls destroy while the child can still run. The project retires the observer and retains child storage until its terminal signal. |
+| N5050 `[exec.scope.concepts]/5.3.3` and `[exec.scope.counting]/7` | Completion signatures of `counting_scope::token::wrap` | Wrapping `run_loop::schedule()` in `env<>` adds stopped because the counting scope supplies a stoppable token. The project follows the counting-scope requirement to implement stop-when. |
+
+| [LWG 4657](https://cplusplus.github.io/LWG/issue4657) | First-party parallel scheduler and inline rejection | `get_completion_scheduler<set_error_t>(sch, env<>{})` yields the parallel scheduler through the fallback. The paired attributes expression uses the same scheduler. The replacement fixture delivers error inline on its caller, while success is on its driver. Neither public expression is available with zero environments for this channel. |
+
+Exposition-only names such as `receiver-of`, `sender-to`, `type-list`,
+`queryable`, and `single-sender` describe internal constraints and behavior.
