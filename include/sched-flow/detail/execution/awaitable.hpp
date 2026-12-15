@@ -187,6 +187,12 @@ constexpr decltype(auto) await_connect(S &&source, R &&receiver) noexcept([] {
   }
 }
 
+template <class S, class P>
+concept direct_await_value_mismatch =
+    single_await_value<S, P> &&
+    (!inferred_await_value_matches<
+        S, S, sender_await_receiver<P, await_value_t<S, P>>, env_of_t<P>>());
+
 template <class S, class P, bool Transform>
 concept await_sender_connection =
     single_await_value<S, P> &&
@@ -197,6 +203,7 @@ concept await_sender_connection =
     } &&
     receiver_of<sender_await_receiver<P, await_value_t<S, P>>,
                 completion_signatures_of_t<S, env_of_t<P>>> &&
+    (Transform || !direct_await_value_mismatch<S, P>) &&
     await_connectable<Transform, S,
                       sender_await_receiver<P, await_value_t<S, P>>>;
 
@@ -242,7 +249,13 @@ template <class S, class P>
 inline constexpr bool adapt_awaited_sender =
     has_await_completion_adaptation<await_transformation<S, P>>;
 
-enum class await_path { member, transformed_member, sender, passthrough };
+enum class await_path {
+  member,
+  transformed_member,
+  sender,
+  mismatched_completion,
+  passthrough,
+};
 
 template <class T, class P> consteval await_path select_awaiter() {
   if constexpr (has_as_awaitable<T, P>) {
@@ -251,10 +264,13 @@ template <class T, class P> consteval await_path select_awaiter() {
     using Adapted = transformed_await_sender<T, P>;
     if constexpr (has_as_awaitable<Adapted, P>) {
       return await_path::transformed_member;
-    } else if constexpr (!awaiter<awaiter_t<T>, P> &&
-                         await_sender_connection<Adapted, P,
-                                                 adapt_awaited_sender<T, P>>) {
-      return await_path::sender;
+    } else if constexpr (!awaiter<awaiter_t<T>, P>) {
+      constexpr bool transform = adapt_awaited_sender<T, P>;
+      if constexpr (!transform && direct_await_value_mismatch<Adapted, P>) {
+        return await_path::mismatched_completion;
+      } else if constexpr (await_sender_connection<Adapted, P, transform>) {
+        return await_path::sender;
+      }
     }
   }
 
@@ -302,6 +318,10 @@ struct as_awaitable_t {
                                     detail::adapt_awaited_sender<T, P>>(
           detail::transform_for_await(std::forward<T>(object), promise),
           promise);
+    } else if constexpr (path == detail::await_path::mismatched_completion) {
+      static_assert(path != detail::await_path::mismatched_completion,
+                    "inferred awaitable completion disagrees with the "
+                    "advertised value signature");
     } else {
       return std::forward<T>(object);
     }

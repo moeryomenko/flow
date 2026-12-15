@@ -134,6 +134,7 @@ template <class Sig> struct signature_parts;
 template <class Tag, class... A> struct signature_parts<Tag(A...)> {
   using tag = Tag;
   using arguments = types<A...>;
+  using forwarded_signature = Tag(A &&...);
 
   template <template <class...> class To> using apply = To<A...>;
 
@@ -200,11 +201,57 @@ concept has_member_connect = requires(S &&source, R &&receiver) {
 };
 
 template <class S, class R>
+using stored_await_promise =
+    typename awaitable_operation<std::decay_t<S>,
+                                 std::decay_t<R>>::promise_type;
+
+template <class S, class R>
+concept stored_awaitable =
+    is_awaitable<std::decay_t<S>, stored_await_promise<S, R>>;
+
+template <class S, class R>
+using stored_await_value_signature =
+    value_signature<std::add_rvalue_reference_t<
+        await_result_t<std::decay_t<S>, stored_await_promise<S, R>>>>;
+
+template <class S, class R>
+concept awaitable_receiver =
+    stored_awaitable<S, R> &&
+    receiver_of<R, completion_signatures<stored_await_value_signature<S, R>,
+                                         set_error_t(std::exception_ptr),
+                                         set_stopped_t()>>;
+
+template <class Expected, class... Declared>
+consteval bool promises_await_value(completion_signatures<Declared...>) {
+  return (
+      std::same_as<Expected,
+                   typename signature_parts<Declared>::forwarded_signature> ||
+      ...);
+}
+
+template <class S, class Connected, class R, class E>
+consteval bool inferred_await_value_matches() {
+  using Source = typename transformed_sender<S, E>::type;
+  if constexpr (!has_member_connect<Connected, R> &&
+                !has_static_signatures<Source, E> &&
+                !has_static_signatures<Source> &&
+                stored_awaitable<Connected, R>) {
+    // The fallback awaits the moved, decayed source under the concrete promise.
+    // A receiver can accept conversions that the advertised signature omits.
+    return promises_await_value<stored_await_value_signature<Connected, R>>(
+        completion_signatures_of_t<S, E>{});
+  } else {
+    return true;
+  }
+}
+
+template <class S, class R>
 concept direct_connectable =
-    has_member_connect<S, R> || requires(S &&source, R &&receiver) {
+    has_member_connect<S, R> ||
+    (awaitable_receiver<S, R> && requires(S &&source, R &&receiver) {
       detail::connect_awaitable(std::forward<S>(source),
                                 std::forward<R>(receiver));
-    };
+    });
 
 template <class S, class R> consteval bool direct_connect_nothrow() {
   if constexpr (has_member_connect<S, R>) {
@@ -234,6 +281,9 @@ struct connect_t {
     requires sender_in<S, env_of_t<R>> &&
              detail::receiver_of<R,
                                  completion_signatures_of_t<S, env_of_t<R>>> &&
+             (detail::inferred_await_value_matches<
+                 S, typename detail::transformed_sender<S, env_of_t<R>>::type,
+                 R, env_of_t<R>>()) &&
              requires(S &&source, R &&destination) {
                {
                  detail::connect_direct(
