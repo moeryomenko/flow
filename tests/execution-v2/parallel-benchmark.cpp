@@ -380,42 +380,54 @@ void nested_trials(const ex::parallel_scheduler &scheduler, const options &opt,
     for (std::size_t i = 0; i != opt.count; ++i) {
       std::optional<sample> wake;
 
-      results.main.push_back(
-          wait(ex::schedule(scheduler) | ex::then([&] {
-                 clock_type::time_point released;
-                 auto delay = [&] {
-                   std::this_thread::sleep_for(
-                       std::chrono::microseconds(opt.delay_us));
+      results.main.push_back(wait(
+          ex::schedule(scheduler) | ex::then([&] {
+            clock_type::time_point released;
+            auto delay = [&] {
+              std::this_thread::sleep_for(
+                  std::chrono::microseconds(opt.delay_us));
 
-                   released = clock_type::now();
-                 };
+              released = clock_type::now();
+            };
 
-                 const auto verify = [](const auto &inner) {
-                   if (!inner || std::get<0>(*inner) != 73)
-                     throw std::runtime_error("nested useful work missing");
-                 };
-                 if (!delayed) {
-                   verify(th::sync_wait(ex::schedule(scheduler) |
-                                        ex::then([] { return 73; })));
-                 } else if (opt.workload == "nested-publish") {
-                   verify(th::sync_wait(ex::schedule(other.get_scheduler()) |
-                                        ex::let_value([&] {
-                                          delay();
+            const auto verify = [](const auto &inner) {
+              if (!inner || std::get<0>(*inner) != 73)
+                throw std::runtime_error("nested useful work missing");
+            };
+            if (!delayed) {
+              verify(th::sync_wait(ex::schedule(scheduler) |
+                                   ex::then([] { return 73; })));
+            } else if (opt.workload == "nested-publish") {
+              verify(th::sync_wait(ex::schedule(other.get_scheduler()) |
+                                   ex::let_value([&] {
+                                     delay();
 
-                                          return ex::schedule(scheduler) |
-                                                 ex::then([] { return 73; });
-                                        })));
-                 } else {
-                   verify(th::sync_wait(ex::schedule(other.get_scheduler()) |
-                                        ex::then([&] {
-                                          delay();
-                                          return 73;
-                                        })));
-                 }
-                 if (delayed)
-                   wake = sample{released, nanos(clock_type::now() - released),
-                                 channel::value};
-               })));
+                                     return ex::schedule(scheduler) |
+                                            ex::then([] { return 73; });
+                                   })));
+            } else if (opt.workload == "nested-burst") {
+              auto inner = th::sync_wait(
+                  ex::schedule(other.get_scheduler()) | ex::let_value([&] {
+                    delay();
+
+                    return ex::when_all(
+                        ex::schedule(scheduler) | ex::then([] { return 1; }),
+                        ex::schedule(scheduler) | ex::then([] { return 2; }),
+                        ex::schedule(scheduler) | ex::then([] { return 3; }));
+                  }));
+              if (!inner || *inner != std::tuple{1, 2, 3})
+                throw std::runtime_error("nested burst work missing");
+            } else {
+              verify(th::sync_wait(ex::schedule(other.get_scheduler()) |
+                                   ex::then([&] {
+                                     delay();
+                                     return 73;
+                                   })));
+            }
+            if (delayed)
+              wake = sample{released, nanos(clock_type::now() - released),
+                            channel::value};
+          })));
       if (wake && results.main.back().result == channel::value)
         results.wake.push_back(*wake);
     }
@@ -543,6 +555,41 @@ void repeat_schedules(const Sender &source, const Token &token,
   }
 }
 
+// Keep the typed baseline observable without paying an atomic RMW on each
+// inline completion. Only use these receivers with an inline scheduler.
+struct timed_inline_receiver {
+  using receiver_concept = ex::receiver_tag;
+  volatile std::size_t *completed;
+  void set_value() && noexcept { *completed = *completed + 1; }
+  void set_stopped() && noexcept { std::terminate(); }
+  void set_error(const std::exception_ptr &) && noexcept { std::terminate(); }
+};
+
+struct inline_timing {
+  std::size_t operation_bytes;
+  std::int64_t wall_ns;
+};
+
+template <class Sender>
+inline_timing time_inline(const Sender &source, std::size_t count) {
+  volatile std::size_t completed = 0;
+
+  const auto begin = clock_type::now();
+
+  for (std::size_t i = 0; i != count; ++i) {
+    auto op = ex::connect(source, timed_inline_receiver{&completed});
+    ex::start(op);
+  }
+
+  const auto duration = nanos(clock_type::now() - begin);
+
+  if (completed != count)
+    throw std::runtime_error("inline timing completion mismatch");
+
+  return {sizeof(ex::connect_result_t<const Sender &, timed_inline_receiver>),
+          duration};
+}
+
 void erasure(const options &opt) {
   allocation_counts allocations;
 
@@ -629,7 +676,49 @@ void erasure(const options &opt) {
   const auto inactive_ns = time_schedules(std::stop_token{});
   const auto foreign_ns = time_schedules(stop.get_token());
 
-  std::cout << "{\"case\":\"erasure\",\"count\":" << opt.count
+  const auto typed_source = ex::schedule(ex::inline_scheduler{});
+  const auto typed_schedule = time_inline(typed_source, opt.count);
+  const auto erased_schedule = time_inline(timed_source, opt.count);
+
+  volatile std::size_t unstarted_completions = 0;
+
+  const auto connect_begin = clock_type::now();
+
+  for (std::size_t i = 0; i != opt.count; ++i) {
+    [[maybe_unused]] auto unstarted = ex::connect(
+        timed_source, timed_inline_receiver{&unstarted_completions});
+  }
+
+  const auto connect_destroy_ns = nanos(clock_type::now() - connect_begin);
+
+  if (unstarted_completions != 0)
+    throw std::runtime_error("completion during unstarted timing");
+
+  const auto bulk_budget =
+      std::max(std::size_t{1},
+               std::size_t{1'000'000} / std::max(opt.shape, std::size_t{1}));
+  const auto bulk_count =
+      std::min({opt.count, std::size_t{10'000}, bulk_budget});
+
+  volatile std::size_t typed_visits = 0, erased_visits = 0;
+  auto typed_bulk_source =
+      typed_source |
+      ex::bulk(std::execution::par, opt.shape,
+               [&](std::size_t) noexcept { typed_visits = typed_visits + 1; });
+  auto erased_bulk_source =
+      timed_source |
+      ex::bulk(std::execution::par, opt.shape, [&](std::size_t) noexcept {
+        erased_visits = erased_visits + 1;
+      });
+
+  const auto typed_bulk = time_inline(typed_bulk_source, bulk_count);
+
+  const auto erased_bulk = time_inline(erased_bulk_source, bulk_count);
+  if (typed_visits != bulk_count * opt.shape ||
+      erased_visits != bulk_count * opt.shape)
+    throw std::runtime_error("inline timing bulk coverage mismatch");
+
+  std::cout << "{\"case\":\"" << opt.workload << "\",\"count\":" << opt.count
             << ",\"shape\":" << opt.shape
             << ",\"operation_bytes\":" << sizeof(op)
             << ",\"wall_ns\":" << wall_ns;
@@ -657,6 +746,20 @@ void erasure(const options &opt) {
             << ",\"direct_stop_wall_ns\":" << direct_ns
             << ",\"inactive_stop_wall_ns\":" << inactive_ns
             << ",\"foreign_stop_wall_ns\":" << foreign_ns;
+
+  const auto write_inline = [](std::string_view key, inline_timing timing) {
+    std::cout << ",\"" << key << "_operation_bytes\":" << timing.operation_bytes
+              << ",\"" << key << "_wall_ns\":" << timing.wall_ns;
+  };
+
+  std::cout << ",\"erased_connect_destroy_wall_ns\":" << connect_destroy_ns
+            << ",\"inline_bulk_count\":" << bulk_count;
+
+  write_inline("typed_inline_schedule", typed_schedule);
+  write_inline("erased_inline_schedule", erased_schedule);
+  write_inline("typed_inline_bulk", typed_bulk);
+  write_inline("erased_inline_bulk", erased_bulk);
+
   std::cout << "}\n";
 }
 
@@ -716,7 +819,8 @@ void benchmark(const options &opt) {
     for (std::size_t i = 0; i != opt.count; ++i)
       results.main.push_back(wait(ex::schedule(scheduler)));
   } else if (opt.workload == "nested" || opt.workload == "nested-publish" ||
-             opt.workload == "nested-external") {
+             opt.workload == "nested-external" ||
+             opt.workload == "nested-burst") {
     nested_trials(scheduler, opt, results);
   } else if (opt.workload == "concurrent") {
     concurrent(scheduler, opt, results.main);
@@ -780,10 +884,29 @@ auto ex::parallel_scheduler_replacement::query_parallel_scheduler_backend()
 int main(int argc, char **argv) {
   try {
     const auto opt = parse(argc, argv);
-    if (opt.workload == "erasure")
+    if (opt.workload == "erasure") {
       erasure(opt);
-    else
+    } else if (opt.workload == "erasure-threaded") {
+      // Keep a second thread alive so libraries with single-thread refcount
+      // elision exercise the normal shared-ownership path.
+      std::latch ready{1};
+      std::jthread keeper([&](std::stop_token token) {
+        std::mutex mutex;
+
+        std::condition_variable_any changed;
+
+        std::unique_lock lock(mutex);
+
+        ready.count_down();
+
+        changed.wait(lock, token, [] { return false; });
+      });
+      ready.wait();
+
+      erasure(opt);
+    } else {
       benchmark(opt);
+    }
   } catch (const std::exception &error) {
     std::cerr << error.what() << '\n';
     return 1;
