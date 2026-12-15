@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Reject inferred v2 awaitable connections when the predicted value
+  completion under the connection promise disagrees with the advertised
+  signature. This also covers the direct sender fallback in
+  `with_awaitable_senders`.
 - Forward the declared error payloads from CPU `dispatch` and runtime
   `when_quiescent` to receivers that accept the payload by rvalue reference.
 - Filter completion scheduler queries after dependent work and recovery.

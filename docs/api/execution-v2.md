@@ -192,8 +192,12 @@ the fallback signatures include the exact `await_resume` result
 dependent signatures when queried without an environment. Keep the
 advertised result and the result under the concrete connection promise
 consistent, including reference category. The connection fallback awaits
-the stored operand as an xvalue. A category-sensitive source can therefore
-advertise a different result when passed as an lvalue.
+the stored operand as an xvalue. A category-sensitive source can advertise
+a different result when passed as an lvalue. With inferred signatures,
+`connect` rejects a mismatch between the advertised value signature and
+the result predicted under its concrete promise. The direct sender fallback
+in `with_awaitable_senders` diagnoses the same mismatch. A standalone
+signature query can still succeed because it has no concrete receiver.
 
 An explicit sender can supply `sender_concept`, static
 `get_completion_signatures`, and member `connect`. Static signatures take
