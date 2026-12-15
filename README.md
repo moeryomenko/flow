@@ -60,6 +60,8 @@ compile database, CTest registration, JUnit and command exit codes under
 `<build>/test-evidence`. To retain reports elsewhere, set
 `SCHED_FLOW_TEST_EVIDENCE_DIR` to an absolute directory outside the temporary
 consumer builds. Each test invocation uses its own directory.
+If install, configure or build fails before CTest starts, the report records
+the reason and marks expected cases as unexecuted in `ctest-not-run.xml`.
 
 For a qualification run, select the expected test names before execution and
 audit the outer CTest report and its installed consumers together. For example,

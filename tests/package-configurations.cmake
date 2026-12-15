@@ -4,6 +4,7 @@ include("${CMAKE_CURRENT_LIST_DIR}/CTestEvidence.cmake")
 string(RANDOM LENGTH 16 run_id)
 set(work_dir "${test_root}/package-configurations-${run_id}")
 begin_test_evidence("${evidence_suite}" "${producer_build}")
+record_expected_tests(sched-flow.installed-consumer)
 producer_toolchain_args("${producer_build}" "${config}" toolchain_args)
 set(configure_args -S "${project_source}" "-DCMAKE_CXX_COMPILER=${compiler}" ${toolchain_args})
 set(flag_entries CMAKE_C_FLAGS CMAKE_CXX_FLAGS CMAKE_EXE_LINKER_FLAGS
@@ -24,6 +25,7 @@ function(expect_rejected name generator feature configuration)
   if(command_result STREQUAL "0" OR NOT stderr MATCHES "sched-flow requires C\\+\\+23" OR
      NOT stderr MATCHES "build configuration '${configuration}'" OR
      NOT compiler_output MATCHES "${feature} must be enabled")
+    record_unstarted_ctest("configure control ${name}")
     message(FATAL_ERROR
       "${name}: expected rejection of '${configuration}' for disabled ${feature}:\n"
       "${stdout}${stderr}")
