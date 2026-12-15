@@ -1,9 +1,9 @@
 # First-party C++26 execution
 
 Enable the component with `-DSCHED_FLOW_ENABLE_EXECUTION26=ON`, then install
-the package. The configure probe checks constant-evaluation exception handling
-with the selected compiler and standard library. The probe also requires
-exceptions and RTTI.
+the package. The configure probe checks constant-evaluation exception handling,
+structured binding packs and execution policies from `<execution>` with the
+selected compiler and standard library. It also requires exceptions and RTTI.
 
 ```cmake
 find_package(sched-flow CONFIG REQUIRED COMPONENTS execution26)
@@ -28,6 +28,8 @@ for the corresponding nested concept aliases. A sender's
 entry point. Supply zero or one environment type. With an environment, the
 library transforms the sender before selecting the member. A dependent
 sender can report a missing environment by throwing `dependent_sender_error`.
+`tag_of_t<S>` also reads the first binding of a decomposable aggregate
+sender with at least two bindings. Tag selection performs no sender work.
 
 A receiver is movable without throwing. Provide each advertised completion
 as a nonthrowing member callable on a non-const receiver rvalue. The final
@@ -165,6 +167,10 @@ operation states directly.
 and propagates stopped to its continuation. A successful sender await yields
 one value or a tuple for a multi-datum success. A sender error becomes an
 exception. Stopped invokes the promise's `unhandled_stopped` hook.
+Native `co_await` in a `with_awaitable_senders` promise can resolve competing
+member and ADL operators. Signature discovery leaves those competing calls
+unresolved. An explicit `as_awaitable` member can expose a chosen awaiter
+for sender use.
 
 `affine` restores completion to the receiver's start scheduler. The return
 transfer suppresses token cancellation for the schedule operation itself.
@@ -176,12 +182,27 @@ coroutine. Value results, thrown exceptions, typed `co_yield with_error{...}`
 and stopped are delivered after its frame is destroyed. `Environment` can
 select the allocator, start scheduler, stop source and error types. An
 allocator argument to the coroutine function can supply frame storage.
+An identical receiver token type is passed through. With a foreign token,
+connection can allocate and register a callback using the task allocator.
+The callback retains its source through a stop request, including requests
+that retire the coroutine synchronously. A custom token with no default
+constructor can supply its disengaged state via a source constructor that
+accepts `nostopstate`.
 
 `task_scheduler` holds a shared scheduler handle and a typed schedule
 implementation behind its interface. Connection prepares the operation
 using the selected allocator. Starting it uses that prepared operation.
-Its schedule sender handles receiver stop on the delivery agent. The clause
-inventory tracks coroutine discovery and task-scheduler coverage limits.
+Its schedule sender supplies an in-place stop token to an underlying
+schedule operation that accepts that environment and advertises stopped.
+Value-only backends sample cancellation at delivery. The task bulk domain
+decay-copies the predecessor's values and dispatches chunked and unchunked
+work through the underlying scheduler's bulk customization. Preparation
+occurs after the predecessor's value completion and reports allocation
+or connection failure through `set_error(std::exception_ptr)`.
+A bulk sender carrying reference results can require an environment for
+signature discovery when scheduler selection determines whether the values
+are copied or forwarded. The task bulk domain requires copyable referred-to
+values for lvalue results.
 
 ## Parallel scheduler and replacement
 

@@ -11,6 +11,11 @@
   opt-in profile also includes policy-taking bulk, counting scopes, coroutine
   interoperation, tasks and a replaceable parallel scheduler.
 
+- Discover tags on decomposable aggregate senders, dispatch bulk through
+  `task_scheduler`, and support custom task stop sources with disengaged
+  tokens. Use native coroutine overload resolution when awaiting directly
+  through `with_awaitable_senders`.
+
 - Version the managed lifecycle benchmark receipts. Add a complete batch
   scope that confirms runtime tails, alongside the caller-visible and
   shutdown timings. Refresh runtime backing size queries when rebuilding.
