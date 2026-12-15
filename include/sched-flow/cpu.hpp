@@ -170,7 +170,7 @@ class kernel_sender {
 
     void fail(dispatch_error error) noexcept {
       this->bindings = {};
-      execution::set_error(std::move(receiver_), error);
+      execution::set_error(std::move(receiver_), std::move(error));
     }
 
     vector_scheduler scheduler_;

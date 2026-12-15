@@ -340,10 +340,15 @@ endif()
 add_test(NAME consumer.fixed-pool COMMAND consumer-fixed-pool)
 set_tests_properties(consumer.fixed-pool PROPERTIES TIMEOUT 10)
 
-add_executable(consumer-cpu cpu.cpp)
-set_target_properties(consumer-cpu PROPERTIES
-  CXX_EXTENSIONS OFF CXX_SCAN_FOR_MODULES OFF)
-target_link_libraries(consumer-cpu PRIVATE sched_flow::cpu)
+foreach(target IN ITEMS consumer-cpu consumer-cpu-no-exceptions)
+  add_executable("${target}" cpu.cpp)
+  set_target_properties("${target}" PROPERTIES
+    CXX_EXTENSIONS OFF CXX_SCAN_FOR_MODULES OFF)
+  target_link_libraries("${target}" PRIVATE sched_flow::cpu)
+endforeach()
+target_compile_options(consumer-cpu-no-exceptions PRIVATE
+  "$<$<CXX_COMPILER_FRONTEND_VARIANT:GNU>:-fno-exceptions>"
+  "$<$<CXX_COMPILER_FRONTEND_VARIANT:MSVC>:/EHs-;/EHc->")
 string(JSON kernel_schema GET "${features}" kernel_manifest_schema)
 string(JSON vec_native GET "${features}" partial_modules VEC native_linux_x86_64)
 string(JSON vec_count LENGTH "${features}" partial_modules VEC built_variants)
@@ -355,7 +360,8 @@ if(NOT target_names MATCHES "\"sched_flow::cpu\"" OR
   message(FATAL_ERROR "Unexpected installed vector feature manifest")
 endif()
 add_test(NAME consumer.cpu COMMAND consumer-cpu)
-set_tests_properties(consumer.cpu PROPERTIES TIMEOUT 10)
+add_test(NAME consumer.cpu-no-exceptions COMMAND consumer-cpu-no-exceptions)
+set_tests_properties(consumer.cpu consumer.cpu-no-exceptions PROPERTIES TIMEOUT 10)
 
 include(sync-wait.cmake)
 

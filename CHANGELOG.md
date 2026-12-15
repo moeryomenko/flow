@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Forward the declared error payload from CPU `dispatch` to receivers
+  that accept the payload by rvalue reference.
+
 - Run v2 `parallel_scheduler` on persistent hosted task workers with bounded
   adaptive bulk ranges and cooperative nested v2 waits. A full default queue
   reports a schedule error.

@@ -1,29 +1,67 @@
 #include <sched-flow/cpu.hpp>
 
+#include <cstdio>
+#include <optional>
+
 namespace cpu = sched_flow::cpu;
 namespace ex = sched_flow::execution;
 
-struct receiver {
-  using receiver_concept = ex::receiver_t;
-  auto get_env() const noexcept { return ex::empty_env{}; }
-  void set_value() && noexcept {}
-  void set_stopped() && noexcept {}
-  void set_error(cpu::dispatch_error) && noexcept {}
+struct observation {
+  unsigned deliveries{};
+  std::optional<cpu::dispatch_error> error;
 };
 
-int main() {
-  ex::fixed_thread_pool pool(1, 1);
+template <class Error> struct receiver {
+  using receiver_concept = ex::receiver_t;
+  observation *outcome;
 
-  auto scheduler = pool.get_vector_scheduler();
-
-  auto kernel = cpu::register_kernel(scheduler, {});
-  if (kernel) {
-    auto operation =
-        ex::connect(cpu::dispatch(scheduler, *kernel, {}), receiver{});
-    ex::start(operation);
-
-    return 1;
+  auto get_env() const noexcept { return ex::empty_env{}; }
+  void set_value() && noexcept { ++outcome->deliveries; }
+  void set_stopped() && noexcept { ++outcome->deliveries; }
+  void set_error(Error error) && noexcept {
+    ++outcome->deliveries;
+    outcome->error = error;
   }
+};
 
-  return kernel.error() != cpu::kernel_error::unsupported;
+template <class Error>
+bool rejects_wrong_pool(cpu::vector_scheduler scheduler,
+                        cpu::kernel_handle kernel) {
+  observation outcome;
+  auto operation = ex::connect(cpu::dispatch(scheduler, kernel, {}),
+                               receiver<Error>{&outcome});
+  ex::start(operation);
+
+  return outcome.deliveries == 1 &&
+         outcome.error == cpu::dispatch_error::wrong_pool;
+}
+
+int main() {
+  ex::fixed_thread_pool other(1, 1);
+  const auto scheduler = other.get_vector_scheduler();
+
+  const auto unsupported = cpu::register_kernel(scheduler, {});
+  if (unsupported || unsupported.error() != cpu::kernel_error::unsupported)
+    return 1;
+
+#if defined(__linux__) && defined(__x86_64__)
+  ex::fixed_thread_pool pool(1, 1, ex::fixed_pool_placement::pinned_vector);
+#else
+  ex::fixed_thread_pool pool(1, 1);
+#endif
+
+  auto kernel = cpu::register_kernel(pool.get_vector_scheduler(), {});
+  if (!kernel)
+    return kernel.error() != cpu::kernel_error::unsupported;
+
+  using error = cpu::dispatch_error;
+
+  if (!rejects_wrong_pool<error &&>(scheduler, *kernel) ||
+      !rejects_wrong_pool<error>(scheduler, *kernel) ||
+      !rejects_wrong_pool<const error &>(scheduler, *kernel))
+    return 1;
+
+  std::puts("wrong_pool delivered once for each receiver form");
+
+  return 0;
 }
