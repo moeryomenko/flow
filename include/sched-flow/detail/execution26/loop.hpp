@@ -1,0 +1,260 @@
+#pragma once
+
+#include <sched-flow/detail/execution26/protocol.hpp>
+#include <sched-flow/detail/hosted-work.hpp>
+
+#include <condition_variable>
+#include <exception>
+#include <mutex>
+#include <type_traits>
+#include <utility>
+
+namespace sched_flow::execution26 {
+
+namespace detail {
+
+template <class Tag> struct inline_attributes {
+  template <class E>
+    requires requires(const E &environment) { get_scheduler(environment); }
+  constexpr decltype(auto) query(get_completion_scheduler_t<Tag>,
+                                 const E &environment) const
+      noexcept(noexcept(get_scheduler(environment))) {
+    return get_scheduler(environment);
+  }
+
+  template <class E>
+  constexpr auto query(get_completion_domain_t<Tag>,
+                       const E &environment) const noexcept {
+    return get_domain(environment);
+  }
+
+  constexpr forward_progress_guarantee
+  query(get_forward_progress_guarantee_t) const noexcept {
+    return forward_progress_guarantee::weakly_parallel;
+  }
+};
+
+} // namespace detail
+
+class inline_scheduler : public detail::inline_attributes<set_value_t> {
+  template <class R> class operation {
+  public:
+    using operation_state_concept = operation_state_tag;
+
+    template <class Receiver>
+    constexpr explicit operation(Receiver &&receiver) noexcept(
+        std::is_nothrow_constructible_v<R, Receiver>)
+        : receiver_(std::forward<Receiver>(receiver)) {}
+
+    operation(operation &&) = delete;
+
+    constexpr void start() & noexcept { set_value(std::move(receiver_)); }
+
+  private:
+    [[no_unique_address]] R receiver_;
+  };
+
+  struct schedule_sender {
+    using sender_concept = sender_tag;
+
+    constexpr inline_scheduler get_env() const noexcept;
+
+    template <class Self, class... E>
+    static consteval auto get_completion_signatures() {
+      return completion_signatures<set_value_t()>{};
+    }
+
+    template <receiver R>
+    constexpr auto connect(R &&receiver) const
+        noexcept(std::is_nothrow_constructible_v<std::remove_cvref_t<R>, R>) {
+      return operation<std::remove_cvref_t<R>>{std::forward<R>(receiver)};
+    }
+  };
+
+public:
+  using scheduler_concept = scheduler_tag;
+
+  constexpr auto schedule() const noexcept { return schedule_sender{}; }
+
+  constexpr bool operator==(const inline_scheduler &) const noexcept {
+    return true;
+  }
+};
+
+constexpr inline_scheduler
+inline_scheduler::schedule_sender::get_env() const noexcept {
+  return {};
+}
+
+class run_loop {
+  using work = execution::detail::hosted_work;
+  using queue = execution::detail::hosted_queue;
+
+  template <class R> class operation : private work {
+  public:
+    using operation_state_concept = operation_state_tag;
+
+    template <class Receiver>
+    explicit operation(run_loop &loop, Receiver &&receiver) noexcept(
+        std::is_nothrow_constructible_v<R, Receiver>)
+        : work{execute}, loop_(loop),
+          receiver_(std::forward<Receiver>(receiver)) {}
+
+    operation(operation &&) = delete;
+
+    void start() & noexcept { loop_.push(*this); }
+
+  private:
+    static void execute(work &item) noexcept {
+      auto &target = static_cast<operation &>(item).receiver_;
+
+      using Token = stop_token_of_t<env_of_t<R>>;
+      if constexpr (!unstoppable_token<Token>) {
+        if (get_stop_token(get_env(target)).stop_requested()) {
+          set_stopped(std::move(target));
+          return;
+        }
+      }
+
+      set_value(std::move(target));
+    }
+
+    run_loop &loop_;
+    [[no_unique_address]] R receiver_;
+  };
+
+  struct scheduler_handle;
+
+  struct schedule_sender {
+    using sender_concept = sender_tag;
+    run_loop *loop;
+
+    constexpr scheduler_handle get_env() const noexcept;
+
+    template <class Self, class E>
+      requires requires { typename stop_token_of_t<E>; }
+    static consteval auto get_completion_signatures() {
+      if constexpr (unstoppable_token<stop_token_of_t<E>>) {
+        return completion_signatures<set_value_t()>{};
+      } else {
+        return completion_signatures<set_value_t(), set_stopped_t()>{};
+      }
+    }
+
+    template <receiver R>
+    auto connect(R &&receiver) const
+        noexcept(std::is_nothrow_constructible_v<std::remove_cvref_t<R>, R>) {
+      return operation<std::remove_cvref_t<R>>{*loop,
+                                               std::forward<R>(receiver)};
+    }
+  };
+
+  struct scheduler_handle {
+    using scheduler_concept = scheduler_tag;
+    run_loop *loop;
+
+    constexpr auto schedule() const noexcept { return schedule_sender{loop}; }
+
+    constexpr bool
+    operator==(const scheduler_handle &) const noexcept = default;
+
+    constexpr scheduler_handle
+    query(get_completion_scheduler_t<set_value_t>) const noexcept {
+      return *this;
+    }
+
+    constexpr scheduler_handle
+    query(get_completion_scheduler_t<set_stopped_t>) const noexcept {
+      return *this;
+    }
+
+    constexpr forward_progress_guarantee
+    query(get_forward_progress_guarantee_t) const noexcept {
+      return forward_progress_guarantee::weakly_parallel;
+    }
+  };
+
+public:
+  run_loop() noexcept = default;
+  run_loop(run_loop &&) = delete;
+
+  ~run_loop() {
+    if (!ready_.empty() ||
+        (state_ != phase::starting && state_ != phase::finished)) {
+      std::terminate();
+    }
+  }
+
+  auto get_scheduler() noexcept { return scheduler_handle{this}; }
+
+  void run() noexcept {
+    std::unique_lock lock(mutex_);
+
+    if (driver_entered_) {
+      std::terminate();
+    }
+
+    driver_entered_ = true;
+
+    if (state_ == phase::starting) {
+      state_ = phase::running;
+    }
+
+    for (;;) {
+      changed_.wait(lock, [this] {
+        return !ready_.empty() || state_ == phase::finishing;
+      });
+
+      auto *next = ready_.pop();
+      if (next == nullptr) {
+        state_ = phase::finished;
+        return;
+      }
+
+      lock.unlock();
+
+      next->execute(*next);
+
+      lock.lock();
+    }
+  }
+
+  void finish() noexcept {
+    const std::lock_guard lock(mutex_);
+
+    if (state_ != phase::starting && state_ != phase::running) {
+      std::terminate();
+    }
+
+    state_ = phase::finishing;
+
+    changed_.notify_one();
+  }
+
+private:
+  enum class phase { starting, running, finishing, finished };
+
+  void push(work &item) noexcept {
+    const std::lock_guard lock(mutex_);
+
+    if (state_ == phase::finished) {
+      std::terminate();
+    }
+
+    ready_.push(item);
+    changed_.notify_one();
+  }
+
+  std::mutex mutex_;
+  std::condition_variable changed_;
+  queue ready_;
+  phase state_ = phase::starting;
+  bool driver_entered_ = false;
+};
+
+constexpr run_loop::scheduler_handle
+run_loop::schedule_sender::get_env() const noexcept {
+  return scheduler_handle{loop};
+}
+
+} // namespace sched_flow::execution26
