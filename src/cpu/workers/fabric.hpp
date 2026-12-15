@@ -239,7 +239,9 @@ private:
   friend struct sched_flow::execution::hosted_parallel_access;
 
   publication publish_callback(work const &item) noexcept;
-  bool help_steady(std::size_t worker) noexcept;
+  // Only for the private callback-only parallel pool, not timed admission.
+  bool help_or_arm(std::size_t worker, std::atomic<unsigned> &event) noexcept;
+  void disarm_assist(std::size_t worker, std::atomic<unsigned> &event) noexcept;
 
   using record = slot::record;
   using index = slot::index;
@@ -315,6 +317,7 @@ private:
     std::condition_variable changed;
     slot *payload{};
     std::uint64_t work_wakes{};
+    std::atomic<unsigned> *assist_event{};
   };
   struct wake_batch {
     // At most one work wake per lane and two timer notifications.
@@ -449,6 +452,8 @@ private:
   std::size_t ingress_count_{};
   std::array<waiter, max_lanes> waiters_;
   lane_set parked_lanes_{};
+  // Separate from ordinary parking: no payload reservation or timer owner.
+  lane_set assisting_lanes_{};
   lane_set signaled_lanes_{};
   lane_set reserved_lanes_{};
   std::size_t wake_cursor_{};

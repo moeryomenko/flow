@@ -4,7 +4,7 @@
 #include <sched-flow/detail/execution/wait-assist.hpp>
 #include <sched-flow/detail/hosted-work.hpp>
 
-#include <chrono>
+#include <atomic>
 #include <condition_variable>
 #include <exception>
 #include <mutex>
@@ -204,7 +204,7 @@ public:
 
     state_ = phase::finishing;
 
-    changed_.notify_one();
+    notify_driver();
   }
 
 private:
@@ -213,6 +213,8 @@ private:
   enum class phase { starting, running, finishing, finished };
 
   void drive(const detail::wait_assist *assist) noexcept {
+    std::atomic<unsigned> event{0};
+
     std::unique_lock lock(mutex_);
 
     if (driver_entered_) {
@@ -220,6 +222,9 @@ private:
     }
 
     driver_entered_ = true;
+
+    if (assist != nullptr)
+      assist_event_ = &event;
 
     if (state_ == phase::starting) {
       state_ = phase::running;
@@ -238,6 +243,8 @@ private:
         lock.lock();
       } else if (state_ == phase::finishing) {
         state_ = phase::finished;
+        assist_event_ = nullptr;
+
         return;
       }
 
@@ -246,13 +253,30 @@ private:
       } else if (state_ != phase::finishing) {
         // Alternate one delegated item with one local item when both are
         // ready. A delegated callback can post to, or finish, this loop.
+        // Reset only while unregistered and under the loop gate. Local
+        // changes after this point set the same sticky event as publication.
+        event.store(0, std::memory_order_relaxed);
+
         lock.unlock();
 
-        const bool progressed = assist->help_one(assist->agent);
+        const bool progressed = assist->help_or_arm(assist->agent, event);
 
         lock.lock();
-        if (!progressed)
-          changed_.wait_for(lock, std::chrono::microseconds(50), ready);
+
+        if (!progressed) {
+          const bool local_ready = ready();
+
+          lock.unlock();
+
+          if (!local_ready)
+            event.wait(0, std::memory_order_acquire);
+
+          // The fabric gate also fences any last notification through the
+          // stack pointer. Never help or execute a local item while armed.
+          assist->disarm(assist->agent, event);
+
+          lock.lock();
+        }
       }
     }
   }
@@ -265,7 +289,17 @@ private:
     }
 
     ready_.push(item);
-    changed_.notify_one();
+    notify_driver();
+  }
+
+  // Called with mutex_ held, including the notification itself.
+  void notify_driver() noexcept {
+    if (assist_event_ != nullptr) {
+      if (!assist_event_->exchange(1, std::memory_order_release))
+        assist_event_->notify_one();
+    } else {
+      changed_.notify_one();
+    }
   }
 
   std::mutex mutex_;
@@ -273,6 +307,7 @@ private:
   queue ready_;
   phase state_ = phase::starting;
   bool driver_entered_ = false;
+  std::atomic<unsigned> *assist_event_ = nullptr;
 };
 
 constexpr run_loop::scheduler_handle

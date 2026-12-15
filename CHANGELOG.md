@@ -10,6 +10,9 @@
   filters completion domain queries.
 - Rotate through ready runtime I/O scheduler slots so immediate work
   cannot indefinitely delay an accepted timer or another immediate operation.
+- Wake nested v2 `sync_wait` on local or default pool events. Rebuild the
+  library and consumer translation units together because the v2
+  `run_loop` layout and private wait-assist ABI changed.
 
 - Run v2 `parallel_scheduler` on persistent hosted task workers with bounded
   adaptive bulk ranges and cooperative nested v2 waits. A full default queue

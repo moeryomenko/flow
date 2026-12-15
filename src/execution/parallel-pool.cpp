@@ -89,7 +89,8 @@ struct schedule_node : hosted_parallel_work {
   }
 
   static void run(hosted_parallel_work &work, void *agent) noexcept {
-    const wait_assist_scope assist({agent, hosted_parallel_access::help_one});
+    const wait_assist_scope assist({agent, hosted_parallel_access::help_or_arm,
+                                    hosted_parallel_access::disarm});
 
     auto &node = static_cast<schedule_node &>(work);
 
@@ -153,7 +154,8 @@ struct bulk_state : hosted_parallel_work {
   }
 
   static void coordinate(hosted_parallel_work &work, void *agent) noexcept {
-    const wait_assist_scope assist({agent, hosted_parallel_access::help_one});
+    const wait_assist_scope assist({agent, hosted_parallel_access::help_or_arm,
+                                    hosted_parallel_access::disarm});
 
     auto &state = static_cast<bulk_state &>(work);
 
@@ -226,7 +228,8 @@ struct bulk_state : hosted_parallel_work {
 };
 
 void bulk_helper::run(hosted_parallel_work &work, void *agent) noexcept {
-  const wait_assist_scope assist({agent, hosted_parallel_access::help_one});
+  const wait_assist_scope assist({agent, hosted_parallel_access::help_or_arm,
+                                  hosted_parallel_access::disarm});
 
   auto &state = static_cast<bulk_helper &>(work).state;
 

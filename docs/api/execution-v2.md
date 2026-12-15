@@ -271,10 +271,16 @@ allocation supplies fallback storage when the provided span is too small.
 
 The v2 `this_thread::sync_wait` drives its ordinary delegation scheduler.
 Inside a default pool callback it also helps that pool on the current lane
-and checks the local wait queue between assisted tasks. An idle nested wait
-uses timed sleeps on its own wait loop. Synchronous nesting consumes stack
-space. User-managed barriers, arbitrary dependency cycles, and simultaneous
-start of every submitted operation have no progress guarantee.
+and checks the local wait queue between assisted tasks. When neither can
+make progress, the lane waits for a local post, terminal completion, or
+a change in the pool. This wait relies on the default pool's private
+callback-only descriptor with no timed admission. Synchronous nesting
+consumes stack space. User-managed barriers, arbitrary dependency cycles,
+and simultaneous start of every submitted operation have no progress
+guarantee.
+
+The v2 `run_loop` layout and the private wait-assist interface changed.
+Rebuild the library and all consumer translation units together.
 
 For `par` and `par_unseq` bulk on this scheduler, the backend receives the
 index space. The default backend uses bounded helper publication and

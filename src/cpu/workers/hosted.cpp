@@ -357,9 +357,17 @@ auto hosted_parallel_access::publish(fixed_thread_pool &pool,
        }}));
 }
 
-bool hosted_parallel_access::help_one(void *context) noexcept {
+bool hosted_parallel_access::help_or_arm(
+    void *context, std::atomic<unsigned> &event) noexcept {
   auto &agent = *static_cast<portable_agent *>(context);
-  return agent.fabric.help_steady(agent.lane);
+  return agent.fabric.help_or_arm(agent.lane, event);
+}
+
+void hosted_parallel_access::disarm(void *context,
+                                    std::atomic<unsigned> &event) noexcept {
+  auto &agent = *static_cast<portable_agent *>(context);
+
+  agent.fabric.disarm_assist(agent.lane, event);
 }
 
 } // namespace sched_flow::execution

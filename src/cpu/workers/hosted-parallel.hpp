@@ -2,6 +2,7 @@
 
 #include <sched-flow/hosted.hpp>
 
+#include <atomic>
 #include <cstddef>
 
 namespace sched_flow::execution {
@@ -18,7 +19,8 @@ struct hosted_parallel_access {
       -> detail::pool_publication;
 
   // Only from a settled callback on its own still-active worker frame.
-  static bool help_one(void *agent) noexcept;
+  static bool help_or_arm(void *agent, std::atomic<unsigned> &event) noexcept;
+  static void disarm(void *agent, std::atomic<unsigned> &event) noexcept;
 };
 
 } // namespace sched_flow::execution

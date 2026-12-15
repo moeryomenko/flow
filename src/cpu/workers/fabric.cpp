@@ -208,7 +208,7 @@ fabric::fabric(checked, std::span<slot> slots,
 }
 
 fabric::~fabric() {
-  if (occupied_ != 0 || delivering_ != 0)
+  if (occupied_ != 0 || delivering_ != 0 || !assisting_lanes_.empty())
     std::terminate();
 }
 
@@ -2013,6 +2013,16 @@ void fabric::signal_change(std::optional<pending_dispatch> committing,
                            wake_batch *wakes, readiness *prepared) noexcept {
   publish_usage();
 
+  // Nested waiters borrow stack events. Signal under the gate, never put
+  // their addresses into wake_batch (which outlives the critical section).
+  for (auto worker = assisting_lanes_.next(); worker != absent;
+       worker = assisting_lanes_.next(worker + 1)) {
+    auto &event = *waiters_[worker].assist_event;
+
+    if (!event.exchange(1, std::memory_order_release))
+      event.notify_one();
+  }
+
   if (parked_lanes_.empty())
     return;
   if (retired()) {
@@ -2359,20 +2369,46 @@ void fabric::run(std::size_t worker) noexcept {
   }
 }
 
-bool fabric::help_steady(std::size_t worker) noexcept {
+bool fabric::help_or_arm(std::size_t worker,
+                         std::atomic<unsigned> &event) noexcept {
   std::unique_lock lock(mutex_);
+
+  if (worker >= lanes_.size() || parked_lanes_.contains(worker) ||
+      assisting_lanes_.contains(worker))
+    std::terminate();
 
   readiness current;
   auto const action = select_steady(worker, current);
 
-  if (action.chosen == nullptr)
+  if (action.chosen == nullptr) {
+    // The failed selection and registration are one gate transaction.
+    // No timed readiness is supported by this callback-only pool.
+    if (current.wake)
+      std::terminate();
+
+    waiters_[worker].assist_event = &event;
+    assisting_lanes_.insert(worker);
+
     return false;
+  }
 
   current.release_projection();
 
   dispatch(action, worker, lock, true);
 
   return true;
+}
+
+void fabric::disarm_assist(std::size_t worker,
+                           std::atomic<unsigned> &event) noexcept {
+  const std::lock_guard lock(mutex_);
+
+  if (worker >= lanes_.size() || !assisting_lanes_.contains(worker) ||
+      waiters_[worker].assist_event != &event)
+    std::terminate();
+
+  assisting_lanes_.erase(worker);
+  waiters_[worker].assist_event = nullptr;
 }
 
 void fabric::run(std::size_t worker, maintenance_hook hook) noexcept {

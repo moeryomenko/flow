@@ -1,10 +1,15 @@
 #pragma once
 
+#include <atomic>
+
 namespace sched_flow::v2::execution::detail {
 
 struct wait_assist {
   void *agent;
-  bool (*help_one)(void *) noexcept;
+  // False means no selection and an armed event; true means one dispatch
+  // with no registration. Disarm before running any further callback.
+  bool (*help_or_arm)(void *, std::atomic<unsigned> &) noexcept;
+  void (*disarm)(void *, std::atomic<unsigned> &) noexcept;
 };
 
 inline thread_local const wait_assist *current_wait_assist;
