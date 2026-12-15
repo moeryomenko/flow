@@ -86,7 +86,10 @@ def context_for(path, known, recipe):
     # Public and private headers use an explicit standalone context unless
     # their contract requires one of the checked-in translation units.
     language = "c++-header" if path.suffix == ".hpp" else "c++"
-    flags = ["-x", language, "-std=c++23", "-I/src/include", f"-I/src/{BUILD}/include"]
+    std = "-std=c++23"
+    if path == Path("tests/execution26/consumer/mixed.cpp"):
+        std = "-std=c++26"
+    flags = ["-x", language, std, "-I/src/include", f"-I/src/{BUILD}/include"]
     if "consumer" not in path.parts:
         flags.extend(f"-I/src/{include}" for include in PRIVATE_INCLUDES)
     flags.append(f"-I/src/{BUILD}/tests/uring-fixture")

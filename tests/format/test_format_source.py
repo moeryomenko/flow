@@ -61,6 +61,13 @@ class Fixture(unittest.TestCase):
 
 
 class ContextTests(Fixture):
+    def test_mixed_execution26_consumer_uses_both_dialects(self):
+        consumer = Path("tests/execution26/consumer")
+        for source, standard in (("mixed.cpp", "c++26"), ("legacy.cpp", "c++23")):
+            with self.subTest(source=source):
+                _, flags = DRIVER["context_for"](consumer / source, set(), None)
+                self.assertIn(f"-std={standard}", flags)
+
     def test_duplicates_and_order(self):
         other = self.root / "other"
         other.mkdir()

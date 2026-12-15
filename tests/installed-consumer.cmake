@@ -34,6 +34,11 @@ if(DEFINED managed_example_source)
     DESTINATION "${work_dir}/consumer")
 endif()
 
+if(DEFINED execution26_example_source)
+  file(COPY_FILE "${execution26_example_source}"
+    "${work_dir}/${consumer_directory}/example.cpp")
+endif()
+
 set(try_schedule_arg)
 if(DEFINED expect_try_schedule)
   file(COPY "${try_schedule_test_source}" DESTINATION "${work_dir}/consumer")

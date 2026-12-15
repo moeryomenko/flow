@@ -1,7 +1,10 @@
 #include <sched-flow/execution.hpp>
+#include <sched-flow/hosted.hpp>
+#include <sched-flow/static-connect.hpp>
 
 #include <cstdlib>
 #include <memory>
+#include <stop_token>
 #include <type_traits>
 #include <utility>
 
@@ -189,6 +192,27 @@ static_assert(
     !std::invocable<ex::connect_t, noexcept_but_bad_connection, destination>);
 static_assert(!ex::sender_in<bad_signature_sender>);
 static_assert(!ex::sender<awaitable_only>);
+
+struct static_destination {
+  using receiver_concept = ex::receiver_t;
+
+  void set_value(int) && noexcept {}
+};
+
+constexpr auto add_one = [](int value) noexcept { return value + 1; };
+using legacy_pipe = decltype(ex::just(1) | ex::then(add_one));
+using legacy_transfer =
+    decltype(ex::schedule_from(ex::inline_scheduler{}, ex::just(1)));
+static_assert(std::same_as<ex::completion_signatures_of_t<legacy_pipe>,
+                           ex::completion_signatures<ex::set_value_t(int)>>);
+static_assert(std::same_as<ex::tag_of_t<legacy_transfer>, ex::schedule_from_t>);
+static_assert(
+    ex::static_connection_requirements<legacy_pipe, static_destination>()
+        .has_value());
+static_assert(
+    std::same_as<sf::stop_token_of_t<environment>, sf::never_stop_token>);
+static_assert(sf::stoppable_token<sf::inplace_stop_token>);
+static_assert(!sf::stoppable_token<std::stop_token>);
 
 struct inline_scheduler {
   using scheduler_concept = ex::scheduler_t;

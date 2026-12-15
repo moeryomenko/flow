@@ -62,7 +62,8 @@ struct completion {
   }
 };
 
-template <class Test> void with_runtime(Test test) {
+template <class Test, class AfterJoin>
+void with_runtime(Test test, AfterJoin after_join) {
   const int cpu = ::sched_getcpu();
   check(cpu >= 0);
   cpu_set_t allowed{};
@@ -95,7 +96,11 @@ template <class Test> void with_runtime(Test test) {
     }
     check(owner.has_value());
     auto &runtime = **owner;
-    test(runtime);
+    if constexpr (requires { test(runtime, root); }) {
+      test(runtime, root);
+    } else {
+      test(runtime);
+    }
 
     runtime.request_shutdown(sf::shutdown_mode::drain);
     std::array<bool, lanes.size()> retired{};
@@ -109,7 +114,13 @@ template <class Test> void with_runtime(Test test) {
     }
     check(runtime.join() == sf::runtime_join::joined);
   }
+  after_join(root, reclamation);
   std::free(backing);
   check(reclamation.finish().has_value());
+}
+
+template <class Test> void with_runtime(Test test) {
+  with_runtime(test, [](sf::memory::root_account &,
+                        sf::memory::reclamation_domain &) {});
 }
 } // namespace provider_test
