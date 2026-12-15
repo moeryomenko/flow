@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Run v2 `parallel_scheduler` on persistent hosted task workers with bounded
+  adaptive bulk ranges and cooperative nested v2 waits. A full default queue
+  reports a schedule error.
+
 - Add opt-in [first-party C++26 execution](docs/api/execution-v2.md) with an
   independent sender and receiver protocol, typed composition, run loop,
   and synchronous waits. The C++26 target requires constant-evaluation

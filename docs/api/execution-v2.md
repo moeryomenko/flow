@@ -206,26 +206,64 @@ signature discovery when scheduler selection determines whether the values
 are copied or forwarded. The task bulk domain requires copyable referred-to
 values for lvalue results.
 
+Construction of an erased scheduler and allocation of its typed schedule
+and bulk operations use the supplied allocator. The separate adaptation of
+a foreign stop token on the erased schedule sender still uses the default
+allocator. This is a limitation of the current allocator propagation against
+[N5050 `exec.task.scheduler`]/5.
+
 ## Parallel scheduler and replacement
 
 `get_parallel_scheduler()` obtains a shared backend and returns a
 `parallel_scheduler` with parallel forward progress. Scheduler equality
 compares backend identity. Schedule operations keep the backend alive until
 terminal entry and provide a nonthrowing receiver proxy with operation-owned
-scratch storage. The default backend starts a standard thread per schedule
-or bulk operation and detaches it. A failure to create a thread is reported
-inline as `std::exception_ptr`. Accepted operations run on the new thread.
-The default backend stays available during static destruction. The core
-target uses thread support and its default backend archive.
+scratch storage. The first call creates the default hosted task pool. Its
+worker count follows the calling thread's effective CPU affinity on Linux
+and hardware concurrency elsewhere, with a range of 1 to 256 workers and
+1,024 queue entries. Workers persist, are unpinned, and park when idle.
+The execution target links the portable hosted resource. The pool is
+retained for process lifetime, including static destruction. Wait for user
+operations before destroying resources their callables or receivers use.
+
+An accepted schedule delivers on a pool worker after the hosted slot and
+permit have been returned. A request can acquire the internal publication
+mutex under contention. It makes one reservation attempt and does not wait
+for queue space. A full queue or a failure to allocate fallback scratch
+reports `std::exception_ptr` inline. An already stopped request may stop
+inline. The normal schedule fits in its operation-owned scratch. One aligned
+allocation supplies fallback storage when the provided span is too small.
+
+The v2 `this_thread::sync_wait` drives its ordinary delegation scheduler.
+Inside a default pool callback it also helps that pool on the current lane
+and checks the local wait queue between assisted tasks. An idle nested wait
+uses timed sleeps on its own wait loop. Synchronous nesting consumes stack
+space. User-managed barriers, arbitrary dependency cycles, and simultaneous
+start of every submitted operation have no progress guarantee.
 
 For `par` and `par_unseq` bulk on this scheduler, the backend receives the
-index space. The default chunked backend issues half-open ranges of at most
-four indices on its thread, and the unchunked backend issues individual
-indices. The portable adaptor handles borrowed lvalue result datums.
-Callable failures are translated to `std::exception_ptr` after the backend
-finishes executing its ranges. For bulk sources with completion attributes,
+index space. The default backend uses bounded helper publication and
+contiguous range claims. Unchunked execution still delivers singleton indices.
+For `seq` and `unseq`, a nonempty shape uses one backend unit. Work already
+in a chunked callable runs through its return. Stop is sampled between range
+claims and singleton invocations. A final stop request racing completion can
+produce either value or stopped. All callable invocations finish before the
+terminal call, with captured callable errors taking precedence over stop.
+Callables receive the same argument packet objects and are responsible for
+synchronizing shared writes. Completion order and chunk size can vary.
+
+Zero and negative shapes do not invoke the callable. In particular we keep
+zero backend units for the empty `seq` and `unseq` index space where
+[N5050 `exec.par.scheduler`]/11 specifies one. Nonnegative shapes wider than
+the backend index space report `std::exception_ptr`. The portable adaptor
+for borrowed lvalues preserves references and executes on predecessor
+completion. That fallback bypasses the scheduler domain dispatch described
+by /11–12. For bulk sources with completion attributes,
 the signature answer without an environment keeps the error and stopped
 alternatives that a supplied environment can enable.
+
+[N5050 `exec.task.scheduler`]: https://timsong-cpp.github.io/cppwp/n5050/exec.task.scheduler
+[N5050 `exec.par.scheduler`]: https://timsong-cpp.github.io/cppwp/n5050/exec.par.scheduler
 
 The nested namespace `parallel_scheduler_replacement` exposes
 `receiver_proxy`, `bulk_item_receiver_proxy`, `parallel_scheduler_backend`,
