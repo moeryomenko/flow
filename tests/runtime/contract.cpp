@@ -1,4 +1,5 @@
 #include "development_smt.hpp"
+#include "scheduled-io-queue.hpp"
 
 #include <sched-flow/runtime.hpp>
 
@@ -11,7 +12,76 @@
 namespace sf = sched_flow;
 namespace dev = sf::runtime_detail;
 
+namespace {
+
+void scheduled_io_progress() {
+  using namespace std::chrono_literals;
+
+  using queue = dev::scheduled_io_queue;
+
+  const queue::time_point now{1s};
+
+  const auto immediate = queue::time_point::min();
+
+  const auto complete = [](void *, std::optional<sf::runtime_error>,
+                           bool) noexcept {};
+
+  const auto stopping = [](void *) noexcept { return false; };
+
+  for (const auto occupied : {2U, 8U}) {
+    for (const auto due : {immediate, now}) {
+      queue work;
+
+      for (std::size_t slot = 0; slot != occupied; ++slot) {
+        auto &entry = work.entries[slot];
+        entry = {slot + 1 == occupied ? due : immediate, &entry, complete,
+                 stopping};
+      }
+      for (std::size_t turn = 0; turn != occupied; ++turn) {
+        std::optional<queue::time_point> next;
+        const auto selected = work.take(now, false, next);
+        auto &entry = work.entries[turn];
+
+        if (selected.context != &entry || entry.complete || next)
+          std::abort();
+
+        // A callback immediately reuses the vacancy at its original index.
+        entry = {immediate, &entry, complete, stopping};
+      }
+    }
+  }
+
+  queue timers;
+
+  timers.entries[0] = {now + 5ms, &timers.entries[0], complete, stopping};
+  timers.entries[1] = {immediate, &timers.entries[1], complete, stopping};
+
+  std::optional<queue::time_point> next;
+  if (timers.take(now, false, next).context != &timers.entries[1] ||
+      next != now + 5ms)
+    std::abort();
+
+  timers.entries[2] = {now + 2ms, &timers.entries[2], complete, stopping};
+
+  next.reset();
+  if (timers.take(now + 1ms, false, next).complete || next != now + 2ms)
+    std::abort();
+
+  next.reset();
+  if (timers.take(now + 2ms, false, next).context != &timers.entries[2] ||
+      next != now + 5ms)
+    std::abort();
+
+  next.reset();
+  if (timers.take(now + 2ms, true, next).context != &timers.entries[0] ||
+      next || timers.take(now + 2ms, true, next).complete)
+    std::abort();
+}
+
+} // namespace
+
 int main() {
+  scheduled_io_progress();
   // Synthetic close error, independent of provider support for fault injection.
   const std::array<std::optional<sf::io::io_error>, 2> errors{
       std::nullopt, sf::io::io_error{}};

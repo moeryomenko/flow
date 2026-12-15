@@ -912,34 +912,12 @@ bool state::service_io_queue(
   io_work selected{};
   {
     const std::lock_guard lock(io_mutex);
-
-    const auto now = io::scheduler::clock::now();
-
-    for (auto &entry : io_queue) {
-      if (!entry.complete)
-        continue;
-
-      if (!(mode & cancel_bit) && entry.deadline > now) {
-        if (!next || entry.deadline < *next)
-          next = entry.deadline;
-
-        continue;
-      }
-
-      if (!selected.complete || entry.deadline < selected.deadline)
-        selected = entry;
-    }
-
-    if (!selected.complete)
-      return false;
-
-    for (auto &entry : io_queue) {
-      if (entry.context == selected.context) {
-        entry = {};
-        break;
-      }
-    }
+    selected =
+        io_queue.take(io::scheduler::clock::now(), mode & cancel_bit, next);
   }
+
+  if (!selected.complete)
+    return false;
 
   last_io_obligation.store(runtime_io_shutdown_obligation::application_callback,
                            std::memory_order_release);
@@ -1031,7 +1009,7 @@ auto state::io_turn() noexcept -> runtime_progress {
     if (!sealed || managed_occupied.load(std::memory_order_acquire))
       return progress ? runtime_progress::progress : runtime_progress::idle;
 
-    if (std::ranges::any_of(io_queue,
+    if (std::ranges::any_of(io_queue.entries,
                             [](auto const &item) { return item.complete; })) {
       last_io_obligation.store(scheduled_io, std::memory_order_release);
       return progress ? runtime_progress::progress : runtime_progress::idle;
@@ -1207,9 +1185,9 @@ auto runtime_control::submit(runtime_detail::io_work const &item) noexcept
     if (!lock.owns_lock())
       error = runtime_error::busy;
     else {
-      auto found =
-          std::ranges::find(state_->io_queue, nullptr, &io_work::complete);
-      if (found != state_->io_queue.end())
+      auto found = std::ranges::find(state_->io_queue.entries, nullptr,
+                                     &io_work::complete);
+      if (found != state_->io_queue.entries.end())
         *found = item;
       else
         error = runtime_error::capacity;

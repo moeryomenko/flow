@@ -7,6 +7,7 @@
 #include "metrics/metrics.hpp"
 #include "policy/prefetch.hpp"
 #include "ring.hpp"
+#include "scheduled-io-queue.hpp"
 
 #include <sched-flow/ext/scope.hpp>
 #include <sched-flow/runtime.hpp>
@@ -469,7 +470,7 @@ struct state {
   native::publication_gate notifier_users{
       native::publication_gate::max_capacity};
   ex::detail::hosted_mutex io_mutex;
-  std::array<io_work, queue_capacity> io_queue{};
+  scheduled_io_queue io_queue;
 
   std::array<agent, agent_count> agents{{
       {this, runtime_lane::cpu},

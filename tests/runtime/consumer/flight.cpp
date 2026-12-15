@@ -1130,6 +1130,123 @@ constexpr fl::route io_route{fl::domain::io, 0, 0};
 constexpr fl::route cpu_route{fl::domain::cpu, 0, 0};
 constexpr fl::route control_route{fl::domain::control, 0, 0};
 
+struct io_progress_fixture {
+  static constexpr std::size_t hot_count = 12;
+  static constexpr std::size_t max_cold = 7;
+
+  sf::runtime &runtime;
+  std::size_t cold_count;
+  std::array<unsigned, hot_count + max_cold> deliveries{};
+  std::size_t served{};
+
+  struct receiver {
+    using receiver_concept = ex::receiver_t;
+    io_progress_fixture &fixture;
+    std::size_t index;
+
+    void set_value() && noexcept { fixture.complete(index); }
+    void set_error(sf::runtime_error) && noexcept { check(false); }
+    void set_stopped() && noexcept { check(false); }
+  };
+
+  using operation = ex::connect_result_t<io_sender, receiver>;
+  operation *work{};
+
+  void complete(std::size_t index) noexcept {
+    check(++deliveries[index] == 1);
+    ++served;
+    if (index >= hot_count)
+      check(served <= 8, "ready I/O work exceeded eight queue selections");
+    else if (index + 1 < hot_count)
+      ex::start(work[index + 1]);
+
+    if (served == hot_count + cold_count)
+      runtime.request_shutdown(sf::shutdown_mode::drain);
+  }
+
+  struct kickoff_receiver {
+    using receiver_concept = ex::receiver_t;
+    io_progress_fixture &fixture;
+    bool &busy;
+
+    void set_value() && noexcept {
+      ex::start(fixture.work[0]);
+      for (std::size_t n = 0; n != fixture.cold_count; ++n)
+        ex::start(fixture.work[hot_count + n]);
+    }
+
+    void set_error(sf::runtime_error error) && noexcept {
+      check(error == sf::runtime_error::busy);
+      busy = true;
+    }
+
+    void set_stopped() && noexcept { check(false); }
+  };
+};
+
+int io_progress_flight(sf::runtime_agent_mode mode, int cpu) {
+  const bool caller = mode == sf::runtime_agent_mode::caller_driven;
+  for (const auto cold_count : {1U, 7U}) {
+    for (const bool timer : {false, true}) {
+      arenas memory;
+      sf::runtime_control control;
+      sf::runtime_config config{.agent_mode = mode,
+                                .cpu = cpu,
+                                .authorized_threads = caller ? 0U : 3U,
+                                .development_probe = true,
+                                .storage = memory.binding(),
+                                .control = &control};
+      const auto layout = sf::runtime_requirements(config);
+      check(layout.has_value());
+      void *allocation{};
+      const auto status =
+          ::posix_memalign(&allocation, layout->alignment, layout->bytes);
+      check(status == 0);
+      std::unique_ptr<void, decltype(&std::free)> backing{allocation,
+                                                          std::free};
+      config.backing = {static_cast<std::byte *>(allocation), layout->bytes};
+      auto owner = sf::make_runtime(config);
+      if (!owner) {
+        std::fprintf(stderr, "native runtime unavailable: errno=%d stage=%d\n",
+                     owner.error().native_status, owner.error().provider_stage);
+        return 77;
+      }
+
+      auto &runtime = **owner;
+      const auto io = runtime.io_scheduler();
+      io_progress_fixture fixture{runtime, cold_count};
+      const auto due = sf::io::scheduler::clock::now();
+      auto work = [&]<std::size_t... N>(std::index_sequence<N...>) {
+        return std::array{
+            ex::connect(timer && N >= fixture.hot_count ? io.schedule_at(due)
+                                                        : io.schedule(),
+                        io_progress_fixture::receiver{fixture, N})...};
+      }(std::make_index_sequence<fixture.hot_count + fixture.max_cold>{});
+      fixture.work = work.data();
+
+      bool accepted = false;
+      for (unsigned attempt = 0; attempt != 128; ++attempt) {
+        bool busy = false;
+        auto kickoff =
+            ex::connect(io.schedule(),
+                        io_progress_fixture::kickoff_receiver{fixture, busy});
+        ex::start(kickoff);
+        if (busy) {
+          std::this_thread::yield();
+          continue;
+        }
+        if (caller)
+          drive_to_retirement(runtime);
+        check(runtime.join() == sf::runtime_join::joined);
+        accepted = true;
+        break;
+      }
+      check(accepted && fixture.served == fixture.hot_count + cold_count);
+    }
+  }
+  return 0;
+}
+
 struct shutdown_deadline_fixture {
   std::binary_semaphore callback_entered{0};
   std::binary_semaphore release_callback{0};
@@ -3833,6 +3950,8 @@ int main(int argc, char **argv) {
     return lease_return_flight(cpu, false);
   if (scenario.starts_with("shutdown-deadline-"))
     return shutdown_deadline_flight(mode, cpu);
+  if (scenario.starts_with("io-progress-"))
+    return io_progress_flight(mode, cpu);
   if (scenario.starts_with("completion-"))
     return completion_flight(cpu, scenario);
   if (scenario == "scope-drain")
