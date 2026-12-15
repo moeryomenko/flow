@@ -67,4 +67,15 @@ if(sched-flow_FIND_REQUIRED_transport AND NOT sched-flow_transport_FOUND)
   endif()
 endif()
 
+foreach(execution26_component IN ITEMS execution26 execution26_hosted execution26_runtime)
+  set(sched-flow_${execution26_component}_FOUND FALSE)
+  if(TARGET sched_flow::${execution26_component})
+    set(sched-flow_${execution26_component}_FOUND TRUE)
+  endif()
+  if(sched-flow_FIND_REQUIRED_${execution26_component} AND
+     NOT sched-flow_${execution26_component}_FOUND)
+    set(sched-flow_NOT_FOUND_MESSAGE
+      "The installed package does not provide the ${execution26_component} component.")
+  endif()
+endforeach()
 check_required_components(sched-flow)

@@ -158,6 +158,43 @@ endif()
 
 set(install_targets sched-flow sched-flow-memory sched-flow-flow sched-flow-io
                      sched-flow-hosted sched-flow-cpu sched-flow-extensions)
+set(execution26_targets "")
+set(execution26_headers "")
+set(execution26_capabilities [=[{"enabled": false}]=])
+if(TARGET sched-flow-execution26)
+  list(APPEND install_targets sched-flow-execution26 sched-flow-execution26-hosted)
+  set(execution26_targets [=[, "sched_flow::execution26", "sched_flow::execution26_hosted"]=])
+  set(execution26_headers [=[, "sched-flow/execution26.hpp", "sched-flow/execution26/hosted.hpp"]=])
+  set(execution26_capabilities [=[{
+    "enabled": true,
+    "profile_basis": "WG21 N5050",
+    "status": "partial",
+    "components": ["execution26", "execution26_hosted"],
+    "hosted_resources": ["borrowed_run_loop", "fixed_pool_task", "fixed_pool_vector"],
+    "facilities": ["sender_receiver", "environment_queries", "completion_signatures",
+                   "domain_transforms", "sender_adaptor_closure",
+                   "just", "just_error", "just_stopped", "read_env", "write_env",
+                   "unstoppable", "then", "upon_error", "upon_stopped", "let_value",
+                   "let_error", "let_stopped", "into_variant", "stopped_as_optional",
+                   "stopped_as_error", "inline_scheduler", "run_loop", "schedule",
+                   "starts_on", "continues_on", "schedule_from", "on", "when_all",
+                   "when_all_with_variant", "sync_wait", "sync_wait_with_variant",
+                   "bulk", "bulk_chunked", "bulk_unchunked", "scope_association",
+                   "scope_token", "simple_counting_scope", "counting_scope",
+                   "associate", "spawn", "spawn_future", "awaitable_connect",
+                   "get_await_completion_adaptor", "as_awaitable", "with_awaitable_senders",
+                   "affine", "task_scheduler", "with_error", "task", "parallel_scheduler",
+                   "get_parallel_scheduler", "parallel_scheduler_replacement"]
+  }]=])
+  if(TARGET sched-flow-execution26-runtime)
+    string(APPEND execution26_targets [=[, "sched_flow::execution26_runtime"]=])
+    string(APPEND execution26_headers [=[, "sched-flow/execution26/runtime.hpp"]=])
+    string(JSON execution26_capabilities SET "${execution26_capabilities}"
+      components 2 [=["execution26_runtime"]=])
+    string(JSON execution26_capabilities SET "${execution26_capabilities}"
+      runtime_resources [=[["task", "vector", "io", "managed_flow"]]=])
+  endif()
+endif()
 set(try_schedule_profile "")
 set(try_schedule_provider "")
 set(try_schedule_target "")
@@ -252,6 +289,9 @@ if(linux_uring_available)
   set(native_targets sched-flow-linux-uring)
   if(TARGET sched-flow-runtime)
     list(APPEND native_targets sched-flow-runtime)
+  endif()
+  if(TARGET sched-flow-execution26-runtime)
+    list(APPEND native_targets sched-flow-execution26-runtime)
   endif()
   install(
     TARGETS ${native_targets}
