@@ -81,19 +81,19 @@ struct receiver {
   observation *out;
   sched_flow::inplace_stop_source *source{};
   unsigned *polls{};
+  unsigned stop_at{};
 
   struct scripted_token {
     sched_flow::inplace_stop_source *source;
     unsigned *polls;
+    unsigned stop_at;
 
     template <class Callback>
     using callback_type = sched_flow::inplace_stop_callback<Callback>;
 
     bool stop_possible() const noexcept { return source != nullptr; }
     bool stop_requested() const noexcept {
-      // Start; first admission, entry and exit; second admission and entry.
-      // Stop after the second commit but before the next probe step.
-      if (polls != nullptr && ++*polls == 6)
+      if (polls != nullptr && ++*polls == stop_at)
         check(source->request_stop());
       return source && source->stop_requested();
     }
@@ -104,7 +104,7 @@ struct receiver {
     scripted_token token;
     auto query(sched_flow::get_stop_token_t) const noexcept { return token; }
   };
-  auto get_env() const noexcept { return env{{source, polls}}; }
+  auto get_env() const noexcept { return env{{source, polls, stop_at}}; }
 
   void set_value() && noexcept { complete(signal::value); }
   void set_stopped() && noexcept { complete(signal::stopped); }
@@ -175,12 +175,12 @@ void run(cpu::vector_scheduler scheduler, cpu::kernel_handle kernel,
          cpu::kernel_bindings const &bindings, observation &out,
          cpu::dispatch_options options = {},
          sched_flow::inplace_stop_source *stop = nullptr,
-         unsigned *polls = nullptr) {
+         unsigned *polls = nullptr, unsigned stop_at = 0) {
   do {
     auto sender = cpu::dispatch(scheduler, kernel, bindings, options);
     check(ex::get_completion_scheduler<ex::set_value_t>(ex::get_env(sender)) ==
           scheduler);
-    auto operation = ex::connect(sender, receiver{&out, stop, polls});
+    auto operation = ex::connect(sender, receiver{&out, stop, polls, stop_at});
     ex::start(operation);
     out.done.acquire();
     if (out.result == signal::busy) {
@@ -277,52 +277,94 @@ void guard_and_numeric(ex::fixed_thread_pool &pool, cpu::kernel_handle avx2,
 
 void probes(cpu::vector_scheduler scheduler) {
   constexpr auto terminal = std::numeric_limits<std::uint32_t>::max();
+  constexpr auto untouched = 99U;
+  constexpr auto hops = 7U;
+  constexpr auto rounds = 2U;
+  constexpr auto segments = (hops + rounds - 1) / rounds;
+  constexpr auto group_size = 8U;
+  constexpr std::array next{1U, 2U, 0U,  4U, 5U,          6U, 7U,
+                            8U, 9U, 13U, 0U, 0x80000000U, 13U};
+  constexpr std::array initial{0U, 1U, 2U, 3U,  4U, 5U, 6U, 7U,
+                               3U, 0U, 9U, 11U, 2U, 1U, 6U, 7U};
   auto const page_size = static_cast<std::size_t>(sysconf(_SC_PAGESIZE));
-  auto *mapping = mmap(nullptr, 2 * page_size, PROT_READ | PROT_WRITE,
-                       MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+  auto const mapped = 3 * page_size;
+  auto *mapping =
+      mmap(nullptr, mapped, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
   check(mapping != MAP_FAILED);
-  auto *bytes = static_cast<std::byte *>(mapping);
-  check(mprotect(bytes + page_size, page_size, PROT_NONE) == 0);
-  constexpr std::array next{1U, 2U, 0U, 4U};
-  auto *table_bytes = bytes + page_size - sizeof(next);
-  std::memcpy(table_bytes, next.data(), sizeof(next));
-  std::array<std::uint32_t, 11> starts{0, 1, 2, 3, 4, terminal, 1, 0, 2, 3, 1};
-  std::array<std::uint32_t, 11> output;
-  constexpr std::array expected{1U, 2U, 0U, terminal, terminal, terminal,
-                                2U, 1U, 0U, terminal, 2U};
+  auto *readable = static_cast<std::byte *>(mapping) + page_size;
+  check(mprotect(readable, page_size, PROT_READ | PROT_WRITE) == 0);
+  auto starts = initial;
+  decltype(starts) output;
+  decltype(starts) expected;
+  std::ranges::transform(initial, expected.begin(), [&](auto index) {
+    for (unsigned hop = 0; hop != hops && index < next.size(); ++hop)
+      index = next[index];
+    return index < next.size() ? index : terminal;
+  });
   memory::root_account root;
   check(root.configure(512, 1, 3).has_value());
   memory::unit_slot next_slot(root), starts_slot(root), output_slot(root);
-  {
+  for (auto *table_bytes : {readable, readable + page_size - sizeof(next)}) {
+    std::memcpy(table_bytes, next.data(), sizeof(next));
     auto table = retain(next_slot, root, {table_bytes, sizeof(next)});
     auto from =
         retain(starts_slot, root, std::as_writable_bytes(std::span(starts)));
     auto to =
         retain(output_slot, root, std::as_writable_bytes(std::span(output)));
-    cpu::kernel_bindings const bindings{
-        read_slice(table, 0, table.bytes().size()), to,
-        read_slice(from, 0, from.bytes().size())};
+    auto const input = read_slice(table, 0, sizeof(next));
+    auto const bind = [&](std::size_t count) {
+      auto const bytes = count * sizeof(std::uint32_t);
+      auto destination = to.slice(0, bytes, memory::access_mode::read_write);
+      check(destination.has_value());
+      return cpu::kernel_bindings{input, *destination,
+                                  read_slice(from, 0, bytes)};
+    };
     for (bool prefetch : {false, true}) {
+      starts = initial;
       auto kernel =
           cpu::register_kernel(scheduler, {.kind = cpu::kernel_kind::probe_u32,
-                                           .probe_hops = 7,
-                                           .probe_rounds_per_segment = 2,
+                                           .probe_hops = hops,
+                                           .probe_rounds_per_segment = rounds,
                                            .prefetch_next = prefetch});
       check(kernel.has_value());
-      observation result;
-      output.fill(99);
-      run(scheduler, *kernel, bindings, result);
-      check(result.result == signal::value && output == expected);
-      output.fill(99);
-      sched_flow::inplace_stop_source source;
-      unsigned polls{};
-      run(scheduler, *kernel, bindings, result, {}, &source, &polls);
-      check(result.result == signal::stopped && polls == 6);
-      check(
-          std::ranges::all_of(output, [](auto index) { return index == 99; }));
+      for (std::size_t tail = 1; tail <= group_size; ++tail) {
+        auto const count = group_size + tail;
+        observation result;
+        output.fill(untouched);
+        run(scheduler, *kernel, bind(count), result);
+        check(result.result == signal::value);
+        check(std::ranges::equal(std::span(output).first(count),
+                                 std::span(expected).first(count)));
+        check(
+            std::ranges::all_of(std::span(output).subspan(count),
+                                [](auto index) { return index == untouched; }));
+      }
+
+      std::ranges::fill(std::span(starts).first(group_size), terminal);
+      starts[0] = 0x80000000U;
+      starts[1] = static_cast<std::uint32_t>(next.size());
+      // One start poll and three polls per finished segment. Stop at
+      // entry to the last segment of group one or the first of group two.
+      for (unsigned finished : {segments - 1, segments}) {
+        auto const stop_at = 1 + 3 * finished + 2;
+        observation result;
+        output.fill(untouched);
+        sched_flow::inplace_stop_source source;
+        unsigned polls{};
+        run(scheduler, *kernel, bind(output.size()), result, {}, &source,
+            &polls, stop_at);
+        check(result.result == signal::stopped && polls == stop_at);
+        auto const written = finished == segments ? group_size : 0U;
+        check(
+            std::ranges::all_of(std::span(output).first(written),
+                                [](auto index) { return index == terminal; }));
+        check(
+            std::ranges::all_of(std::span(output).subspan(written),
+                                [](auto index) { return index == untouched; }));
+      }
     }
   }
-  check(munmap(mapping, 2 * page_size) == 0);
+  check(munmap(mapping, mapped) == 0);
   std::puts(
       "native AMAC: guarded masked gathers, demand/prefetch, yields and stop");
 }
