@@ -252,9 +252,18 @@ class task_scheduler {
             std::remove_cvref_t<detail::expression_child_t<S>>,
             detail::expression_child_t<S>>) {
       auto &&child = std::forward<S>(source).template get<1>();
+      const auto attributes = [&]() -> decltype(auto) {
+        if constexpr (std::same_as<std::remove_cvref_t<decltype(child)>,
+                                   schedule_sender>) {
+          // The completion query takes its own owner before this transform
+          // forwards the child. The direct sender already owns the attributes.
+          return std::as_const(child.scheduler_);
+        } else {
+          return get_env(child);
+        }
+      };
       auto scheduler = get_completion_scheduler<set_value_t>(
-          get_env(child),
-          detail::forwarded_environment<const E &>{environment});
+          attributes(), detail::forwarded_environment<const E &>{environment});
       constexpr auto form = std::same_as<tag_of_t<S>, bulk_chunked_t>
                                 ? detail::bulk_form::chunked
                                 : detail::bulk_form::unchunked;
@@ -424,6 +433,7 @@ public:
   }
 
 private:
+  friend struct task_scheduler::domain;
   task_scheduler scheduler_;
 };
 
