@@ -49,6 +49,32 @@ thread_local void *accepted_context = nullptr;
 thread_local void (*on_accepted)(void *) noexcept = nullptr;
 #endif
 
+#if defined(TEST_PARALLEL_FAULTS)
+struct assist_probe;
+thread_local assist_probe *on_arm = nullptr;
+
+struct assist_probe {
+  std::counting_semaphore<2> armed{0};
+  bool hold_before_driver_wait;
+  unsigned arms_remaining;
+
+  explicit assist_probe(bool hold, unsigned arms = 1) noexcept
+      : hold_before_driver_wait(hold), arms_remaining(arms) {}
+
+  void observe() noexcept { on_arm = this; }
+  bool wait_for_arm() { return armed.try_acquire_for(3s); }
+  bool observed() const noexcept { return on_arm != this; }
+};
+#else
+struct assist_probe {
+  explicit assist_probe(bool, unsigned = 1) noexcept {}
+
+  void observe() noexcept {}
+  bool wait_for_arm() const noexcept { return true; }
+  bool observed() const noexcept { return true; }
+};
+#endif
+
 static_assert(std::atomic<unsigned>::is_always_lock_free,
               "par_unseq instrumentation must use lock-free atomics");
 
@@ -514,6 +540,100 @@ void nested(const ex::parallel_scheduler &sch) {
   require(answer && std::get<0>(*answer) == 17, "nested outer failed");
 }
 
+// Width one: the only pool worker must help work published by another
+// resource *after* nested sync_wait has started. On GNU linkers force the
+// publication/completion into the failed-select/driver-wait window.
+void nested_events(const ex::parallel_scheduler &sch) {
+  enum class event_case { publish, delayed, local_post, stopped, error, close };
+
+  for (auto mode :
+       {event_case::publish, event_case::delayed, event_case::local_post,
+        event_case::stopped, event_case::error, event_case::close}) {
+    ex::run_loop other;
+    std::jthread driver([&] { other.run(); });
+
+    ex::inplace_stop_source stop;
+
+    assist_probe probe(mode == event_case::publish ||
+                           mode == event_case::local_post ||
+                           mode == event_case::error,
+                       mode == event_case::close ? 2 : 1);
+    auto external = [&] {
+      require(probe.wait_for_arm(), "assist never armed");
+      // Exercise an already-parked driver too; timing is not an assertion.
+      if (mode == event_case::delayed || mode == event_case::stopped ||
+          mode == event_case::close)
+        std::this_thread::sleep_for(2ms);
+    };
+    auto answer = th::sync_wait(
+        ex::schedule(sch) | ex::then([&] {
+          probe.observe();
+
+          if (mode == event_case::publish || mode == event_case::delayed) {
+            auto inner = th::sync_wait(
+                ex::schedule(other.get_scheduler()) | ex::let_value([&] {
+                  external();
+                  return ex::schedule(sch) | ex::then([] { return 73; });
+                }));
+            require(inner && std::get<0>(*inner) == 73,
+                    "publication after unsuccessful help");
+          } else if (mode == event_case::local_post) {
+            auto inner =
+                th::sync_wait(ex::read_env(ex::get_delegation_scheduler) |
+                              ex::let_value([&](auto &local) {
+                                return ex::schedule(other.get_scheduler()) |
+                                       ex::let_value([&, local] {
+                                         external();
+
+                                         return ex::schedule(local) |
+                                                ex::then([] { return 53; });
+                                       });
+                              }));
+            require(inner && std::get<0>(*inner) == 53,
+                    "local post after unsuccessful help");
+          } else if (mode == event_case::error) {
+            try {
+              static_cast<void>(th::sync_wait(
+                  ex::schedule(other.get_scheduler()) | ex::then([&] {
+                    external();
+                    throw copy_failure{};
+                  })));
+
+              require(false, "external error did not propagate");
+            } catch (const copy_failure &) {
+            }
+          } else {
+            auto inner = th::sync_wait(
+                ex::schedule(other.get_scheduler()) | ex::let_value([&] {
+                  external();
+
+                  if (mode == event_case::stopped) {
+                    stop.request_stop();
+                  } else {
+                    resource->finish();
+                    // Close must wake the driver and let it rearm while the
+                    // external sender still owns terminal completion.
+                    require(probe.wait_for_arm(),
+                            "assist did not rearm after close");
+                  }
+
+                  return ex::schedule(sch) |
+                         ex::write_env(
+                             ex::prop{ex::get_stop_token, stop.get_token()});
+                }));
+            require(!inner, "stop/closed publication did not complete");
+          }
+
+          require(probe.observed(), "arm hook not reached");
+
+          return 17;
+        }));
+    require(answer && std::get<0>(*answer) == 17, "nested event outer failed");
+
+    other.finish();
+  }
+}
+
 bool independent_agents(const ex::parallel_scheduler &scheduler) {
   std::binary_semaphore first_on_agent(0);
 
@@ -627,6 +747,41 @@ void nested_workers(const ex::parallel_scheduler &sch,
   };
   auto answer = th::sync_wait(ex::when_all(body(I)...));
   require(answer && *answer == std::tuple{I...}, "all-lane nested wait failed");
+}
+
+template <std::size_t... I>
+void nested_delayed_workers(const ex::parallel_scheduler &sch,
+                            std::index_sequence<I...>) {
+  std::latch entered(sizeof...(I));
+  std::latch publish_together(sizeof...(I));
+  auto body = [&](std::size_t index) {
+    return ex::schedule(sch) | ex::then([&, index] {
+             entered.arrive_and_wait();
+
+             ex::run_loop other;
+             std::jthread driver([&] { other.run(); });
+             assist_probe probe(false);
+             probe.observe();
+             auto result = th::sync_wait(
+                 ex::schedule(other.get_scheduler()) | ex::let_value([&] {
+                   require(probe.wait_for_arm(), "peer never armed");
+
+                   publish_together.arrive_and_wait();
+
+                   return ex::schedule(sch) |
+                          ex::then([index] { return index; });
+                 }));
+             require(probe.observed(), "peer arm hook not reached");
+             require(result && std::get<0>(*result) == index,
+                     "concurrent delayed publication lost");
+             other.finish();
+
+             return index;
+           });
+  };
+  auto answer = th::sync_wait(ex::when_all(body(I)...));
+  require(answer && *answer == std::tuple{I...},
+          "all-lane delayed nested wait failed");
 }
 
 struct direct_proxy : repl::bulk_item_receiver_proxy {
@@ -1029,6 +1184,28 @@ auto wrap_publish(native::fixed_thread_pool &pool,
   return result;
 }
 
+#define HOSTED_ARM_SYMBOL "_ZN10sched_flow9execution22hosted_parallel_access11help_or_armEPvRSt6atomicIjE"
+extern "C" bool real_arm(void *, std::atomic<unsigned> &) noexcept
+    asm("__real_" HOSTED_ARM_SYMBOL);
+extern "C" bool wrap_arm(void *, std::atomic<unsigned> &) noexcept
+    asm("__wrap_" HOSTED_ARM_SYMBOL);
+
+bool wrap_arm(void *agent, std::atomic<unsigned> &event) noexcept {
+  const bool progressed = real_arm(agent, event);
+  if (!progressed && on_arm != nullptr) {
+    auto &probe = *on_arm;
+    if (--probe.arms_remaining == 0)
+      on_arm = nullptr;
+    probe.armed.release();
+    // This first wait is test-only. It ensures the sticky signal is set
+    // before the real run_loop can attempt to wait on it.
+    if (probe.hold_before_driver_wait)
+      event.wait(0, std::memory_order_acquire);
+  }
+
+  return progressed;
+}
+
 extern "C" auto real_aligned_new(std::size_t, std::align_val_t)
     -> void *asm("__real__ZnwmSt11align_val_t");
 extern "C" auto wrap_aligned_new(std::size_t, std::align_val_t)
@@ -1063,9 +1240,9 @@ int main(int argc, char **argv) {
     return 1;
   }
 
-  const std::size_t width = mode == "nested"         ? 1
-                            : mode == "nested-eight" ? 8
-                                                     : 2;
+  const bool single = mode == "nested" || mode == "nested-events";
+  const bool eight = mode == "nested-eight" || mode == "nested-delayed-eight";
+  const std::size_t width = single ? 1 : eight ? 8 : 2;
   resource = std::make_shared<ex::detail::parallel_pool>(width, 64);
 
   auto sch = ex::get_parallel_scheduler();
@@ -1077,10 +1254,14 @@ int main(int argc, char **argv) {
   if (mode == "overlap") {
     require(independent_agents(sch), "schedule did not use independent agents");
     overlap(sch);
+  } else if (mode == "nested-events") {
+    nested_events(sch);
   } else if (mode == "nested-two") {
     nested_two(sch);
   } else if (mode == "nested-eight") {
     nested_workers(sch, std::make_index_sequence<8>{});
+  } else if (mode == "nested-delayed-eight") {
+    nested_delayed_workers(sch, std::make_index_sequence<8>{});
   } else if (mode == "nested") {
     nested(sch);
   } else if (mode == "faults") {

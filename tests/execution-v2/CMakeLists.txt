@@ -58,9 +58,11 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CMAKE_SIZEOF_VOID_P EQUAL 8 AND
   target_compile_definitions(sched-flow-execution-parallel-backend PRIVATE TEST_PARALLEL_FAULTS)
   target_link_options(sched-flow-execution-parallel-backend PRIVATE
     "LINKER:--wrap=_ZN10sched_flow9execution22hosted_parallel_access7publishERNS0_17fixed_thread_poolERNS0_20hosted_parallel_workE"
+    "LINKER:--wrap=_ZN10sched_flow9execution22hosted_parallel_access11help_or_armEPvRSt6atomicIjE"
     "LINKER:--wrap=_ZnwmSt11align_val_t")
 endif()
-foreach(case IN ITEMS coverage overlap nested nested-two nested-eight faults stress erasure)
+foreach(case IN ITEMS coverage overlap nested nested-two nested-eight nested-events
+    nested-delayed-eight faults stress erasure)
   add_test(NAME "sched-flow.execution.parallel-backend.${case}"
     COMMAND sched-flow-execution-parallel-backend "${case}")
   set_tests_properties("sched-flow.execution.parallel-backend.${case}"
