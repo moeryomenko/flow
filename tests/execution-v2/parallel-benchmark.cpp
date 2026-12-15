@@ -20,12 +20,14 @@
 #include <memory>
 #include <mutex>
 #include <new>
+#include <optional>
 #include <semaphore>
 #include <span>
 #include <stdexcept>
 #include <stop_token>
 #include <string_view>
 #include <thread>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -48,6 +50,7 @@ struct options {
   std::size_t producers = 1;
   std::size_t outstanding = 1;
   std::size_t seed = 42;
+  std::size_t delay_us = 1000;
 #if defined(SCHED_FLOW_BENCH_POOL_SETTINGS)
   std::size_t workers = 8;
   std::size_t capacity = 1024;
@@ -91,6 +94,8 @@ options parse(int argc, char **argv) {
       result.outstanding = number(value);
     else if (key == "--seed")
       result.seed = number(value);
+    else if (key == "--delay-us")
+      result.delay_us = number(value);
 #if defined(SCHED_FLOW_BENCH_POOL_SETTINGS)
     else if (key == "--workers")
       result.workers = number(value);
@@ -112,7 +117,7 @@ options parse(int argc, char **argv) {
   if (result.count == 0 || result.count > 1'000'000 || result.cost == 0 ||
       result.cost > 1'000'000 || result.producers == 0 ||
       result.producers > 16 || result.outstanding == 0 ||
-      result.outstanding > 32 ||
+      result.outstanding > 32 || result.delay_us > 1'000'000 ||
       result.shape > (128U << 20U) / sizeof(std::uint64_t) ||
       (result.form != "indexed" && result.form != "chunked" &&
        result.form != "unchunked"))
@@ -287,6 +292,7 @@ struct kernel {
 struct observed {
   std::vector<sample> main;
   std::vector<sample> short_work;
+  std::vector<sample> wake;
   std::uint64_t checksum = 0;
   bool checksum_checked = false;
   std::int64_t preparation_ns = 0;
@@ -355,6 +361,76 @@ void bulk_trials(const ex::parallel_scheduler &scheduler, const options &opt,
   }
 
   results.preparation_ns += nanos(clock_type::now() - validation);
+}
+
+// Opt-in: use the same persistent external driver for every delayed trial.
+void nested_trials(const ex::parallel_scheduler &scheduler, const options &opt,
+                   observed &results) {
+  results.main.reserve(opt.count);
+  results.wake.reserve(opt.count);
+  const bool delayed = opt.workload != "nested";
+
+  ex::run_loop other;
+
+  std::jthread driver;
+  if (delayed)
+    driver = std::jthread([&] { other.run(); });
+
+  try {
+    for (std::size_t i = 0; i != opt.count; ++i) {
+      std::optional<sample> wake;
+
+      results.main.push_back(
+          wait(ex::schedule(scheduler) | ex::then([&] {
+                 clock_type::time_point released;
+                 auto delay = [&] {
+                   std::this_thread::sleep_for(
+                       std::chrono::microseconds(opt.delay_us));
+
+                   released = clock_type::now();
+                 };
+
+                 const auto verify = [](const auto &inner) {
+                   if (!inner || std::get<0>(*inner) != 73)
+                     throw std::runtime_error("nested useful work missing");
+                 };
+                 if (!delayed) {
+                   verify(th::sync_wait(ex::schedule(scheduler) |
+                                        ex::then([] { return 73; })));
+                 } else if (opt.workload == "nested-publish") {
+                   verify(th::sync_wait(ex::schedule(other.get_scheduler()) |
+                                        ex::let_value([&] {
+                                          delay();
+
+                                          return ex::schedule(scheduler) |
+                                                 ex::then([] { return 73; });
+                                        })));
+                 } else {
+                   verify(th::sync_wait(ex::schedule(other.get_scheduler()) |
+                                        ex::then([&] {
+                                          delay();
+                                          return 73;
+                                        })));
+                 }
+                 if (delayed)
+                   wake = sample{released, nanos(clock_type::now() - released),
+                                 channel::value};
+               })));
+      if (wake && results.main.back().result == channel::value)
+        results.wake.push_back(*wake);
+    }
+  } catch (...) {
+    if (delayed)
+      other.finish();
+
+    throw;
+  }
+
+  if (delayed) {
+    other.finish();
+
+    driver.join();
+  }
 }
 
 template <class Sender>
@@ -572,6 +648,9 @@ void benchmark(const options &opt) {
     results.main.reserve(opt.count);
     for (std::size_t i = 0; i != opt.count; ++i)
       results.main.push_back(wait(ex::schedule(scheduler)));
+  } else if (opt.workload == "nested" || opt.workload == "nested-publish" ||
+             opt.workload == "nested-external") {
+    nested_trials(scheduler, opt, results);
   } else if (opt.workload == "concurrent") {
     concurrent(scheduler, opt, results.main);
   } else if (opt.workload == "mixed") {
@@ -599,7 +678,8 @@ void benchmark(const options &opt) {
   const auto wall = nanos(clock_type::now() - started);
   std::cout << "{\"case\":\"" << opt.workload << "\",\"form\":\"" << opt.form
             << "\",\"seed\":" << opt.seed << ",\"shape\":" << opt.shape
-            << ",\"cost\":" << opt.cost << ",\"producers\":" << opt.producers
+            << ",\"delay_us\":" << opt.delay_us << ",\"cost\":" << opt.cost
+            << ",\"producers\":" << opt.producers
             << ",\"max_outstanding\":" << opt.outstanding
             << ",\"cold_ns\":" << cold_ns
             << ",\"cold_channel\":" << static_cast<int>(cold.result)
@@ -613,6 +693,10 @@ void benchmark(const options &opt) {
   std::cout << ",\"short\":";
 
   print_samples(results.short_work);
+
+  std::cout << ",\"wake\":";
+
+  print_samples(results.wake);
 
   std::cout << "}\n";
 }

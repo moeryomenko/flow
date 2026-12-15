@@ -71,6 +71,8 @@ endforeach()
 
 add_executable(sched-flow-parallel-benchmark EXCLUDE_FROM_ALL parallel-benchmark.cpp)
 target_link_libraries(sched-flow-parallel-benchmark PRIVATE sched_flow::execution)
+target_compile_definitions(sched-flow-parallel-benchmark PRIVATE
+  SCHED_FLOW_BENCH_POOL_SETTINGS)
 set_target_properties(sched-flow-parallel-benchmark PROPERTIES
   CXX_EXTENSIONS OFF CXX_SCAN_FOR_MODULES OFF COMPILE_WARNING_AS_ERROR ON)
 target_compile_options(sched-flow-parallel-benchmark PRIVATE
