@@ -448,6 +448,8 @@ private:
     auto *node = std::construct_at(static_cast<worker_slab::free_node *>(p),
                                    worker_slab::free_node{nullptr});
     --slab->outstanding;
+    // The owner session or shared size-class gate still protects this return
+    // after the last block stops contributing to outstanding.
     return_block(*slab, node);
   }
 

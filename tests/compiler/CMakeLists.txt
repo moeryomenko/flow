@@ -12,8 +12,10 @@ set_tests_properties(sched-flow.compiler-validation PROPERTIES
 get_property(compiler_multi_config GLOBAL PROPERTY GENERATOR_IS_MULTI_CONFIG)
 add_test(NAME sched-flow.compiler-installed-consumer
   COMMAND "${CMAKE_COMMAND}"
+    -Devidence_suite=compiler
+    "-Devidence_python=${Python3_EXECUTABLE}"
     "-Dtool=$<TARGET_FILE:sched-flow-compiler>"
-    "-Dproducer=${PROJECT_BINARY_DIR}"
+    "-Dproducer_build=${PROJECT_BINARY_DIR}"
     "-Dlibdir=${CMAKE_INSTALL_LIBDIR}"
     "-Dcompiler=${CMAKE_CXX_COMPILER}"
     "-Dctest=${CMAKE_CTEST_COMMAND}"

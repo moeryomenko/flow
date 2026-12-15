@@ -1,5 +1,4 @@
 if(expect_bulk)
-  string(JSON bulk_module GET "${features}" enabled_modules 3)
   string(JSON bulk_details GET "${features}" partial_modules BULK)
   string(JSON bulk_chunks GET "${bulk_details}" max_live_chunks)
   string(JSON bulk_chunk_width GET "${bulk_details}" max_chunk_elements)
@@ -8,7 +7,7 @@ if(expect_bulk)
   get_target_property(extension_links sched_flow::extensions INTERFACE_LINK_LIBRARIES)
   get_target_property(extension_headers sched_flow::extensions HEADER_DIRS)
   cmake_path(IS_PREFIX prefix "${extension_headers}" NORMALIZE relocated_extension)
-  if(NOT bulk_module STREQUAL "BULK" OR NOT bulk_chunks EQUAL 1 OR
+  if(NOT "BULK" IN_LIST modules OR NOT bulk_chunks EQUAL 1 OR
      NOT bulk_chunk_width EQUAL 256 OR NOT bulk_caller_backed OR
      NOT bulk_binding STREQUAL "checked_static_connection" OR
      NOT extension_links STREQUAL "sched_flow::core" OR NOT relocated_extension OR

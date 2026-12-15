@@ -12,6 +12,10 @@
                 "sched_flow::io", "sched_flow::hosted", "sched_flow::cpu",
                 "sched_flow::extensions"@try_schedule_target@@linux_uring_target@@runtime_target@@transport_target@@execution_targets@],
   "public_headers": ["sched-flow/version.hpp", "sched-flow/memory.hpp",
+                     "sched-flow/memory/adaptive.hpp", "sched-flow/memory/cache_budget.hpp",
+                     "sched-flow/memory/execution.hpp", "sched-flow/memory/object_pool.hpp",
+                     "sched-flow/memory/region.hpp", "sched-flow/memory/resource.hpp",
+                     "sched-flow/memory/vector.hpp", "sched-flow/memory/worker.hpp",
                      "sched-flow/stop_token.hpp", "sched-flow/execution.hpp",
                      "sched-flow/flow.hpp", "sched-flow/hosted.hpp",
                      "sched-flow/io.hpp", "sched-flow/net.hpp",
@@ -120,7 +124,8 @@
       "independent_arena_service": @arena_linux_support@,
       "native_linux_arena_backend": @arena_linux_support@,
       "caller_backed": true,
-      "exceptions": false
+      "exceptions": false,
+      "exception_enabled_sources": ["adaptive.cpp", "cache_budget.cpp", "resource.cpp", "worker.cpp"]
     },
     "FLOW": {
       "facilities": ["lease_bound_dag", "fixed_frontier", "sealed_root_gate",

@@ -1,5 +1,6 @@
 #include <sched-flow/cpu.hpp>
 
+#include <concepts>
 #include <cstdio>
 #include <optional>
 
@@ -27,6 +28,20 @@ template <class Error> struct receiver {
 template <class Error>
 bool rejects_wrong_pool(cpu::vector_scheduler scheduler,
                         cpu::kernel_handle kernel) {
+  using sender = decltype(cpu::dispatch(scheduler, kernel, {}));
+
+  using error_signature = ex::set_error_t(cpu::dispatch_error);
+
+  using signatures =
+      ex::completion_signatures<ex::set_value_t(), ex::set_stopped_t(),
+                                error_signature>;
+
+  using discovered = ex::completion_signatures_of_t<sender>;
+
+  static_assert(std::same_as<discovered, signatures>);
+
+  static_assert(ex::receiver_of<receiver<Error>, signatures>);
+
   observation outcome;
   auto operation = ex::connect(cpu::dispatch(scheduler, kernel, {}),
                                receiver<Error>{&outcome});

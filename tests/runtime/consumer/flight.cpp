@@ -340,6 +340,14 @@ template <class Error> struct self_wait_receiver {
 };
 
 template <class Error> void check_self_wait(sf::runtime &runtime) noexcept {
+  using sender = decltype(runtime.when_quiescent());
+  using error_signature = ex::set_error_t(sf::runtime_error);
+  using signatures =
+      ex::completion_signatures<ex::set_value_t(), error_signature>;
+  using discovered = ex::completion_signatures_of_t<sender>;
+  static_assert(std::same_as<discovered, signatures>);
+  static_assert(ex::receiver_of<self_wait_receiver<Error>, signatures>);
+
   unsigned deliveries = 0;
   auto operation = ex::connect(runtime.when_quiescent(),
                                self_wait_receiver<Error>{&deliveries});

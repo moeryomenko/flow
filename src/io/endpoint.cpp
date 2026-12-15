@@ -119,7 +119,10 @@ auto parse_ipv6(std::string_view text, ipv6_address &address) noexcept -> bool {
       return false;
     }
 
-    std::ranges::copy_backward(std::span{tail}.first(*count), words.end());
+    auto const tail_start = words.size() - *count;
+    for (std::size_t i = 0; i < *count; ++i) {
+      words[tail_start + i] = tail[i];
+    }
   }
 
   for (std::size_t i = 0; i < words.size(); ++i) {

@@ -1,14 +1,9 @@
 string(JSON public_headers GET "${features}" public_headers)
-string(JSON normalized_wait GET "${features}" correction_ids 4)
-string(JSON child_optional GET "${features}" correction_ids 5)
 string(JSON wait_facilities GET "${features}" partial_modules WAIT facilities)
-string(JSON wait_without_exceptions GET "${features}"
-  partial_modules WAIT exceptions_disabled_forms 1)
+manifest_list(wait_without_exceptions partial_modules WAIT exceptions_disabled_forms)
 if(NOT public_headers MATCHES "\"sched-flow/sync_wait.hpp\"" OR
-   NOT normalized_wait STREQUAL "ERR-C06" OR
-   NOT child_optional STREQUAL "ERR-C07" OR
    NOT wait_facilities MATCHES "\"sync_wait_with_variant\"" OR
-   NOT wait_without_exceptions STREQUAL "error_free_nothrow_wait")
+   NOT "error_free_nothrow_wait" IN_LIST wait_without_exceptions)
   message(FATAL_ERROR "Unexpected installed WAIT manifest")
 endif()
 

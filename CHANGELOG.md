@@ -2,6 +2,32 @@
 
 ## Unreleased
 
+### Upgrade from 0.x to 1.0
+
+- Rebuild the library and every consumer translation unit against the same
+  installation, using a single C++ standard library per binary interface.
+  The hosted and v2 `run_loop` storage layouts and private v2 wait-assist ABI
+  changed during 0.x development.
+- Query runtime backing size and alignment again with the same configuration
+  passed to startup. Recompute sizes for checked caller-backed connections
+  from the installed headers. Replace backing if those requirements changed.
+- The 1.x source compatibility contract covers documented public declarations
+  and supported forms. Designated aggregate initializers use the documented
+  field names. The contract preserves existing members and defaults and
+  permits trailing defaulted members. Aggregate decomposition that depends on
+  the number of members and binary layouts can require coordinated changes.
+- Feature manifests, flow descriptions, kernel manifests and the provider
+  interface carry separate versions. Within a schema version, existing fields
+  retain their meaning and optional data may be added where that schema
+  permits it. Use the version-specific decoder for strict benchmark evidence
+  formats.
+- The [C task-provider ABI v1](docs/api/provider.md) covers the versioned entry
+  point, manifest, ownership and callback lifetime. Load a matching provider
+  and keep it available through registration and the last retained callback.
+- The package now exposes explicit `COMPONENTS core` and lists the installed
+  public memory headers in the feature manifest. The package includes its
+  Apache 2.0 license text.
+
 - Reject inferred v2 awaitable connections when the predicted value
   completion under the connection promise disagrees with the advertised
   signature. This also covers the direct sender fallback in

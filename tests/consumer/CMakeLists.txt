@@ -16,7 +16,11 @@ if(DEFINED producer_libdir)
     set(sched-flow_DIR "${CMAKE_PREFIX_PATH}/${expected_package_dir}")
   endif()
 endif()
-find_package(sched-flow CONFIG REQUIRED COMPONENTS cpu)
+find_package(sched-flow CONFIG REQUIRED)
+if(NOT TARGET sched_flow::core)
+  message(FATAL_ERROR "The base package did not import sched_flow::core")
+endif()
+find_package(sched-flow CONFIG REQUIRED COMPONENTS core cpu)
 set(package_components hosted extensions io)
 if(expect_try_schedule)
   list(APPEND package_components try_schedule)
@@ -59,16 +63,11 @@ endif()
 
 file(READ "${sched-flow_FEATURE_MANIFEST}" features)
 file(READ "${sched-flow_TOOLCHAIN_MANIFEST}" toolchain)
+include(package-inventory.cmake)
 string(JSON library_version GET "${features}" library_version)
 string(JSON status GET "${features}" implementation_status)
 string(JSON profile_revision GET "${features}" profile_revision)
-string(JSON profile_count LENGTH "${features}" enabled_profiles)
-string(JSON static_profile GET "${features}" enabled_profiles 0)
-string(JSON module_count LENGTH "${features}" enabled_modules)
-string(JSON stop_module GET "${features}" enabled_modules 0)
-string(JSON queue_module GET "${features}" enabled_modules 1)
 string(JSON queue_backed GET "${features}" queue caller_backed)
-string(JSON cleanup_module GET "${features}" enabled_modules 2)
 string(JSON cleanup_facilities GET "${features}" partial_modules CLEANUP facilities)
 string(JSON cleanup_static GET "${features}" partial_modules CLEANUP static_forms)
 string(JSON public_headers GET "${features}" public_headers)
@@ -84,101 +83,72 @@ foreach(facility IN ITEMS write_env unstoppable finally finally_always with_reso
     message(FATAL_ERROR "Missing CLEANUP facility or STATIC form: ${facility}")
   endif()
 endforeach()
-string(JSON stop_correction GET "${features}" correction_ids 0)
-string(JSON stop_header GET "${features}" public_headers 2)
-string(JSON execution_header GET "${features}" public_headers 3)
+manifest_list(corrections correction_ids)
+require_same_names("execution correction IDs" "${corrections}"
+  "ERR-C01;ERR-C02;ERR-C03;ERR-C04;ERR-C05;ERR-C06;ERR-C07")
+manifest_list(execution_facility_names partial_modules execution facilities)
+foreach(expected IN ITEMS leaf_protocol domains environment_queries completion_signature_transforms)
+  if(NOT expected IN_LIST execution_facility_names)
+    message(FATAL_ERROR "Missing installed execution facility: ${expected}")
+  endif()
+endforeach()
 string(JSON execution_facilities GET "${features}" partial_modules execution facilities)
-string(JSON execution_leaf GET "${execution_facilities}" 0)
-string(JSON execution_domains GET "${execution_facilities}" 1)
-string(JSON execution_queries GET "${execution_facilities}" 2)
-string(JSON execution_signatures GET "${execution_facilities}" 3)
 string(JSON execution_profile_basis GET "${features}" partial_modules execution profile_basis)
-string(JSON execution_amendment GET "${features}" partial_modules execution profile_amendment_ids 0)
-string(JSON execution_typed_discovery GET "${features}" partial_modules execution profile_amendment_ids 1)
-string(JSON read_env_correction GET "${features}" correction_ids 3)
+manifest_list(execution_amendments partial_modules execution profile_amendment_ids)
+require_same_names("execution amendments" "${execution_amendments}" "A1;A2")
 string(JSON inline_static_forms GET "${features}" partial_modules execution static_forms)
+manifest_list(static_form_names partial_modules execution static_forms)
 set(expected_inline_facilities just just_error just_stopped read_env then upon_error upon_stopped sender_adaptor_closure)
-set(facility_index 4)
-set(static_index 0)
 foreach(expected IN LISTS expected_inline_facilities)
-  string(JSON facility GET "${execution_facilities}" "${facility_index}")
-  string(JSON static_form GET "${inline_static_forms}" "${static_index}")
-  if(NOT facility STREQUAL expected OR NOT static_form STREQUAL expected)
+  if(NOT expected IN_LIST execution_facility_names OR NOT expected IN_LIST static_form_names)
     message(FATAL_ERROR "Missing inline sender facility or STATIC form: ${expected}")
   endif()
-  math(EXPR facility_index "${facility_index} + 1")
-  math(EXPR static_index "${static_index} + 1")
 endforeach()
-string(JSON hosted_header GET "${features}" public_headers 5)
-string(JSON loop_stop_correction GET "${features}" correction_ids 1)
-string(JSON loop_finish_correction GET "${features}" correction_ids 2)
 string(JSON hosted_manual_clock GET "${features}" partial_modules HOSTED manual_clock)
-string(JSON hosted_static_loop GET "${features}" partial_modules HOSTED static_forms 2)
-string(JSON erased_header GET "${features}" public_headers 8)
+manifest_list(hosted_static_forms partial_modules HOSTED static_forms)
+manifest_list(hosted_facilities partial_modules HOSTED facilities)
+manifest_list(hosted_modes partial_modules HOSTED agent_modes)
 string(JSON erased_caller_backed GET "${features}" partial_modules ERASED caller_backed)
-string(JSON erased_no_exceptions GET "${features}" partial_modules ERASED exceptions_disabled_forms 0)
-string(JSON hosted_fixed_pool GET "${features}" partial_modules HOSTED facilities 3)
-string(JSON hosted_fixed_mode GET "${features}" partial_modules HOSTED agent_modes 1)
-string(JSON provider_count LENGTH "${features}" providers)
+manifest_list(erased_no_exceptions partial_modules ERASED exceptions_disabled_forms)
 string(JSON compiler_id GET "${toolchain}" compiler id)
 string(JSON compiler_version GET "${toolchain}" compiler version)
 string(JSON all_configurations GET "${toolchain}" producer_probe all_build_configurations)
 string(JSON std_expected GET "${toolchain}" producer_probe std_expected)
-set(expected_module_count 3)
+set(expected_modules stop QUEUE CLEANUP)
 if(expect_bulk)
-  math(EXPR expected_module_count "${expected_module_count} + 1")
+  list(APPEND expected_modules BULK)
 endif()
+manifest_list(modules enabled_modules)
+require_same_names("enabled modules" "${modules}" "${expected_modules}")
 if(NOT library_version STREQUAL sched-flow_VERSION OR
-   NOT status STREQUAL "partial-implementation" OR
-   NOT profile_revision STREQUAL "1.1" OR NOT static_profile STREQUAL "STATIC" OR
-   NOT module_count EQUAL expected_module_count OR NOT stop_module STREQUAL "stop" OR
-   NOT queue_module STREQUAL "QUEUE" OR NOT queue_backed OR
-   NOT cleanup_module STREQUAL "CLEANUP" OR
-   NOT public_headers MATCHES "\"sched-flow/ext/queue.hpp\"" OR
-   NOT public_headers MATCHES "\"sched-flow/ext/cleanup.hpp\"" OR
-   NOT stop_correction STREQUAL "ERR-C02" OR NOT stop_header STREQUAL "sched-flow/stop_token.hpp" OR
-   NOT execution_header STREQUAL "sched-flow/execution.hpp" OR
-   NOT execution_leaf STREQUAL "leaf_protocol" OR
-   NOT execution_domains STREQUAL "domains" OR
-   NOT execution_queries STREQUAL "environment_queries" OR
-   NOT execution_signatures STREQUAL "completion_signature_transforms" OR
+   NOT status STREQUAL "partial-implementation" OR NOT profile_revision STREQUAL "1.1" OR
+   NOT queue_backed OR
    NOT execution_profile_basis STREQUAL "R10-NC23" OR
-   NOT execution_amendment STREQUAL "A1" OR
-   NOT execution_typed_discovery STREQUAL "A2" OR
-   NOT read_env_correction STREQUAL "ERR-C01" OR
-   NOT hosted_header STREQUAL "sched-flow/hosted.hpp" OR
-   NOT loop_stop_correction STREQUAL "ERR-C03" OR
-   NOT loop_finish_correction STREQUAL "ERR-C04" OR
-   NOT hosted_manual_clock STREQUAL "explicit" OR
-   NOT hosted_static_loop STREQUAL "run_loop.get_static_scheduler" OR
-   NOT erased_header STREQUAL "sched-flow/ext/erased.hpp" OR
-   NOT erased_caller_backed OR NOT erased_no_exceptions STREQUAL "checked_connection" OR
-   NOT hosted_fixed_pool STREQUAL "fixed_thread_pool" OR
-   NOT hosted_fixed_mode STREQUAL "fixed-thread-pool-owned" OR
+   NOT hosted_manual_clock STREQUAL "explicit" OR NOT "run_loop.get_static_scheduler" IN_LIST hosted_static_forms OR
+   NOT erased_caller_backed OR NOT "checked_connection" IN_LIST erased_no_exceptions OR
+   NOT "fixed_thread_pool" IN_LIST hosted_facilities OR NOT "fixed-thread-pool-owned" IN_LIST hosted_modes OR
    NOT compiler_id STREQUAL CMAKE_CXX_COMPILER_ID OR
    NOT compiler_version STREQUAL CMAKE_CXX_COMPILER_VERSION OR NOT all_configurations OR
    NOT std_expected)
   message(FATAL_ERROR "Unexpected installed package manifests")
 endif()
 
+manifest_list(profiles enabled_profiles)
+manifest_list(providers providers)
 if(expect_try_schedule)
-  string(JSON try_profile GET "${features}" enabled_profiles 1)
-  string(JSON try_provider GET "${features}" providers 0)
-  string(JSON targets GET "${features}" targets)
-  string(JSON try_header GET "${features}" public_headers 9)
+  require_same_names("enabled profiles" "${profiles}" "STATIC;TRY-SCHEDULE")
+  require_same_names("enabled providers" "${providers}" "linux_x86_64_signal_slot")
   string(JSON try_token GET "${features}" partial_modules TRY-SCHEDULE stop_token)
   string(JSON try_receiver GET "${features}" partial_modules TRY-SCHEDULE receiver)
   string(JSON try_capacity GET "${features}" partial_modules TRY-SCHEDULE capacity_per_slot)
   if(NOT TARGET sched_flow::try_schedule OR NOT sched-flow_try_schedule_FOUND
-     OR NOT profile_count EQUAL 2 OR NOT provider_count EQUAL 1
-     OR NOT try_profile STREQUAL "TRY-SCHEDULE" OR NOT try_provider STREQUAL "linux_x86_64_signal_slot"
-     OR NOT targets MATCHES "\"sched_flow::try_schedule\"" OR NOT try_header STREQUAL "sched-flow/try_schedule.hpp"
      OR NOT try_token STREQUAL "never_stop_token" OR NOT try_receiver STREQUAL "signal_schedule_receiver"
      OR NOT try_capacity EQUAL 1)
     message(FATAL_ERROR "The installed TRY-SCHEDULE capability does not match the selected provider")
   endif()
 else()
-  if(NOT profile_count EQUAL 1 OR provider_count OR TARGET sched_flow::try_schedule
+  require_same_names("enabled profiles" "${profiles}" "STATIC")
+  if(providers OR TARGET sched_flow::try_schedule
      OR sched-flow_try_schedule_FOUND OR features MATCHES "TRY-SCHEDULE|try_schedule")
     message(FATAL_ERROR "A package without the signal provider advertises TRY-SCHEDULE")
   endif()
@@ -409,10 +379,6 @@ target_compile_options(consumer-cleanup-no-exceptions PRIVATE
   "$<$<CXX_COMPILER_FRONTEND_VARIANT:MSVC>:/EHs-;/EHc->"
 )
 
-string(JSON split_correction GET "${features}" correction_ids 6)
-if(NOT split_correction STREQUAL "ERR-C05")
-  message(FATAL_ERROR "Missing installed split environment correction")
-endif()
 foreach(expected IN ITEMS split when_all when_all_with_variant bulk)
   string(FIND "${execution_facilities}" "\"${expected}\"" facility_offset)
   if(facility_offset EQUAL -1)
@@ -488,12 +454,12 @@ target_compile_options(consumer-time-no-exceptions PRIVATE
   "$<$<CXX_COMPILER_FRONTEND_VARIANT:MSVC>:/EHs-;/EHc->"
 )
 
-string(JSON handoff_facility GET "${features}" partial_modules HAND facilities 0)
+manifest_list(handoff_facilities partial_modules HAND facilities)
 string(JSON handoff_static_forms LENGTH "${features}" partial_modules HAND static_forms)
 string(JSON handoff_exceptions GET "${features}" partial_modules HAND exceptions)
 get_target_property(extension_headers sched_flow::extensions HEADER_SET)
 if(NOT public_headers MATCHES "\"sched-flow/ext/handoff.hpp\"" OR
-   NOT handoff_facility STREQUAL "deliver_on_preserving" OR handoff_static_forms OR
+   NOT handoff_facilities STREQUAL "deliver_on_preserving" OR handoff_static_forms OR
    NOT handoff_exceptions)
   message(FATAL_ERROR "Unexpected installed handoff capabilities")
 endif()

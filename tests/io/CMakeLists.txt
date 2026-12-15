@@ -222,12 +222,12 @@ endforeach()
 
 get_property(consumer_multi_config GLOBAL PROPERTY GENERATOR_IS_MULTI_CONFIG)
 add_test(NAME sched-flow.io-installed-consumer
-  COMMAND "${CMAKE_COMMAND}"
+  COMMAND "${CMAKE_COMMAND}" -Devidence_suite=io
+    "-Devidence_python=${Python3_EXECUTABLE}"
     "-Dproducer_build=${PROJECT_BINARY_DIR}"
     "-Dproducer_libdir=${CMAKE_INSTALL_LIBDIR}"
     "-Dexpect_linux_uring=${SCHED_FLOW_BUILD_URING}"
     "-Dconsumer_named_uring=${SCHED_FLOW_TEST_NAMED_URING}"
-    -Dconsumer_verbose=ON
     -Dconsumer_parallel=2
     "-Dconsumer_source=${CMAKE_CURRENT_SOURCE_DIR}/consumer"
     "-Dtest_root=${CMAKE_CURRENT_BINARY_DIR}"

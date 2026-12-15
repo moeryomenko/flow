@@ -1,4 +1,10 @@
 option(SCHED_FLOW_TEST_NAMED_URING "Require the A3 named Linux io_uring tests" OFF)
+find_package(Python3 3.10 REQUIRED COMPONENTS Interpreter)
+add_test(NAME sched-flow.ctest-evidence
+  COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/test-ctest-evidence.py"
+    "${CMAKE_COMMAND}" "${CMAKE_CTEST_COMMAND}")
+set_tests_properties(sched-flow.ctest-evidence PROPERTIES LABELS unit TIMEOUT 20)
+
 include(UringBaseline.cmake)
 if(TARGET sched-flow-linux-uring)
   configure_file(io/baseline.hpp.in "${PROJECT_BINARY_DIR}/tests/uring-fixture/baseline.hpp" @ONLY)
@@ -66,7 +72,8 @@ set_tests_properties(sched-flow.version PROPERTIES LABELS unit TIMEOUT 10)
 
 get_property(consumer_multi_config GLOBAL PROPERTY GENERATOR_IS_MULTI_CONFIG)
 add_test(NAME sched-flow.installed-consumer
-  COMMAND "${CMAKE_COMMAND}"
+  COMMAND "${CMAKE_COMMAND}" -Devidence_suite=core
+    "-Devidence_python=${Python3_EXECUTABLE}"
     "-Dproducer_build=${PROJECT_BINARY_DIR}"
     "-Dproducer_libdir=${CMAKE_INSTALL_LIBDIR}"
     "-Dconsumer_source=${CMAKE_CURRENT_SOURCE_DIR}/consumer"
@@ -76,6 +83,10 @@ add_test(NAME sched-flow.installed-consumer
     "-Dtry_schedule_audit_script=${try_schedule_audit_script}"
     "-Dexpect_try_schedule=${SCHED_FLOW_ENABLE_TRY_SCHEDULE}"
     "-Dexpect_bulk=${SCHED_FLOW_ENABLE_BULK}"
+    "-Dexpect_linux_uring=$<TARGET_EXISTS:sched-flow-linux-uring>"
+    "-Dexpect_runtime=$<TARGET_EXISTS:sched-flow-runtime>"
+    "-Dexpect_transport=$<TARGET_EXISTS:sched-flow-transport>"
+    "-Dexpect_execution=$<TARGET_EXISTS:sched-flow-execution>"
     "-Dtest_root=${CMAKE_CURRENT_BINARY_DIR}"
     "-Dgenerator=${CMAKE_GENERATOR}"
     "-Dgenerator_platform=${CMAKE_GENERATOR_PLATFORM}"
@@ -93,8 +104,9 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CMAKE_SIZEOF_VOID_P EQUAL 8 AND
   include(CheckCXXSymbolExists)
   check_cxx_symbol_exists(__GLIBC__ "features.h" static_audit_glibc)
   if(static_audit_glibc)
-    add_test(NAME sched-flow.static-installed-consumer
-      COMMAND "${CMAKE_COMMAND}"
+add_test(NAME sched-flow.static-installed-consumer
+      COMMAND "${CMAKE_COMMAND}" -Devidence_suite=static
+        "-Devidence_python=${Python3_EXECUTABLE}"
         "-Dproducer_build=${PROJECT_BINARY_DIR}"
         "-Dproducer_libdir=${CMAKE_INSTALL_LIBDIR}"
         "-Dconsumer_source=${CMAKE_CURRENT_SOURCE_DIR}/static"
@@ -109,7 +121,6 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CMAKE_SIZEOF_VOID_P EQUAL 8 AND
         "-Dexpect_runtime=$<TARGET_EXISTS:sched-flow-runtime>"
         "-Dconsumer_named_uring=${SCHED_FLOW_TEST_NAMED_URING}"
         -Dconsumer_parallel=2
-        -Dconsumer_verbose=ON
         -P "${CMAKE_CURRENT_SOURCE_DIR}/installed-consumer.cmake")
     set_tests_properties(sched-flow.static-installed-consumer PROPERTIES
       LABELS "consumer;static" TIMEOUT 120)
@@ -126,7 +137,10 @@ if(CMAKE_GENERATOR MATCHES "^Ninja" AND
    CMAKE_CXX_COMPILER_ID MATCHES "^(GNU|Clang|AppleClang)$" AND
    CMAKE_CXX_COMPILER_FRONTEND_VARIANT STREQUAL "GNU" AND NOT CMAKE_CROSSCOMPILING)
   add_test(NAME sched-flow.package-configurations
-    COMMAND "${CMAKE_COMMAND}"
+    COMMAND "${CMAKE_COMMAND}" -Devidence_suite=package-configurations
+      "-Devidence_python=${Python3_EXECUTABLE}"
+      "-Dproducer_build=${PROJECT_BINARY_DIR}"
+      "-Dconfig=$<CONFIG>"
       "-Dproject_source=${PROJECT_SOURCE_DIR}"
       "-Dtest_root=${CMAKE_CURRENT_BINARY_DIR}"
       "-Dcompiler=${CMAKE_CXX_COMPILER}"

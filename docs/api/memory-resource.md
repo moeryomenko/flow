@@ -1,5 +1,13 @@
 # Memory resources
 
+The compiled memory target enables exceptions for `adaptive.cpp`,
+`cache_budget.cpp`, `resource.cpp` and `worker.cpp` to support the hosted
+allocation and setup contracts. The remaining memory source files use the
+target's exceptions-disabled mode. The installed target keeps those compiler
+options private. The manifest's `MEMORY.exceptions` field describes the
+caller-backed forms and `MEMORY.exception_enabled_sources` lists the hosted
+translation units.
+
 `<sched-flow/memory/resource.hpp>` defines the independent resource API in
 `sched_flow::memory`. `lifetime`, `domain`, `latency_class`, and
 `allocation_properties` are advisory hints; they do not extend lifetimes or

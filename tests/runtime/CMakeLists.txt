@@ -72,7 +72,8 @@ add_subdirectory(consumer/provider)
 
 get_property(consumer_multi_config GLOBAL PROPERTY GENERATOR_IS_MULTI_CONFIG)
 add_test(NAME sched-flow.runtime-installed-consumer
-  COMMAND "${CMAKE_COMMAND}"
+  COMMAND "${CMAKE_COMMAND}" -Devidence_suite=runtime
+    "-Devidence_python=${Python3_EXECUTABLE}"
     "-Dproducer_build=${PROJECT_BINARY_DIR}"
     "-Dproducer_libdir=${CMAKE_INSTALL_LIBDIR}"
     "-Dconsumer_source=${CMAKE_CURRENT_SOURCE_DIR}/consumer"
@@ -92,7 +93,8 @@ set_tests_properties(sched-flow.runtime-installed-consumer
   PROPERTIES LABELS consumer TIMEOUT 120)
 
 add_test(NAME sched-flow.runtime-provider-installed
-  COMMAND "${CMAKE_COMMAND}"
+  COMMAND "${CMAKE_COMMAND}" -Devidence_suite=runtime-provider
+    "-Devidence_python=${Python3_EXECUTABLE}"
     "-Dproducer_build=${PROJECT_BINARY_DIR}"
     "-Dproducer_libdir=${CMAKE_INSTALL_LIBDIR}"
     "-Dconsumer_source=${CMAKE_CURRENT_SOURCE_DIR}/consumer/provider"

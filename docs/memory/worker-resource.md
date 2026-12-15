@@ -7,11 +7,14 @@ A successful `bind` establishes one exclusive owner session on the calling threa
 Any thread may call `deallocate` once for a live allocation after object destruction. The owner returns its own blocks directly; other threads publish remotely. The directory guard protects metadata through publication; its slab mutex provides release/acquire synchronization with collection. Publication linearizes when the block joins the pending list; reuse is possible only after collection. Retiring does not invalidate the directory or outstanding blocks. `collect(max_blocks, max_slabs)` is owner-only and bounds blocks and slab records per call. A successor can collect after retirement; callers must schedule repeated maintenance for progress. Zero budgets do no work. Collection, publication, binding, retirement, and slab refill may block; nonempty local slab allocation performs no global lookup, lock, atomic read-modify-write, syscall, or metadata allocation. Refills may make system calls. Deallocation allocates no metadata. Equality is resource identity. ABI stability is not promised.
 
 While a worker is bound, only its owner can insert or remove entries in
-its slab directory. A live block keeps its entry valid through the return.
-The owner can therefore look up that entry without taking the directory
-mutex. Remote publishers keep the shared directory guard until publication
-finishes. Reclamation still requires an empty slab and exclusive directory
-access.
+its slab directory. An outstanding allocation keeps its entry valid for
+the owner's direct lookup. After the last decrement, the exclusive owner
+session protects the entry and backing until the block reaches its local
+free list. The session must retire before a different thread can reclaim or
+adopt the heap. Remote publishers hold the directory guard until publication
+finishes. A detached batch stays outstanding until the owner accounts for
+its blocks. Reclamation needs both an empty slab and exclusive directory
+access, so a held guard can defer erasure and reuse after collection.
 
 ## Shared cache budget
 

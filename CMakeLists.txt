@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 4.4)
-project(SchedFlow VERSION 0.2.0 LANGUAGES CXX)
+project(SchedFlow VERSION 1.0.0 LANGUAGES CXX)
 
 option(SCHED_FLOW_ENABLE_TRY_SCHEDULE "Build the audited signal scheduling provider" OFF)
 option(SCHED_FLOW_ENABLE_COMPILER "Build the optional Clang recipe analyzer" OFF)

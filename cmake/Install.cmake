@@ -326,3 +326,5 @@ install(
     "${package_build_dir}/toolchain.json"
   DESTINATION "${package_dir}"
 )
+install(FILES "${PROJECT_SOURCE_DIR}/LICENSE"
+  DESTINATION "${CMAKE_INSTALL_DATADIR}/licenses/sched-flow")

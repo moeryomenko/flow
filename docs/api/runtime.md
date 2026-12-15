@@ -66,7 +66,8 @@ completed kernel during the notification tail.
 
 `runtime_config::cpu_policy` selects worker placement at startup. The default,
 `runtime_cpu_policy::single_cpu`, uses the explicitly selected CPU and the
-agent counts above. The other policies require `runtime_owned` mode.
+agent counts above. This starts one CPU worker in `runtime_owned` mode.
+The other policies require `runtime_owned` mode.
 
 - `one_worker_per_core` takes one logical CPU from each selected physical
   core. It prefers `cpu` for its core and then the lowest selected CPU
@@ -74,6 +75,13 @@ agent counts above. The other policies require `runtime_owned` mode.
 - `one_worker_per_logical_cpu` starts a worker on each selected logical CPU.
   Siblings share one active-work permit per physical core in both policies.
   Workers on distinct cores can execute concurrently.
+
+With an effective affinity set of two SMT siblings, `single_cpu` and
+`one_worker_per_core` each select one CPU worker. `one_worker_per_logical_cpu`
+selects both siblings and limits active work to one physical-core permit.
+With two distinct cores, both opt-in policies select two workers. Worker
+selection and the cap of 256 workers are independent of the runtime's four
+managed operation slots.
 
 An empty `allowed_worker_cpus` uses the intersection of online CPUs and
 the caller's effective affinity. An explicit set must contain `cpu` and

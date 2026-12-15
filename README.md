@@ -4,6 +4,8 @@ Sched-Flow is a C++23 scheduling library in development. The core package
 provides the version header, build manifests, [stop-token support], the
 [sender/receiver leaf protocol], and [caller-driven execution resources].
 The full R10-NC23, HOSTED, and STATIC profiles are not implemented yet.
+The [integrated Linux qualification profile](docs/release-profile.md) lists
+the intended release surface, the tests required for it, and its limits.
 
 Compose lazy work with pipes. This example uses `sched_flow::core` and
 waits on the calling thread.
@@ -32,6 +34,8 @@ the runtime provider and returns 77 for unsupported native I/O.
 
 Use CMake 4.4 or newer (the verified 4.4 patch release is 4.4.5), Ninja, and
 a GCC or Clang toolchain with C++23 `std::expected`, exceptions, and RTTI.
+The configure probe also checks the actual C++23 headers and the example
+above. First-party tests use Python 3.10 or newer for CTest evidence checks.
 
 ```sh
 cmake --preset gcc
@@ -48,6 +52,32 @@ directory.
 
 The [optional Clang recipe analyzer](docs/compiler.md) generates checked
 flow and built-in kernel descriptions from annotated C++23.
+
+### Retain CTest evidence
+
+The installed consumer tests save their configure and build output, available
+compile database, CTest registration, JUnit and command exit codes under
+`<build>/test-evidence`. To retain reports elsewhere, set
+`SCHED_FLOW_TEST_EVIDENCE_DIR` to an absolute directory outside the temporary
+consumer builds. Each test invocation uses its own directory.
+
+For a qualification run, select the expected test names before execution and
+audit the outer CTest report and its installed consumers together. For example,
+this run checks the core and its nested nonstandard-layout installation.
+
+```sh
+python3 -B tests/ctest-evidence.py --build-dir build/gcc \
+  --output "$PWD/build/evidence-gcc-core" \
+  --filter '^sched-flow[.](installed-consumer|package-configurations)$' \
+  --require sched-flow.installed-consumer \
+  --require sched-flow.package-configurations
+```
+
+Use a fresh output directory for each run. Add one `--require` per mandatory
+test or pass a file with one name per line using `--require-file`. For an
+explicitly out-of-profile test, pass `--allow-skip NAME REASON`
+to retain the skip and its reason in the verdict. The runner checks child
+reports independently of the outer CTest exit code.
 
 ## Format C and C++ sources
 
@@ -186,7 +216,8 @@ the new path. If your chosen `CMAKE_INSTALL_LIBDIR` is outside CMake's
 standard package search paths, set `sched-flow_DIR` to the installed
 directory containing `sched-flow-config.cmake`.
 `sched_flow::core` propagates C++23, the public include path, and the CMake
-Threads target. It has no compiled objects.
+Threads target. It has no compiled objects. You can also request it with
+`find_package(sched-flow CONFIG REQUIRED COMPONENTS core)`.
 
 For [first-party C++26 execution](docs/api/execution-v2.md), configure with
 `-DSCHED_FLOW_ENABLE_EXECUTION=ON`, request the `execution` component,
@@ -241,6 +272,11 @@ Tests install the package, move the prefix, and then configure, build and run
 an external consumer. This runtime test requires a native toolchain.
 First-party tests use `-Wall -Wextra -Wpedantic` with GNU-style drivers and
 `/W4` with MSVC-style drivers, with warnings treated as errors.
+
+## License
+
+Sched-Flow packages are distributed under the [Apache License 2.0](LICENSE).
+Files with separate license notices retain their stated terms.
 
 [stop-token support]: docs/api/stop_token.md
 [sender/receiver leaf protocol]: docs/api/execution.md
