@@ -1019,7 +1019,7 @@ class quiescence_sender {
                          std::optional<runtime_error> error) noexcept {
       auto &receiver = static_cast<operation *>(context)->receiver_;
       if (error)
-        execution::set_error(std::move(receiver), *error);
+        execution::set_error(std::move(receiver), std::move(*error));
       else
         execution::set_value(std::move(receiver));
     }

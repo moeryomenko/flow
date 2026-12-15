@@ -327,6 +327,26 @@ struct wait_receiver {
   }
 };
 
+template <class Error> struct self_wait_receiver {
+  using receiver_concept = ex::receiver_t;
+  unsigned *deliveries;
+
+  void set_value() && noexcept { check(false); }
+
+  void set_error(Error error) && noexcept {
+    check(error == sf::runtime_error::self_dependency);
+    ++*deliveries;
+  }
+};
+
+template <class Error> void check_self_wait(sf::runtime &runtime) noexcept {
+  unsigned deliveries = 0;
+  auto operation = ex::connect(runtime.when_quiescent(),
+                               self_wait_receiver<Error>{&deliveries});
+  ex::start(operation);
+  check(deliveries == 1);
+}
+
 struct schedule_receiver {
   using receiver_concept = ex::receiver_t;
   int *result;
@@ -334,10 +354,10 @@ struct schedule_receiver {
   void set_value() && noexcept {
     if (self) {
       check(self->join() == sf::runtime_join::would_deadlock);
-      auto observer =
-          ex::connect(self->when_quiescent(), wait_receiver{result});
-      ex::start(observer);
-      check(*result == -2);
+      using error = sf::runtime_error;
+      check_self_wait<error &&>(*self);
+      check_self_wait<error>(*self);
+      check_self_wait<const error &>(*self);
     }
     *result = 1;
   }
