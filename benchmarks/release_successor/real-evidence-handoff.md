@@ -114,3 +114,14 @@ An observation is eligible only when the independent verifier can reproduce
 its derivation with all required events and the correct population. Until
 the owner and custodian approve the real procedure and that verifier accepts
 its output, report PERF-01 and G4 as unresolved.
+
+## Linux 7.3 series qualification
+
+The Linux qualification amendment changes the source specification digest.
+Keep the v2 preflight, manifest and methodology on their historical spec
+binding. For real data, submit a separately versioned successor procedure
+with the amended digest and require owner and custodian approval before
+freezing its phase manifests. Record the actual kernel release, build and
+capabilities in each reservation and paired run. A functional result from
+another 7.3 patch release cannot be substituted for an authorized lab
+observation. Retain the existing metrics, thresholds, order and sample sizes.

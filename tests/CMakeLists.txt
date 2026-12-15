@@ -1,4 +1,4 @@
-option(SCHED_FLOW_TEST_NAMED_URING "Require the A3 named Linux io_uring tests" OFF)
+option(SCHED_FLOW_TEST_NAMED_URING "Run the named Linux 7.3 io_uring tests" OFF)
 find_package(Python3 3.10 REQUIRED COMPONENTS Interpreter)
 add_test(NAME sched-flow.ctest-evidence
   COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/test-ctest-evidence.py"
@@ -7,7 +7,7 @@ set_tests_properties(sched-flow.ctest-evidence PROPERTIES LABELS unit TIMEOUT 20
 
 include(UringBaseline.cmake)
 if(TARGET sched-flow-linux-uring)
-  configure_file(io/baseline.hpp.in "${PROJECT_BINARY_DIR}/tests/uring-fixture/baseline.hpp" @ONLY)
+  configure_uring_fixture("${PROJECT_BINARY_DIR}/tests/uring-device-fixture/baseline.hpp")
 endif()
 if(SCHED_FLOW_TEST_NAMED_URING AND
    (NOT TARGET sched-flow-runtime OR NOT SCHED_FLOW_LIBURING_VERSION STREQUAL uring_baseline_liburing OR
@@ -17,6 +17,12 @@ endif()
 if(SCHED_FLOW_TEST_NAMED_URING)
   require_named_uring("${SCHED_FLOW_LIBURING_VERSION}")
 endif()
+if(TARGET sched-flow-linux-uring)
+  configure_uring_fixture("${PROJECT_BINARY_DIR}/tests/uring-fixture/baseline.hpp")
+endif()
+add_test(NAME sched-flow.uring-baseline-selection
+  COMMAND "${CMAKE_COMMAND}" -P "${CMAKE_CURRENT_SOURCE_DIR}/test-uring-baseline.cmake")
+set_tests_properties(sched-flow.uring-baseline-selection PROPERTIES LABELS unit TIMEOUT 20)
 
 add_subdirectory(stop)
 add_subdirectory(execution)

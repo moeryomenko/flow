@@ -1,0 +1,17 @@
+cmake_minimum_required(VERSION 4.4)
+include("${CMAKE_CURRENT_LIST_DIR}/UringBaseline.cmake")
+
+function(expect_match expected machine release liburing)
+  named_uring_platform_matches("${machine}" "${release}" "${liburing}" actual)
+  if(NOT actual STREQUAL expected)
+    message(FATAL_ERROR "Expected ${expected} for ${machine} ${release} with liburing ${liburing}")
+  endif()
+endfunction()
+
+expect_match(TRUE x86_64 7.3 2.15)
+expect_match(TRUE x86_64 7.3.6-arch1-2 2.15)
+expect_match(TRUE x86_64 7.3.98-custom+local 2.15)
+expect_match(FALSE x86_64 7.30.0 2.15)
+expect_match(FALSE x86_64 7.4.0 2.15)
+expect_match(FALSE aarch64 7.3.9 2.15)
+expect_match(FALSE x86_64 7.3.9 2.14)

@@ -30,7 +30,7 @@ elseif(evidence_suite STREQUAL "static")
         list(APPEND required_tests "static.runtime-${mode}-named")
       else()
         list(APPEND allowed_skip_args --allow-skip "static.runtime-${mode}-named"
-          "The exact-build named io_uring profile was not selected")
+          "The named Linux 7.3 io_uring profile was not selected")
       endif()
     endforeach()
     foreach(phase IN ITEMS cancel-pressure fixed-cpu-first dispatch-stop-first

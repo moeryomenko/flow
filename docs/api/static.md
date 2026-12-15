@@ -434,9 +434,9 @@ bundle; the probe does not count mappings inside liburing or thread stack
 allocations inside the OS.
 
 The installed tests exercise capability-only and explicit development
-startup with the configured liburing version. For named cases, provision
-the [A3 qualification fixture](../platforms/lab-inventory.md#polling-profile-qualification),
-configure with `-DSCHED_FLOW_TEST_NAMED_URING=ON`, and run
-`ctest --preset gcc -L '^named-uring$' -V`. Test provisioning checks the
-tuple and supplies it to the caller-driven and runtime-owned cases. Both
+startup with the configured liburing version. For named cases, use
+x86-64 Linux 7.3 with liburing 2.15, configure with
+`-DSCHED_FLOW_TEST_NAMED_URING=ON`, and run
+`ctest --preset gcc -L '^named-uring$' -V`. Test provisioning records the
+running kernel identity and supplies it to the caller-driven and runtime-owned cases. Both
 complete the same audited workloads without the development override.

@@ -74,7 +74,7 @@ if(TARGET sched-flow-linux-uring)
     # Built here; run only inside the private guest with its disposable disk.
     add_executable(sched-flow-uring-device-guest iopoll-vm/device.cpp)
     target_include_directories(sched-flow-uring-device-guest PRIVATE
-      "${PROJECT_SOURCE_DIR}/src/io/uring" "${PROJECT_BINARY_DIR}/tests/uring-fixture")
+      "${PROJECT_SOURCE_DIR}/src/io/uring" "${PROJECT_BINARY_DIR}/tests/uring-device-fixture")
     target_link_libraries(sched-flow-uring-device-guest PRIVATE
       sched-flow-linux-uring PkgConfig::SchedFlowLiburing
       sched-flow-operation-control Threads::Threads)

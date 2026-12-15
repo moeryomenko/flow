@@ -16,7 +16,7 @@ interface is documented in the [FILE reference](../../../docs/api/files.md).
 The installed feature manifest lists the liburing dependency and provider
 options. The [lab inventory](../../../docs/platforms/lab-inventory.md)
 records the tested tuples, observations, and remaining qualification work.
-On the provisioned A3 host, run the named ring, relocated FILE and NET
+On x86-64 Linux 7.3 with liburing 2.15, run the named ring, relocated FILE and NET
 consumers, and both installed STATIC modes together:
 
 ```shell
@@ -238,7 +238,7 @@ authorized range during the command.
 
 `sched-flow.uring-poll-config` checks invalid options and incorrect pins
 without opening a ring. With `SCHED_FLOW_TEST_NAMED_URING=ON`, the normal
-and SQPOLL cases run against the exact named release/build. Invoke
+and SQPOLL cases use the host release and build recorded at configure time. Invoke
 `sched-flow-files-test` separately with
 `poll-normal`, `poll-sqpoll`, or `poll-iopoll`, and with no suffix, `-batch`,
 `-workers`, or `-batch-workers`, followed by `RELEASE BUILD` for a named

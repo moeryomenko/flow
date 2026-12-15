@@ -78,8 +78,10 @@ documented no-effects failure and complete retirement.
 
 ### Polling profile qualification
 
-The tested A3 tuple is x86-64 `7.3.6-arch1-2`,
+The original A3 observation used x86-64 `7.3.6-arch1-2`,
 `#1 SMP PREEMPT_DYNAMIC Sat, 28 Nov 2026 21:15:57 +0000`, liburing `2.15`.
+Current named native qualification accepts the x86-64 Linux 7.3 series
+with the same liburing version and records the actual release and build.
 The [named FILE probes](../../src/io/uring/README.md#optional-profile-probes)
 use process-owned regular files. Normal and SQPOLL rows run natively on
 the XFS workspace; the IOPOLL rows run in the guest described below.

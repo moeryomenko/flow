@@ -98,7 +98,7 @@ Later draft changes, including different marker names and completion-domain rule
 | `MEMORY` | Required | Shared arena/lease ownership, reservations, accounting and reclamation |
 | `CPU` | Required in integrated Linux build | One TS/VES fabric and managed admission |
 | `IO` and `NET` | Required in integrated Linux build | Resource-bound operations and portable network value types |
-| `LINUX-URING-7.3` | Required Linux provider baseline | Selected interface subset, runtime feature checks, exact-build validation (§23) |
+| `LINUX-URING-7.3` | Required Linux provider baseline | Selected interface subset, runtime feature checks, Linux 7.3 series qualification (§23) |
 | `BULK` | Optional | Policy-bearing P3481R1-derived operations |
 | `QUEUE` | Optional public module | P0260R19-derived bounded queue contract |
 | `ERASED` | Optional | Explicit type-erased protocol boundaries |
@@ -1100,6 +1100,14 @@ Amendment A3 replaces the Linux 6.12 qualification target with the native x86-64
 Amendment A4 permits POLL, NET (including zero-copy receive), and DEVICE qualification in a virtual machine running the A3 kernel build and liburing version. Name the guest configuration, virtual device and driver in the evidence. A passing guest test suffices for the tested configuration; a physical fixture is not required. Exercise the provider through the guest kernel: for zero-copy receive verify delivery and release before reuse, and for DEVICE verify command and range authorization and effects on disposable virtual media. Model-only results and capability checks alone do not establish these behaviors. Record VM measurements as such. This changes the fixture requirement, not the performance gates or the coverage required by §28.
 
 Amendment A6 confines the A3/A4 host and guest identities to qualification tests and their evidence. The library and its installed package must not require or embed that machine, kernel build, device path, serial, model or fixture geometry. Provider startup must check the capabilities required by the selected mode and honor any explicit caller pin against the running system. Exact-build validation of a named qualification run remains the responsibility of that run. Enabling a supported mode is not certification on an untested system. The private native DEVICE provider must require an explicitly authorized target, command and range and retain its target and release checks. The disposable-media harness must select and validate the actual fixture before authorizing any discard. The accepted POLL implementation may be integrated independently of the historical performance verdicts; those verdicts remain unchanged.
+
+Amendment A7 selects the Linux 7.3 kernel series on x86-64 for named native
+qualification with liburing 2.15. The test runner records the actual kernel
+release and build and uses those values to exercise explicit caller pins.
+Each result applies to the kernel and capabilities observed in that run.
+The recorded A3 host and A4 guest results retain their original fixture
+identities. Optional devices and guest workloads retain their fixture checks.
+Runtime capability checks and the frozen performance thresholds still apply.
 
 The owner creates and initializes its ring. The normal profile uses `SINGLE_ISSUER` and `DEFER_TASKRUN`, with disabled-then-enabled setup when needed for complete registration before exposure. It requires the selected no-drop completion capability. Mandatory operations are probed for the enabled service families.
 
