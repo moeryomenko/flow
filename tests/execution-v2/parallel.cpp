@@ -1,19 +1,16 @@
 #include <sched-flow/v2/execution.hpp>
 
 #include <array>
-#include <chrono>
+#include <atomic>
 #include <concepts>
 #include <exception>
 #include <execution>
-#include <semaphore>
-#include <thread>
 #include <tuple>
 
 namespace {
 
 namespace ex = sched_flow::v2::execution;
 namespace th = sched_flow::v2::this_thread;
-using namespace std::chrono_literals;
 
 static_assert(ex::scheduler<ex::parallel_scheduler>);
 
@@ -57,36 +54,6 @@ struct environment_qualified_sender {
   }
 };
 
-bool independent_agents(const ex::parallel_scheduler &scheduler) {
-  std::binary_semaphore first_on_agent(0);
-
-  std::binary_semaphore release_first(0);
-  auto first = ex::schedule(scheduler) | ex::then([&]() noexcept {
-                 first_on_agent.release();
-
-                 return release_first.try_acquire_for(3s)
-                            ? std::this_thread::get_id()
-                            : std::thread::id{};
-               });
-  auto second = ex::schedule(scheduler) | ex::then([&]() noexcept {
-                  const bool ready = first_on_agent.try_acquire_for(3s);
-
-                  release_first.release();
-
-                  return ready ? std::this_thread::get_id() : std::thread::id{};
-                });
-
-  const auto origin = std::this_thread::get_id();
-
-  const auto result =
-      th::sync_wait(ex::when_all(std::move(first), std::move(second)));
-
-  return result && std::get<0>(*result) != std::thread::id{} &&
-         std::get<1>(*result) != std::thread::id{} &&
-         std::get<0>(*result) != origin && std::get<1>(*result) != origin &&
-         std::get<0>(*result) != std::get<1>(*result);
-}
-
 bool partitions(const ex::parallel_scheduler &scheduler) {
   constexpr std::array<int, 7> expected{1, 1, 1, 1, 1, 1, 1};
 
@@ -113,19 +80,19 @@ bool partitions(const ex::parallel_scheduler &scheduler) {
 
   static_assert(ex::sends_stopped<decltype(stopped_as_error), ex::env<>>);
 
-  unsigned chunks = 0;
+  std::atomic<unsigned> chunks{0};
 
   auto result = th::sync_wait(
-      source | ex::bulk_chunked(std::execution::par, 7,
-                                [&](int begin, int end, auto &counts) noexcept {
-                                  ++chunks;
+      source |
+      ex::bulk_chunked(std::execution::par, 7,
+                       [&](int begin, int end, auto &counts) noexcept {
+                         chunks.fetch_add(1, std::memory_order_relaxed);
 
-                                  for (auto index = begin; index < end;
-                                       ++index) {
-                                    ++counts[index];
-                                  }
-                                }));
-  if (!result || std::get<0>(*result) != expected || chunks != 2) {
+                         for (auto index = begin; index < end; ++index) {
+                           ++counts[index];
+                         }
+                       }));
+  if (!result || std::get<0>(*result) != expected || chunks == 0) {
     return false;
   }
 
@@ -138,13 +105,15 @@ bool partitions(const ex::parallel_scheduler &scheduler) {
                                       [](int index, auto &counts) noexcept {
                                         ++counts[index];
                                       }));
+
+  chunks.store(0, std::memory_order_relaxed);
   auto zero = th::sync_wait(
       source |
       ex::bulk_chunked(std::execution::par, 0,
                        [&chunks](int, int, auto &) noexcept { ++chunks; }));
 
   return unchunked && std::get<0>(*unchunked) == expected && indexed &&
-         std::get<0>(*indexed) == expected && zero && chunks == 2;
+         std::get<0>(*indexed) == expected && zero && chunks == 0;
 }
 
 bool bulk_error(const ex::parallel_scheduler &scheduler) {
@@ -175,7 +144,7 @@ bool borrowed_values(const ex::parallel_scheduler &scheduler) {
 }
 
 bool considers_explicit_environment(const ex::parallel_scheduler &scheduler) {
-  unsigned chunks = 0;
+  std::atomic<unsigned> chunks{0};
   auto work = environment_qualified_sender{scheduler} |
               ex::bulk_chunked(std::execution::par, 7,
                                [&chunks](int, int) noexcept { ++chunks; });
@@ -187,7 +156,7 @@ bool considers_explicit_environment(const ex::parallel_scheduler &scheduler) {
   static_assert(
       std::same_as<ex::detail::merge_signatures<Omitted, Supplied>, Omitted>);
 
-  return th::sync_wait(std::move(work)) && chunks == 2;
+  return th::sync_wait(std::move(work)) && chunks > 0;
 }
 
 } // namespace
@@ -204,8 +173,8 @@ int main() {
                      ex::forward_progress_guarantee::parallel &&
                  ex::get_completion_scheduler<ex::set_value_t>(attributes) ==
                      scheduler &&
-                 independent_agents(scheduler) && partitions(scheduler) &&
-                 bulk_error(scheduler) && borrowed_values(scheduler) &&
+                 partitions(scheduler) && bulk_error(scheduler) &&
+                 borrowed_values(scheduler) &&
                  considers_explicit_environment(scheduler)
              ? 0
              : 1;

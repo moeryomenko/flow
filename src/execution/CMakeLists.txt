@@ -24,7 +24,7 @@ endif()
 
 find_package(Threads REQUIRED)
 
-add_library(sched-flow-execution STATIC parallel-scheduler.cpp)
+add_library(sched-flow-execution STATIC parallel-scheduler.cpp parallel-pool.cpp)
 add_library(sched_flow::execution ALIAS sched-flow-execution)
 set_target_properties(sched-flow-execution PROPERTIES
   EXPORT_NAME execution CXX_EXTENSIONS OFF CXX_SCAN_FOR_MODULES OFF
@@ -33,7 +33,9 @@ target_compile_features(sched-flow-execution PRIVATE cxx_std_23 INTERFACE cxx_st
 target_compile_options(sched-flow-execution PRIVATE
   "$<$<CXX_COMPILER_FRONTEND_VARIANT:GNU>:-Wall;-Wextra;-Wpedantic>"
   "$<$<CXX_COMPILER_FRONTEND_VARIANT:MSVC>:/W4>")
-target_link_libraries(sched-flow-execution PUBLIC Threads::Threads)
+target_link_libraries(sched-flow-execution
+  PUBLIC Threads::Threads
+  PRIVATE sched_flow::hosted)
 target_sources(sched-flow-execution
   PUBLIC
     FILE_SET HEADERS
@@ -64,6 +66,7 @@ target_sources(sched-flow-execution
       "${PROJECT_SOURCE_DIR}/include/sched-flow/detail/execution/task.hpp"
       "${PROJECT_SOURCE_DIR}/include/sched-flow/detail/execution/transitions.hpp"
       "${PROJECT_SOURCE_DIR}/include/sched-flow/detail/execution/variants.hpp"
+      "${PROJECT_SOURCE_DIR}/include/sched-flow/detail/execution/wait-assist.hpp"
       "${PROJECT_SOURCE_DIR}/include/sched-flow/detail/execution/wait.hpp"
 )
 

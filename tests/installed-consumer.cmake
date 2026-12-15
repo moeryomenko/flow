@@ -38,6 +38,10 @@ if(DEFINED execution_example_source)
   file(COPY_FILE "${execution_example_source}"
     "${work_dir}/${consumer_directory}/example.cpp")
 endif()
+if(DEFINED execution_replacement_source)
+  file(COPY_FILE "${execution_replacement_source}"
+    "${work_dir}/${consumer_directory}/parallel-replacement.cpp")
+endif()
 
 set(try_schedule_arg)
 if(DEFINED expect_try_schedule)

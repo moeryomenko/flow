@@ -1,13 +1,19 @@
 #pragma once
 
 #include <sched-flow/detail/execution/protocol.hpp>
+#include <sched-flow/detail/execution/wait-assist.hpp>
 #include <sched-flow/detail/hosted-work.hpp>
 
+#include <chrono>
 #include <condition_variable>
 #include <exception>
 #include <mutex>
 #include <type_traits>
 #include <utility>
+
+namespace sched_flow::v2::this_thread {
+struct sync_wait_t;
+}
 
 namespace sched_flow::v2::execution {
 
@@ -187,37 +193,7 @@ public:
 
   auto get_scheduler() noexcept { return scheduler_handle{this}; }
 
-  void run() noexcept {
-    std::unique_lock lock(mutex_);
-
-    if (driver_entered_) {
-      std::terminate();
-    }
-
-    driver_entered_ = true;
-
-    if (state_ == phase::starting) {
-      state_ = phase::running;
-    }
-
-    for (;;) {
-      changed_.wait(lock, [this] {
-        return !ready_.empty() || state_ == phase::finishing;
-      });
-
-      auto *next = ready_.pop();
-      if (next == nullptr) {
-        state_ = phase::finished;
-        return;
-      }
-
-      lock.unlock();
-
-      next->execute(*next);
-
-      lock.lock();
-    }
-  }
+  void run() noexcept { drive(nullptr); }
 
   void finish() noexcept {
     const std::lock_guard lock(mutex_);
@@ -232,7 +208,54 @@ public:
   }
 
 private:
+  friend struct sched_flow::v2::this_thread::sync_wait_t;
+
   enum class phase { starting, running, finishing, finished };
+
+  void drive(const detail::wait_assist *assist) noexcept {
+    std::unique_lock lock(mutex_);
+
+    if (driver_entered_) {
+      std::terminate();
+    }
+
+    driver_entered_ = true;
+
+    if (state_ == phase::starting) {
+      state_ = phase::running;
+    }
+
+    const auto ready = [this] {
+      return !ready_.empty() || state_ == phase::finishing;
+    };
+
+    for (;;) {
+      if (auto *next = ready_.pop()) {
+        lock.unlock();
+
+        next->execute(*next);
+
+        lock.lock();
+      } else if (state_ == phase::finishing) {
+        state_ = phase::finished;
+        return;
+      }
+
+      if (assist == nullptr) {
+        changed_.wait(lock, ready);
+      } else if (state_ != phase::finishing) {
+        // Alternate one delegated item with one local item when both are
+        // ready. A delegated callback can post to, or finish, this loop.
+        lock.unlock();
+
+        const bool progressed = assist->help_one(assist->agent);
+
+        lock.lock();
+        if (!progressed)
+          changed_.wait_for(lock, std::chrono::microseconds(50), ready);
+      }
+    }
+  }
 
   void push(work &item) noexcept {
     const std::lock_guard lock(mutex_);

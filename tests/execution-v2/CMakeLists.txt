@@ -77,6 +77,7 @@ add_test(NAME sched-flow.execution.installed-consumer
     "-Dproducer_libdir=${CMAKE_INSTALL_LIBDIR}"
     "-Dconsumer_source=${CMAKE_CURRENT_SOURCE_DIR}/consumer"
     "-Dexecution_example_source=${PROJECT_SOURCE_DIR}/examples/execution.cpp"
+    "-Dexecution_replacement_source=${CMAKE_CURRENT_SOURCE_DIR}/parallel-replacement.cpp"
     "-Dtest_root=${CMAKE_CURRENT_BINARY_DIR}"
     "-Dgenerator=${CMAKE_GENERATOR}"
     "-Dgenerator_platform=${CMAKE_GENERATOR_PLATFORM}"

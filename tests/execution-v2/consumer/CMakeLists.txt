@@ -26,14 +26,16 @@ get_target_property(core_features sched_flow::core INTERFACE_COMPILE_FEATURES)
 get_target_property(new_features sched_flow::execution INTERFACE_COMPILE_FEATURES)
 get_target_property(new_links sched_flow::execution INTERFACE_LINK_LIBRARIES)
 get_target_property(hosted_links sched_flow::execution_hosted INTERFACE_LINK_LIBRARIES)
+get_target_property(hosted_features sched_flow::hosted INTERFACE_COMPILE_FEATURES)
 if(NOT core_features STREQUAL "cxx_std_23" OR NOT new_features STREQUAL "cxx_std_26" OR
-   NOT new_links STREQUAL "Threads::Threads" OR
+   NOT new_links STREQUAL "Threads::Threads;$<LINK_ONLY:sched_flow::hosted>" OR
+   "cxx_std_26" IN_LIST hosted_features OR
    NOT hosted_links STREQUAL "sched_flow::execution;sched_flow::hosted")
   message(FATAL_ERROR "Unexpected profile usage requirements")
 endif()
 
 enable_testing()
-foreach(case IN ITEMS external example parallel)
+foreach(case IN ITEMS external example parallel parallel-replacement)
   add_executable("${case}" "${case}.cpp")
   target_link_libraries("${case}" PRIVATE sched_flow::execution)
   set_target_properties("${case}" PROPERTIES CXX_EXTENSIONS OFF)

@@ -118,7 +118,7 @@ struct sync_wait_t {
         std::forward<S>(source),
         detail::wait_receiver<detail::wait_tuple<S>>{&state});
     execution::start(operation);
-    state.loop.run();
+    state.loop.drive(execution::detail::current_wait_assist);
     if (state.error) {
       std::rethrow_exception(std::move(state.error));
     }

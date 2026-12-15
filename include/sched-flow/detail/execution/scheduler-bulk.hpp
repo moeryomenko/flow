@@ -10,7 +10,10 @@
 #include <cstddef>
 #include <exception>
 #include <functional>
+#include <limits>
 #include <mutex>
+#include <optional>
+#include <stdexcept>
 #include <tuple>
 #include <type_traits>
 #include <utility>
@@ -100,6 +103,7 @@ class parallel_bulk_operation
   using E = env_of_t<R>;
   using Input = predecessor_receiver<parallel_bulk_operation, E>;
   using Bulk = std::remove_cvref_t<decltype(std::declval<Data>().bulk)>;
+  using Function = typename Bulk::function_type;
   using Shape = typename Bulk::shape_type;
   using Scheduler =
       std::remove_cvref_t<decltype(std::declval<Data>().scheduler)>;
@@ -114,9 +118,20 @@ class parallel_bulk_operation
       Backend::always_partition ||
       std::same_as<Policy, std::execution::parallel_policy> ||
       std::same_as<Policy, std::execution::parallel_unsequenced_policy>;
+  static constexpr bool trivial_copy =
+      std::is_trivially_copyable_v<Function> &&
+      std::is_trivially_copy_constructible_v<Function> &&
+      std::is_trivially_constructible_v<Function, Function &>;
+  struct no_copy_lock {};
 
-  std::size_t work_size() const noexcept {
+  auto work_size() const noexcept -> std::optional<std::size_t> {
     const auto shape = bulk_.shape;
+    if constexpr (std::numeric_limits<Shape>::digits >
+                  std::numeric_limits<std::size_t>::digits) {
+      if (shape > static_cast<Shape>(std::numeric_limits<std::size_t>::max()))
+        return std::nullopt;
+    }
+
     const auto size = shape > Shape{} ? static_cast<std::size_t>(shape) : 0;
 
     return parallelize || size == 0 ? size : std::size_t{1};
@@ -129,7 +144,8 @@ public:
   parallel_bulk_operation(Child &&child, D &&data, Receiver &&receiver)
       : Base(std::forward<Receiver>(receiver)),
         bulk_(std::forward<D>(data).bulk),
-        prepared_(Backend::prepare(data.scheduler, work_size(), *this, Form)),
+        prepared_(Backend::prepare(data.scheduler, work_size().value_or(0),
+                                   *this, Form)),
         child_(execution::connect(std::forward<Child>(child), Input{this})) {}
 
   parallel_bulk_operation(parallel_bulk_operation &&) = delete;
@@ -142,7 +158,11 @@ public:
     if constexpr (!std::same_as<Channel, set_value_t>) {
       Base::complete(channel, std::forward<A>(args)...);
     } else {
+      const auto size = work_size();
       try {
+        if (!size)
+          throw std::length_error("bulk shape exceeds backend index space");
+
         arguments_.template emplace<decayed_tuple<A...>>(
             std::forward<A>(args)...);
       } catch (...) {
@@ -150,8 +170,7 @@ public:
         return;
       }
 
-      Backend::template start<Form>(prepared_, work_size(), *this,
-                                    this->storage_);
+      Backend::template start<Form>(prepared_, *size, *this, this->storage_);
     }
   }
 
@@ -159,8 +178,12 @@ private:
   void execute(std::size_t begin, std::size_t end) noexcept override {
     try {
       auto callable = [&] {
-        const std::lock_guard lock(callable_mutex_);
-        return bulk_.function;
+        if constexpr (trivial_copy) {
+          return bulk_.function;
+        } else {
+          const std::lock_guard lock(callable_mutex_);
+          return bulk_.function;
+        }
       }();
       std::visit(
           [&](auto &packet) {
@@ -190,11 +213,16 @@ private:
           },
           arguments_);
     } catch (...) {
-      const std::lock_guard lock(callable_mutex_);
+      const std::lock_guard lock(error_mutex_);
       if (!error_) {
         error_ = std::current_exception();
       }
     }
+  }
+
+  // The backend joins every execute before entering any terminal channel.
+  void set_error(std::exception_ptr error) noexcept override {
+    Base::set_error(error_ ? std::move(error_) : std::move(error));
   }
 
   void set_value() noexcept override {
@@ -228,7 +256,9 @@ private:
   Bulk bulk_;
   Prepared prepared_;
   Packets arguments_;
-  std::mutex callable_mutex_;
+  [[no_unique_address]] std::conditional_t<trivial_copy, no_copy_lock,
+                                           std::mutex> callable_mutex_;
+  std::mutex error_mutex_;
   std::exception_ptr error_;
   connect_result_t<Child, Input> child_;
 };
