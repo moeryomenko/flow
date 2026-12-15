@@ -169,10 +169,41 @@ operation states directly.
 and propagates stopped to its continuation. A successful sender await yields
 one value or a tuple for a multi-datum success. A sender error becomes an
 exception. Stopped invokes the promise's `unhandled_stopped` hook.
-Native `co_await` in a `with_awaitable_senders` promise can resolve competing
-member and ADL operators. Signature discovery leaves those competing calls
-unresolved. An explicit `as_awaitable` member can expose a chosen awaiter
-for sender use.
+
+Native `co_await` resolves member and non-member operators together in the
+coroutine's lookup context. Sched-Flow uses separate explicit-call probes
+for automatic sender classification and signature discovery. When both
+probes succeed, discovery leaves the awaiter unresolved even if the native
+expression has a unique winner. A failed probe can hide a deleted or
+inaccessible winner or ambiguous lookup or overloads. As a result,
+`sender_in` can succeed for an operand that causes a hard error when
+`connect` instantiates the native await.
+
+For mixed overloads, expose a direct awaiter through an explicit
+`as_awaitable(Promise &)` member. The member selects the awaiter and retains
+the state it needs until resumption or destruction. With an environment,
+the fallback signatures include the exact `await_resume` result
+(`set_value_t()` for void), `set_error_t(std::exception_ptr)`, and
+`set_stopped_t()`. A customization that requires a promise can have
+dependent signatures when queried without an environment. Keep the
+advertised result and the result under the concrete connection promise
+consistent, including reference category. The connection fallback awaits
+the stored operand as an xvalue. A category-sensitive source can therefore
+advertise a different result when passed as an lvalue.
+
+An explicit sender can supply `sender_concept`, static
+`get_completion_signatures`, and member `connect`. Static signatures take
+priority over inference. `as_awaitable` honors a valid explicit member
+customization first. With mixed operators and an explicit sender protocol,
+Sched-Flow can adapt the sender in a `with_awaitable_senders` promise even
+when the raw operand would have a valid native await. An ordinary `task`
+await requires a sender.
+
+Awaitable conformance is partial. GCC 14.2 and 16.2.1 rejected the tested
+direct-await fallback with a sole non-viable ref-qualified member or
+non-member operator. Clang 19.1.7 and 23.1.7 accepted those cases. See the
+[clause inventory](execution-v2-inventory.md#awaitable-discovery) for the
+scope of discovery and connection coverage.
 
 `affine` restores completion to the receiver's start scheduler. The return
 transfer suppresses token cancellation for the schedule operation itself.

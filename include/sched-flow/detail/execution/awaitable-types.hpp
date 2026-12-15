@@ -36,6 +36,8 @@ concept has_adl_co_await =
 struct unresolved_awaiter {};
 
 template <class T> decltype(auto) get_awaiter(T &&operand) {
+  // A failed explicit probe can hide deleted or inaccessible operators or
+  // ambiguous lookup or overload resolution.
   if constexpr (has_member_co_await<T> && has_adl_co_await<T>) {
     // Neither explicit call performs the combined overload resolution of
     // co_await. Leave that resolution to an actual coroutine expression.

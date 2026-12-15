@@ -1,3 +1,37 @@
+function(check_native_await variant diagnostic)
+  set(CMAKE_TRY_COMPILE_TARGET_TYPE STATIC_LIBRARY)
+  try_compile(accepted
+    SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/native-await-fail.cpp"
+    COMPILE_DEFINITIONS "-D${variant}"
+    CMAKE_FLAGS "-DCMAKE_CXX_SCAN_FOR_MODULES=OFF"
+    CXX_STANDARD 26
+    CXX_STANDARD_REQUIRED ON
+    CXX_EXTENSIONS OFF
+    LOG_DESCRIPTION "Check native co_await: ${variant}"
+    NO_CACHE
+    OUTPUT_VARIABLE compiler_output)
+  if(diagnostic STREQUAL "")
+    if(NOT accepted)
+      message(FATAL_ERROR "${variant}: expected native co_await to compile\n${compiler_output}")
+    endif()
+  elseif(accepted OR NOT compiler_output MATCHES "native-await-fail[.]cpp[^\n]*[Ee]rror[^\n]*(${diagnostic})"
+      OR compiler_output MATCHES "internal compiler error|PLEASE submit a bug report|Stack dump")
+    message(FATAL_ERROR "${variant}: expected a native co_await diagnostic\n${compiler_output}")
+  endif()
+endfunction()
+
+check_native_await(BETTER_MEMBER "")
+check_native_await(EQUAL_RANK "[Aa]mbiguous|more than one")
+check_native_await(DELETED_MEMBER "[Dd]eleted")
+check_native_await(DELETED_ADL "[Dd]eleted")
+check_native_await(DELETED_ONLY "[Dd]eleted")
+check_native_await(PRIVATE_MEMBER "[Pp]rivate|inaccessible")
+check_native_await(INVALID_WINNER "await_ready|structure|class or union|class type")
+check_native_await(AMBIGUOUS_MEMBER "[Aa]mbiguous|multiple base")
+check_native_await(AMBIGUOUS_INHERITED "[Aa]mbiguous|more than one")
+check_native_await(AMBIGUOUS_ADL "[Aa]mbiguous|more than one")
+check_native_await(INVALID_TRANSFORM "await_transform|conversion|convert")
+
 foreach(case IN ITEMS protocol domains algorithms inline-cost transitions fan-in bulk scope coroutine
     parallel parallel-replacement)
   set(target "sched-flow-execution-${case}")

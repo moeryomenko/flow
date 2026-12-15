@@ -40,13 +40,13 @@ add. Full clause qualification is a separate milestone.
 | exec.set.error | `set_error_t`, `set_error` | detail/execution/protocol.hpp | P02 typed error, P03 invalid channel | P04 error delivery | Implemented | — |
 | exec.set.stopped | `set_stopped_t`, `set_stopped` | detail/execution/protocol.hpp | P02 void and noexcept, P03 invalid channel | P04 stopped delivery | Implemented | — |
 | exec.opstate | `operation_state_tag`, `operation_state`, `start_t`, `start` | detail/execution/protocol.hpp | P02 immovable state, P03 rvalue start | P04 start and destruction | Implemented | — |
-| exec.snd.concepts | `sender_tag`, `enable_sender`, `sender`, `sender_in`, `dependent_sender` | detail/execution/protocol.hpp | P02 opaque sender and P15 invalid and dependent senders | P01 external sender | Implemented | — |
+| exec.snd.concepts | `sender_tag`, `enable_sender`, `sender`, `sender_in`, `dependent_sender` | detail/execution/protocol.hpp | P02 opaque sender and P15 invalid and dependent senders | P01 external sender | Partial for inferred awaitables | See [Awaitable discovery](#awaitable-discovery). |
 | exec.snd.concepts | `value_types_of_t`, `error_types_of_t`, `sends_stopped` | detail/execution/protocol.hpp | P02 exact alternatives, P15 empty versus empty tuple | P05 matching channels | Implemented | — |
 | exec.snd.concepts | `tag_of_t` | detail/execution/scheduler.hpp | P14 expression, aggregate and opaque tags | P14 routing | Implemented on GCC and Clang | Structured-binding packs cover aggregate tags, including inherited and reference members. The available frontend binding-size query rejects anonymous unions and members in multiple classes before domain discovery. Compilers without the query use ordinary aggregate binding and may diagnose such a sender during instantiation. |
 | exec.snd.transform | `transform_sender` | detail/execution/domains.hpp | P14 transformed categories and invalid transforms | P14 fixed point order | Partial | Custom completion and start domain ordering covered. Cross-product of all adaptor attributes is open. |
 | exec.snd.apply | `apply_sender` | detail/execution/domains.hpp | P14 default/custom dispatch and unavailable application | P05 wait dispatch | Implemented | — |
-| exec.getcomplsigs | `get_completion_signatures`, `completion_signatures_of_t` | detail/execution/protocol.hpp | P15 explicit or absent environment, malformed result and cv/ref | P14 no execution on inspection | Partial | Awaitable deduction covers raw, ADL and promise-member cases. Ambiguity between member and free operator candidates is open. |
-| exec.connect | `connect_t`, `connect`, `connect_result_t` | detail/execution/protocol.hpp | P02 exception consistency and P03 invalid connection | P01 external sender and P04 lifetime | Implemented | Awaitable operations own frames and terminal entry may destroy them. |
+| exec.getcomplsigs | `get_completion_signatures`, `completion_signatures_of_t` | detail/execution/protocol.hpp | P15 explicit or absent environment, malformed result and cv/ref | P14 no execution on inspection | Partial | Static customization precedes inferred awaitable signatures. See [Awaitable discovery](#awaitable-discovery). |
+| exec.connect | `connect_t`, `connect`, `connect_result_t` | detail/execution/protocol.hpp | P02 exception consistency and P03 invalid connection | P01 external sender and P04 lifetime | Partial for inferred awaitables | Awaitable operations own frames and terminal entry may destroy them. See [Awaitable discovery](#awaitable-discovery). |
 | exec.just | `just_t`, `just` | detail/execution/algorithms.hpp | P02 move-only and invalid copy | P04 lazy value | Implemented | — |
 | exec.just | `just_error_t`, `just_error` | detail/execution/algorithms.hpp | P02 error argument and signature | P05 typed error recovery | Implemented | — |
 | exec.just | `just_stopped_t`, `just_stopped` | detail/execution/algorithms.hpp | P02 stopped and invalid arguments | P05 stopped recovery | Implemented | — |
@@ -82,7 +82,7 @@ add. Full clause qualification is a separate milestone.
 | exec.prop | `prop` | detail/execution/queries.hpp | P02 deduction and absent query | P02 property precedence | Implemented | — |
 | exec.env | `env` | detail/execution/queries.hpp | P02 deduction and missing query | P02 left-to-right lookup | Implemented | — |
 | exec.run.loop | `run_loop` | detail/execution/loop.hpp | P08 conditional signatures and invalid start | P08 FIFO, finite drain and retirement | Partial | See the stop lookup and stopped scheduler wording below. |
-| exec.as.awaitable | `as_awaitable_t`, `as_awaitable` | detail/execution/awaitable.hpp | P16-M7 sender and awaiter selection | P16-M7 suspend and frame lifetime | Partial | Native `co_await` resolves mixed member and ADL candidates. Standalone signature discovery rejects a pair of independently viable calls because neither expression can determine the joint overload winner. |
+| exec.as.awaitable | `as_awaitable_t`, `as_awaitable` | detail/execution/awaitable.hpp | P16-M7 sender and awaiter selection | P16-M7 suspend and frame lifetime | Partial | Explicit customization takes precedence. An explicit sender with mixed operators can use sender adaptation even if a raw native await would succeed. |
 | exec.with.awaitable.senders | `with_awaitable_senders` | detail/execution/awaitable.hpp | P16-M7 promise constraints | P16-M7 transform and stop | Implemented | — |
 | exec.affine | `affine_t`, `affine` | detail/execution/awaitable.hpp | P16-M7 valid and invalid affinity | P16-M7 scheduler restoration | Implemented | — |
 | exec.inline.scheduler | `inline_scheduler` | detail/execution/loop.hpp | P06 scheduler and signature checks | P06 no migration | Implemented | — |
@@ -96,6 +96,27 @@ add. Full clause qualification is a separate milestone.
 | stoptoken | `never_stop_token`, `inplace_stop_source`, `inplace_stop_token`, `inplace_stop_callback`, `stoppable_token`, `unstoppable_token`, `stop_callback_for_t` | detail/execution/queries.hpp | P02 native and shared token requirements, P03 invalid token | P11 callbacks and retirement | Implemented | — |
 | Sched-Flow resources | `enqueue`, `as_scheduler` | `execution/hosted.hpp`, `execution/runtime.hpp` | P03 unsupported resources and P06 query pairs | P07–P09 native outcomes | Implemented | The ordinary loop qualifies. Pool and I/O expose ordinary senders. Linux fixtures hold the actual publication gates and check one native call, its exact busy enum and its inline delivery agent. |
 | Sched-Flow resources | `submit_flow` | `execution/runtime.hpp` | P03 consuming connect only | P10 effects, cancellation and report lifetime | Partial | On a supported native host. General user-defined stop callback implementations are outside the race evidence. |
+
+## Awaitable discovery
+
+**PARTIAL—LANGUAGE QUERY UNAVAILABLE.** The N5050 `[exec.awaitable]`
+`GET-AWAITER` notation describes the transformations of an actual
+`co_await` in context. C++26 supplies no demonstrated general portable
+expression-level query for that operation.
+
+| Domain | Result |
+| --- | --- |
+| Qualified direct awaiters and explicit member `as_awaitable` returning a direct awaiter | Discovery and native connection cover exact value, void and reference results, error and stopped completion, and suspension and frame lifetime. An environment-specific customization must work with both the discovery and concrete promises. |
+| Both explicit-call probes succeed | Automatic discovery remains unresolved. Native overload resolution can choose either result, diagnose ambiguity, or select a result that fails the awaiter requirements. |
+| One or both probes fail | A deleted or inaccessible winner, ambiguous member lookup, or ambiguous overloads can escape the probes. `sender_in` may accept such invalid operands, followed by a hard error in the connection coroutine. A better exact member can also resolve an otherwise ambiguous ADL overload set. |
+| Lookup, category and promise context differ | Caller ordinary lookup can see an operator unavailable to discovery. A copied lvalue is awaited as an xvalue during connection. Customization can observe different promise environment return categories. Each can change the selected awaiter or the result. |
+| Sole non-viable member or non-member operator on an xvalue | The native rules use the operand itself. GCC 14.2 and 16.2.1 reject the tested lvalue-only operators. Clang 19.1.7 and 23.1.7 accept those cases. |
+
+The coroutine regression tests check unequal native winner types,
+explicit customization and sender adaptation, plus valid and invalid
+native expressions in isolated compile checks. The compile checks
+assert the native rules without making discovery false positives part
+of the library contract.
 
 ## Subsequent corrections and open wording
 
