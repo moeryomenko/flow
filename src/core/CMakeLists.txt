@@ -5,8 +5,6 @@ configure_file(
   @ONLY
 )
 
-find_package(Threads REQUIRED)
-
 add_library(sched-flow INTERFACE)
 add_library(sched_flow::core ALIAS sched-flow)
 set_target_properties(sched-flow PROPERTIES EXPORT_NAME core)

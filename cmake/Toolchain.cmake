@@ -1,8 +1,12 @@
 function(sched_flow_check_toolchain configuration)
   set(CMAKE_TRY_COMPILE_CONFIGURATION "${configuration}")
+  set(configuration_label "${configuration}")
+  if(configuration_label STREQUAL "")
+    set(configuration_label "<none>")
+  endif()
   if(multi_config)
     # try_compile's scratch project otherwise has only the generator defaults.
-    set(probe_flags CMAKE_FLAGS "-DCMAKE_CONFIGURATION_TYPES:STRING=${configuration}")
+    set(probe_flags "-DCMAKE_CONFIGURATION_TYPES:STRING=${configuration}")
   endif()
   set(CMAKE_CXX_STANDARD 23)
   set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -40,18 +44,33 @@ function(sched_flow_check_toolchain configuration)
         return *value;
       }
     ]=]
-    ${probe_flags}
+    CMAKE_FLAGS ${probe_flags}
+    LOG_DESCRIPTION "Sched-Flow C++23 hosted baseline (${configuration_label})"
     NO_CACHE
     OUTPUT_VARIABLE probe_output
   )
   if(NOT supports_hosted_baseline)
-    if(configuration STREQUAL "")
-      set(configuration "<none>")
-    endif()
     message(FATAL_ERROR
       "sched-flow requires C++23 std::expected, exceptions and RTTI in the "
       "producer's toolchain.\n"
-      "Rejected build configuration '${configuration}'.\n${probe_output}")
+      "Rejected build configuration '${configuration_label}'.\n${probe_output}")
+  endif()
+
+  try_compile(supports_core_contract
+    SOURCE_FROM_FILE core-contract.cpp "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/core-contract.cpp"
+    CMAKE_FLAGS ${probe_flags}
+      "-DINCLUDE_DIRECTORIES:STRING=${PROJECT_SOURCE_DIR}/include"
+    LINK_LIBRARIES Threads::Threads
+    LOG_DESCRIPTION "Sched-Flow C++23 core contract (${configuration_label})"
+    NO_CACHE
+    OUTPUT_VARIABLE probe_output
+  )
+  if(NOT supports_core_contract)
+    message(FATAL_ERROR
+      "sched-flow requires a producer toolchain that can compile its C++23 "
+      "core headers, including unstoppable_token, static forwarding queries "
+      "with non-default-constructible keys and the README sync_wait example.\n"
+      "Rejected build configuration '${configuration_label}'.\n${probe_output}")
   endif()
 
   foreach(library IN ITEMS "__GLIBCXX__;libstdc++" "_LIBCPP_VERSION;libc++"
@@ -61,7 +80,8 @@ function(sched_flow_check_toolchain configuration)
     try_compile(matches_library
       SOURCE_FROM_CONTENT stdlib.cpp
         "#include <version>\n#ifndef ${macro_name}\n#error Different standard library\n#endif\nint main() {}"
-      ${probe_flags}
+      CMAKE_FLAGS ${probe_flags}
+      LOG_DESCRIPTION "Sched-Flow ${library_name} detection (${configuration_label})"
       NO_CACHE
     )
     if(matches_library)
@@ -70,7 +90,7 @@ function(sched_flow_check_toolchain configuration)
     endif()
   endforeach()
   message(FATAL_ERROR
-    "Could not identify the C++ standard library for sched-flow configuration '${configuration}'.")
+    "Could not identify the C++ standard library for sched-flow configuration '${configuration_label}'.")
 endfunction()
 
 get_property(multi_config GLOBAL PROPERTY GENERATOR_IS_MULTI_CONFIG)

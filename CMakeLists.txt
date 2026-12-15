@@ -14,6 +14,7 @@ endif()
 
 include(GNUInstallDirs)
 include(CTest)
+find_package(Threads REQUIRED)
 
 include(cmake/Toolchain.cmake)
 add_subdirectory(src/core)
