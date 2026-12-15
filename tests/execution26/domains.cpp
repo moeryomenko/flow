@@ -3,9 +3,53 @@
 #include <array>
 #include <concepts>
 #include <memory>
+#include <tuple>
 #include <type_traits>
 #include <utility>
 #include <variant>
+
+namespace execution26_domain_test {
+
+struct tuple_tag {};
+
+struct tuple_leaf {
+  using sender_concept = sched_flow::execution26::sender_tag;
+
+  template <std::size_t Index> auto get() const noexcept {
+    if constexpr (Index == 0) {
+      return tuple_tag{};
+    } else {
+      return 42;
+    }
+  }
+};
+
+struct void_elements {
+  using sender_concept = sched_flow::execution26::sender_tag;
+
+  template <std::size_t Index> void get() const noexcept {}
+};
+
+} // namespace execution26_domain_test
+
+namespace std {
+
+template <>
+struct tuple_size<execution26_domain_test::tuple_leaf>
+    : integral_constant<size_t, 2> {};
+template <>
+struct tuple_size<execution26_domain_test::void_elements>
+    : integral_constant<size_t, 2> {};
+template <size_t Index>
+struct tuple_element<Index, execution26_domain_test::tuple_leaf> {
+  using type =
+      conditional_t<Index == 0, execution26_domain_test::tuple_tag, int>;
+};
+template <size_t Index>
+struct tuple_element<Index, execution26_domain_test::void_elements>
+    : tuple_element<Index, execution26_domain_test::tuple_leaf> {};
+
+} // namespace std
 
 namespace {
 
@@ -175,6 +219,74 @@ template <class S>
 concept has_expression_tag = requires { typename ex::tag_of_t<S>; };
 
 static_assert(!has_expression_tag<opaque_leaf>);
+static_assert(std::same_as<ex::tag_of_t<execution26_domain_test::tuple_leaf>,
+                           execution26_domain_test::tuple_tag>);
+static_assert(!has_expression_tag<execution26_domain_test::void_elements>);
+
+struct aggregate_tag {
+  template <class S>
+  constexpr auto transform_sender(ex::set_value_t, S &&source,
+                                  const ex::env<> &) const noexcept {
+    return ex::just(source.value);
+  }
+};
+
+struct aggregate_leaf {
+  using sender_concept = ex::sender_tag;
+  aggregate_tag tag;
+  int value;
+  std::unique_ptr<int> extra;
+};
+
+static_assert(std::same_as<ex::tag_of_t<aggregate_leaf>, aggregate_tag>);
+static_assert(ex::sender_in<aggregate_leaf, ex::env<>>);
+static_assert(
+    std::same_as<ex::completion_signatures_of_t<aggregate_leaf, ex::env<>>,
+                 ex::completion_signatures<ex::set_value_t(int)>>);
+
+struct aggregate_base {
+  [[no_unique_address]] aggregate_tag tag;
+  [[no_unique_address]] std::monostate ignored;
+};
+
+struct aggregate_derived : aggregate_base {
+  using sender_concept = ex::sender_tag;
+};
+
+struct aggregate_reference_tag {
+  using sender_concept = ex::sender_tag;
+  const aggregate_tag &tag;
+  int value;
+};
+
+static_assert(
+    std::same_as<ex::tag_of_t<const aggregate_derived &>, aggregate_tag>);
+static_assert(
+    std::same_as<ex::tag_of_t<aggregate_reference_tag>, aggregate_tag>);
+
+#if defined(__has_builtin)
+#if __has_builtin(__builtin_structured_binding_size)
+struct mixed_members : aggregate_base {
+  using sender_concept = ex::sender_tag;
+  int value;
+};
+
+struct union_member {
+  using sender_concept = ex::sender_tag;
+  int value;
+  union {
+    int number;
+    char code;
+  };
+};
+
+static_assert(!has_expression_tag<mixed_members>);
+static_assert(!has_expression_tag<union_member>);
+static_assert(
+    std::same_as<decltype(ex::transform_sender(mixed_members{}, ex::env<>{})),
+                 mixed_members>);
+#endif
+#endif
 static_assert(std::same_as<decltype(ex::transform_sender(
                                std::declval<opaque_leaf &>(), ex::env<>{})),
                            opaque_leaf &>);
@@ -280,7 +392,12 @@ int main() {
 
   auto consuming = increment{} | scale(2);
 
-  return domain_order() && (opaque_leaf{40} | closure).value == 42 &&
+  auto aggregate_result = sched_flow::this_thread26::sync_wait(
+      ex::transform_sender(aggregate_leaf{{}, 42, {}}, ex::env<>{}));
+
+  return domain_order() && aggregate_result &&
+                 std::get<0>(*aggregate_result) == 42 &&
+                 (opaque_leaf{40} | closure).value == 42 &&
                  (opaque_leaf{19} | closure).value == 21 &&
                  (opaque_leaf{20} | std::move(consuming)).value == 42
              ? 0

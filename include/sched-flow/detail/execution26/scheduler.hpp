@@ -27,20 +27,86 @@ concept sender = enable_sender<std::remove_cvref_t<S>> &&
 
 namespace detail {
 
+template <class Tag, class Data, class... Children> class sender_expression;
+
+template <class> struct expression_tag {};
+template <class Tag, class Data, class... Children>
+struct expression_tag<sender_expression<Tag, Data, Children...>> {
+  using type = Tag;
+};
+
+template <class T, class GetterResult>
+constexpr bool tuple_reference_initializable = std::is_convertible_v<
+    GetterResult,
+    std::conditional_t<std::is_lvalue_reference_v<GetterResult>, T &, T &&>>;
+
+template <std::size_t Index, class S> consteval bool tuple_binding_element() {
+  using Object = std::remove_reference_t<S>;
+  if constexpr (!requires { typename std::tuple_element_t<Index, Object>; }) {
+    return false;
+  } else {
+    using Element = std::tuple_element_t<Index, Object>;
+    if constexpr (requires { std::declval<S>().template get<Index>(); }) {
+      return tuple_reference_initializable<
+          Element, decltype(std::declval<S>().template get<Index>())>;
+    } else if constexpr (requires { get<Index>(std::declval<S>()); }) {
+      return tuple_reference_initializable<Element, decltype(get<Index>(
+                                                        std::declval<S>()))>;
+    } else {
+      return false;
+    }
+  }
+}
+
+template <class S, std::size_t... Indices>
+consteval bool tuple_sender_binding(std::index_sequence<Indices...>) {
+  return sizeof...(Indices) >= 2 &&
+         (tuple_binding_element<Indices, S>() && ...);
+}
+
+template <class T> consteval bool member_sender_binding() {
+#if defined(__has_builtin)
+#if __has_builtin(__builtin_structured_binding_size)
+  // A binding declared in a function body cannot report substitution failure.
+  return requires { requires __builtin_structured_binding_size(T) >= 2; };
+#endif
+#endif
+  return std::is_aggregate_v<T> && !std::is_union_v<T>;
+}
+
+template <class S> constexpr auto structured_sender_tag(S &&source) {
+  auto &&[... members] = std::forward<S>(source);
+  if constexpr (sizeof...(members) < 2) {
+    return std::type_identity<void>{};
+  } else if constexpr (requires { auto(members...[0]); }) {
+    return std::type_identity<decltype(auto(members...[0]))>{};
+  } else {
+    return std::type_identity<void>{};
+  }
+}
+
 template <class S> consteval auto sender_tag_type() {
-  if constexpr (requires { typename S::expression_tag; }) {
-    return std::type_identity<typename S::expression_tag>{};
-  } else if constexpr (requires { requires std::tuple_size<S>::value >= 2; }) {
-    return std::type_identity<
-        std::remove_cvref_t<std::tuple_element_t<0, S>>>{};
+  using Value = std::remove_cvref_t<S>;
+
+  using Object = std::remove_reference_t<S>;
+  if constexpr (requires { typename expression_tag<Value>::type; }) {
+    return std::type_identity<typename expression_tag<Value>::type>{};
+  } else if constexpr (requires { std::tuple_size<Object>::value; }) {
+    if constexpr (tuple_sender_binding<S>(
+                      std::make_index_sequence<std::tuple_size_v<Object>>{})) {
+      return decltype(structured_sender_tag(std::declval<S>())){};
+    } else {
+      return std::type_identity<void>{};
+    }
+  } else if constexpr (member_sender_binding<Object>()) {
+    return decltype(structured_sender_tag(std::declval<S>())){};
   } else {
     return std::type_identity<void>{};
   }
 }
 
 template <class S>
-using sender_tag_t =
-    typename decltype(sender_tag_type<std::remove_cvref_t<S>>())::type;
+using sender_tag_t = typename decltype(sender_tag_type<S>())::type;
 
 } // namespace detail
 

@@ -87,7 +87,14 @@ def context_for(path, known, recipe):
     # their contract requires one of the checked-in translation units.
     language = "c++-header" if path.suffix == ".hpp" else "c++"
     std = "-std=c++23"
-    if path == Path("tests/execution26/consumer/mixed.cpp"):
+    if path in {
+        Path("examples/execution26.cpp"),
+        Path("include/sched-flow/execution26.hpp"),
+        Path("src/execution26/constexpr.cpp"),
+    } or (
+        "execution26" in path.parts
+        and path.name not in {"cpu-gate.cpp", "legacy.cpp", "parallel-scheduler.cpp"}
+    ):
         std = "-std=c++26"
     flags = ["-x", language, std, "-I/src/include", f"-I/src/{BUILD}/include"]
     if "consumer" not in path.parts:
