@@ -1,5 +1,8 @@
 # STATIC profile contract
 
+The [integrated Linux qualification profile](../release-profile.md) lists the
+portable and managed STATIC tests run for a release candidate.
+
 This reference binds the caller-storage, exceptions-disabled profile in
 [Sched-Flow revision 1.1](../../specs/sched_flow.spec.md) §§3, 6, 13, 14 and
 34. STATIC uses the same execution protocol, typed outcomes, environments,
