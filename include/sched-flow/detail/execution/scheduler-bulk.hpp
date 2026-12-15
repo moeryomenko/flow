@@ -24,12 +24,33 @@ namespace sched_flow::v2::execution::detail {
 using parallel_scheduler_replacement::bulk_item_receiver_proxy;
 using parallel_scheduler_replacement::receiver_proxy;
 
+template <class Scheduler> struct scheduler_bulk_backend;
+
 template <class R, class Proxy> class parallel_receiver : public Proxy {
+  using StopBinding =
+      task_stop_binding<inplace_stop_source, stop_token_of_t<env_of_t<R>>>;
+
 public:
   template <class Receiver>
   explicit parallel_receiver(Receiver &&receiver)
       : receiver_(std::forward<Receiver>(receiver)),
         stop_(get_stop_token(get_env(receiver_))) {}
+
+  template <class Receiver, class Scheduler>
+  parallel_receiver(Receiver &&receiver, const Scheduler &)
+      : parallel_receiver(std::forward<Receiver>(receiver)) {}
+
+  template <class Receiver, class Scheduler>
+    requires requires(const Scheduler &scheduler) {
+      scheduler_bulk_backend<Scheduler>::allocate_stop_source(scheduler);
+    }
+  parallel_receiver(Receiver &&receiver, const Scheduler &scheduler)
+      : receiver_(std::forward<Receiver>(receiver)),
+        stop_(get_stop_token(get_env(receiver_)), task_stop_source_factory,
+              [&scheduler] {
+                return scheduler_bulk_backend<Scheduler>::allocate_stop_source(
+                    scheduler);
+              }) {}
 
   void set_error(std::exception_ptr error) noexcept override {
     complete(execution::set_error, std::move(error));
@@ -53,8 +74,7 @@ protected:
 
 private:
   [[no_unique_address]] R receiver_;
-  [[no_unique_address]] task_stop_binding<inplace_stop_source,
-                                          stop_token_of_t<env_of_t<R>>> stop_;
+  [[no_unique_address]] StopBinding stop_;
 };
 
 template <class... A>
@@ -93,8 +113,6 @@ consteval auto parallel_bulk_signatures(completion_signatures<Sigs...>) {
     return completion_signatures<>{};
   }
 }
-
-template <class Scheduler> struct scheduler_bulk_backend;
 
 template <bulk_form Form, class R, class Data, class Child>
 class parallel_bulk_operation
@@ -142,7 +160,7 @@ public:
 
   template <class Receiver, class D>
   parallel_bulk_operation(Child &&child, D &&data, Receiver &&receiver)
-      : Base(std::forward<Receiver>(receiver)),
+      : Base(std::forward<Receiver>(receiver), data.scheduler),
         bulk_(std::forward<D>(data).bulk),
         prepared_(Backend::prepare(data.scheduler, work_size().value_or(0),
                                    *this, Form)),

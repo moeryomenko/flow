@@ -33,7 +33,7 @@ check_native_await(AMBIGUOUS_ADL "[Aa]mbiguous|more than one")
 check_native_await(INVALID_TRANSFORM "await_transform|conversion|convert")
 
 foreach(case IN ITEMS protocol domains algorithms inline-cost transitions fan-in bulk scope coroutine
-    parallel parallel-replacement)
+    parallel parallel-replacement task-scheduler-allocator)
   set(target "sched-flow-execution-${case}")
   add_executable("${target}" "${case}.cpp")
   target_link_libraries("${target}" PRIVATE sched_flow::execution)

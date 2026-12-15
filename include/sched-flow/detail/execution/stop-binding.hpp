@@ -58,6 +58,9 @@ bound_task_stop_token(const std::shared_ptr<Source> &source) {
   return std::as_const(*source).get_token();
 }
 
+struct task_stop_source_factory_t {};
+inline constexpr task_stop_source_factory_t task_stop_source_factory{};
+
 template <class Source, class Token,
           bool Direct = std::same_as<Token, task_stop_token_t<Source>>,
           bool Never = unstoppable_token<Token>>
@@ -68,6 +71,11 @@ class task_stop_binding<Source, Token, true, Never> {
 public:
   template <class Alloc = std::allocator<Source>>
   explicit task_stop_binding(const Token &token, const Alloc & = {}) noexcept
+      : token_(token) {}
+  template <class Factory>
+    requires std::same_as<Source, inplace_stop_source>
+  task_stop_binding(const Token &token, task_stop_source_factory_t,
+                    Factory &&) noexcept
       : token_(token) {}
   Token token() const noexcept { return token_; }
   std::shared_ptr<Source> retain_source() const noexcept { return {}; }
@@ -83,6 +91,11 @@ public:
   template <class Alloc = std::allocator<Source>>
   explicit task_stop_binding(Token, const Alloc &allocator = {})
       : source_(inactive_source(allocator)), token_(initial_token(source_)) {}
+  template <class Factory>
+    requires std::same_as<Source, inplace_stop_source>
+  task_stop_binding(const Token &, task_stop_source_factory_t,
+                    Factory &&) noexcept
+      : source_{}, token_{} {}
   task_stop_token_t<Source> token() const noexcept { return token_; }
   std::shared_ptr<Source> retain_source() const noexcept {
     if constexpr (std::default_initializable<task_stop_token_t<Source>>) {
@@ -124,17 +137,32 @@ class task_stop_binding<Source, Token, false, false> {
 public:
   template <class Alloc = std::allocator<Source>>
   explicit task_stop_binding(Token token, const Alloc &allocator = {})
-      : task_stop_binding(token, token.stop_possible(), allocator) {}
+      : task_stop_binding(
+            token, token.stop_possible(),
+            [&allocator] { return std::allocate_shared<Source>(allocator); },
+            [&allocator] {
+              return inactive_task_stop_source<Source>(allocator);
+            }) {}
+
+  // The erased scheduler knows the allocator type; this binding knows Token.
+  // The factory is used synchronously and never stored in the binding.
+  template <class Factory>
+    requires std::same_as<Source, inplace_stop_source>
+  task_stop_binding(Token token, task_stop_source_factory_t, Factory &&factory)
+      : task_stop_binding(token, token.stop_possible(),
+                          std::forward<Factory>(factory),
+                          [] { return std::shared_ptr<Source>{}; }) {}
 
   task_stop_token_t<Source> token() const noexcept { return token_; }
   std::shared_ptr<Source> retain_source() const noexcept { return source_; }
   void detach() noexcept { callback_.reset(); }
 
 private:
-  template <class Alloc>
-  task_stop_binding(Token &token, bool forward, const Alloc &allocator)
-      : source_(forward ? std::allocate_shared<Source>(allocator)
-                        : inactive_task_stop_source<Source>(allocator)),
+  template <class Active, class Inactive>
+  task_stop_binding(Token &token, bool forward, Active &&active,
+                    Inactive &&inactive)
+      : source_(forward ? std::forward<Active>(active)()
+                        : std::forward<Inactive>(inactive)()),
         token_(bound_task_stop_token(source_)) {
     if (forward) {
       callback_.emplace(std::move(token), Request{source_});

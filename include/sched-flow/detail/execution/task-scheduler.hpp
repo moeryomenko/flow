@@ -40,6 +40,7 @@ struct task_schedule_state {
 
 struct task_schedule_backend {
   virtual ~task_schedule_backend() = default;
+  virtual std::shared_ptr<inplace_stop_source> allocate_stop_source() const = 0;
   virtual std::shared_ptr<task_schedule_state>
       prepare(task_schedule_receiver) const = 0;
   virtual std::shared_ptr<task_schedule_state>
@@ -180,6 +181,10 @@ public:
       : scheduler_(std::forward<S>(scheduler)),
         allocator_(std::move(allocator)) {}
 
+  std::shared_ptr<inplace_stop_source> allocate_stop_source() const override {
+    return std::allocate_shared<inplace_stop_source>(allocator_);
+  }
+
   std::shared_ptr<task_schedule_state>
   prepare(task_schedule_receiver receiver) const override {
     return std::allocate_shared<operation>(allocator_, scheduler_, receiver);
@@ -307,6 +312,11 @@ private:
 template <> struct detail::scheduler_bulk_backend<task_scheduler> {
   static constexpr bool always_partition = true;
 
+  static std::shared_ptr<inplace_stop_source>
+  allocate_stop_source(const task_scheduler &scheduler) {
+    return scheduler.backend_->allocate_stop_source();
+  }
+
   struct prepared_bulk {
     std::shared_ptr<const task_schedule_backend> scheduler;
     std::shared_ptr<task_schedule_state> operation;
@@ -343,7 +353,9 @@ class task_scheduler::schedule_sender {
     operation(std::shared_ptr<const detail::task_schedule_backend> backend,
               Receiver &&receiver)
         : receiver_(std::forward<Receiver>(receiver)),
-          stop_(get_stop_token(execution::get_env(receiver_))),
+          stop_(get_stop_token(execution::get_env(receiver_)),
+                detail::task_stop_source_factory,
+                [&backend] { return backend->allocate_stop_source(); }),
           child_(backend->prepare({this,
                                    [](void *context, bool stopped) noexcept {
                                      static_cast<operation *>(context)->deliver(
