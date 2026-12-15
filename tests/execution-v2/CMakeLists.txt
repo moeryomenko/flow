@@ -12,6 +12,27 @@ foreach(case IN ITEMS protocol domains algorithms inline-cost transitions fan-in
   set_tests_properties("sched-flow.execution.${case}" PROPERTIES LABELS unit TIMEOUT 15)
 endforeach()
 
+add_executable(sched-flow-execution-parallel-backend parallel-backend.cpp)
+target_link_libraries(sched-flow-execution-parallel-backend PRIVATE sched_flow::execution)
+set_target_properties(sched-flow-execution-parallel-backend PROPERTIES
+  CXX_EXTENSIONS OFF CXX_SCAN_FOR_MODULES OFF COMPILE_WARNING_AS_ERROR ON)
+target_compile_options(sched-flow-execution-parallel-backend PRIVATE
+  "$<$<CXX_COMPILER_FRONTEND_VARIANT:GNU>:-Wall;-Wextra;-Wpedantic>"
+  "$<$<CXX_COMPILER_FRONTEND_VARIANT:MSVC>:/W4>")
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CMAKE_SIZEOF_VOID_P EQUAL 8 AND
+   CMAKE_CXX_COMPILER_FRONTEND_VARIANT STREQUAL "GNU")
+  target_compile_definitions(sched-flow-execution-parallel-backend PRIVATE TEST_PARALLEL_FAULTS)
+  target_link_options(sched-flow-execution-parallel-backend PRIVATE
+    "LINKER:--wrap=_ZN10sched_flow9execution22hosted_parallel_access7publishERNS0_17fixed_thread_poolERNS0_20hosted_parallel_workE"
+    "LINKER:--wrap=_ZnwmSt11align_val_t")
+endif()
+foreach(case IN ITEMS coverage overlap nested nested-two nested-eight faults stress erasure)
+  add_test(NAME "sched-flow.execution.parallel-backend.${case}"
+    COMMAND sched-flow-execution-parallel-backend "${case}")
+  set_tests_properties("sched-flow.execution.parallel-backend.${case}"
+    PROPERTIES LABELS integration TIMEOUT 20)
+endforeach()
+
 target_compile_definitions(sched-flow-execution-protocol PRIVATE
   SCHED_FLOW_CHECK_CONSTEXPR)
 target_compile_definitions(sched-flow-execution-coroutine PRIVATE

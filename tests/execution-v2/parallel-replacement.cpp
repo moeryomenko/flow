@@ -1,6 +1,7 @@
 #include <sched-flow/v2/execution.hpp>
 
 #include <array>
+#include <atomic>
 #include <barrier>
 #include <cstddef>
 #include <cstdlib>
@@ -14,6 +15,7 @@
 #include <utility>
 
 namespace ex = sched_flow::v2::execution;
+namespace th = sched_flow::v2::this_thread;
 namespace replacement = ex::parallel_scheduler_replacement;
 
 namespace {
@@ -29,6 +31,7 @@ struct backend final : replacement::parallel_scheduler_backend {
   bool supported_query = false;
   bool fail_inline = false;
   unsigned calls = 0;
+  unsigned bulk_calls = 0;
 
   void schedule(replacement::receiver_proxy &receiver,
                 std::span<std::byte> storage) noexcept override {
@@ -54,22 +57,19 @@ struct backend final : replacement::parallel_scheduler_backend {
 
   void schedule_bulk_chunked(std::size_t n,
                              replacement::bulk_item_receiver_proxy &receiver,
-                             std::span<std::byte>) noexcept override {
-    if (n != 0) {
-      receiver.execute(0, n);
-    }
-
-    receiver.set_value();
+                             std::span<std::byte> storage) noexcept override {
+    bulk(n, receiver, storage, [&](std::size_t begin, std::size_t end) {
+      receiver.execute(begin, end);
+    });
   }
 
   void schedule_bulk_unchunked(std::size_t n,
                                replacement::bulk_item_receiver_proxy &receiver,
-                               std::span<std::byte>) noexcept override {
-    for (std::size_t i = 0; i != n; ++i) {
-      receiver.execute(i, i + 1);
-    }
-
-    receiver.set_value();
+                               std::span<std::byte> storage) noexcept override {
+    bulk(n, receiver, storage, [&](std::size_t begin, std::size_t end) {
+      for (auto i = begin; i != end; ++i)
+        receiver.execute(i, i + 1);
+    });
   }
 
   void drive() noexcept {
@@ -89,6 +89,36 @@ struct backend final : replacement::parallel_scheduler_backend {
         packet.receiver->set_value();
       }
     }
+  }
+
+private:
+  void bulk(std::size_t size, replacement::bulk_item_receiver_proxy &receiver,
+            std::span<std::byte> storage, auto range) noexcept {
+    ++bulk_calls;
+
+    if (storage.size() < 2)
+      std::terminate();
+
+    storage.front() = std::byte{0x5a};
+    storage.back() = std::byte{0xa5};
+
+    try {
+      if (size > 1) {
+        const auto middle = size / 2;
+        std::jthread peer([&] { range(middle, size); });
+        range(0, middle);
+      } else if (size == 1) {
+        range(0, size);
+      }
+    } catch (...) {
+      receiver.set_error(std::current_exception());
+      return;
+    }
+
+    if (storage.front() != std::byte{0x5a} || storage.back() != std::byte{0xa5})
+      std::terminate();
+
+    receiver.set_value();
   }
 };
 
@@ -224,6 +254,84 @@ bool concurrent_submissions() {
          results[1].channel == 1;
 }
 
+struct selected_sender {
+  using sender_concept = ex::sender_tag;
+  ex::parallel_scheduler scheduler;
+  unsigned result;
+
+  struct attributes {
+    ex::parallel_scheduler scheduler;
+
+    auto query(ex::get_completion_scheduler_t<ex::set_value_t>,
+               const auto &) const noexcept {
+      return scheduler;
+    }
+  };
+
+  attributes get_env() const noexcept { return {scheduler}; }
+
+  template <class Self, class... E>
+  static consteval auto get_completion_signatures() {
+    return ex::completion_signatures<ex::set_value_t(), ex::set_error_t(int),
+                                     ex::set_stopped_t()>{};
+  }
+
+  template <class R> struct operation {
+    using operation_state_concept = ex::operation_state_tag;
+    R receiver;
+    unsigned result;
+
+    void start() & noexcept {
+      if (result == 0)
+        ex::set_value(std::move(receiver));
+      else if (result == 1)
+        ex::set_error(std::move(receiver), 42);
+      else
+        ex::set_stopped(std::move(receiver));
+    }
+  };
+
+  template <class R> auto connect(R receiver) const {
+    return operation<R>{std::move(receiver), result};
+  }
+};
+
+bool bulk_dispatch() {
+  auto scheduler = ex::get_parallel_scheduler();
+
+  auto state = current.lock();
+  current.reset();
+
+  auto other = ex::get_parallel_scheduler();
+  if (scheduler == other)
+    return false;
+
+  std::array<std::atomic<unsigned>, 7> counts{};
+  auto visitor = [&](int index) noexcept { ++counts[index]; };
+
+  auto bulk = [&](unsigned result) {
+    return ex::bulk_unchunked(selected_sender{scheduler, result},
+                              std::execution::par, 7, visitor);
+  };
+  if (!th::sync_wait(bulk(0)) || state->bulk_calls != 1)
+    return false;
+
+  for (const auto &count : counts) {
+    if (count != 1)
+      return false;
+  }
+
+  if (th::sync_wait(bulk(2)) || state->bulk_calls != 1)
+    return false;
+  try {
+    static_cast<void>(th::sync_wait(bulk(1)));
+  } catch (int error) {
+    return error == 42 && state->bulk_calls == 1;
+  }
+
+  return false;
+}
+
 } // namespace
 
 auto replacement::query_parallel_scheduler_backend()
@@ -264,7 +372,7 @@ int main(int argc, char **argv) {
   }
   return submit(1) && current.expired() && submit(2) && current.expired() &&
                  submit(3) && current.expired() && concurrent_submissions() &&
-                 current.expired()
+                 current.expired() && bulk_dispatch()
              ? 0
              : 1;
 }
