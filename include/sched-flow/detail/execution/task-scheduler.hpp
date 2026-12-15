@@ -316,6 +316,8 @@ private:
 
 template <> struct detail::scheduler_bulk_backend<task_scheduler> {
   static constexpr bool always_partition = true;
+  // The typed bulk state owns its storage through allocate_shared.
+  static constexpr std::size_t scratch_bytes = 0;
 
   static std::shared_ptr<inplace_stop_source>
   allocate_stop_source(const task_scheduler &scheduler) {

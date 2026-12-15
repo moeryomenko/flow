@@ -131,6 +131,7 @@ struct parallel_resource_access {
 
 template <> struct scheduler_bulk_backend<parallel_scheduler> {
   static constexpr bool always_partition = false;
+  static constexpr std::size_t scratch_bytes = parallel_scratch_bytes;
 
   static auto prepare(const parallel_scheduler &scheduler, std::size_t,
                       bulk_item_receiver_proxy &, bulk_form) noexcept {

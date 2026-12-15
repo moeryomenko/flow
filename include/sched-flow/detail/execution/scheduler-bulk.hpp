@@ -26,11 +26,17 @@ using parallel_scheduler_replacement::receiver_proxy;
 
 template <class Scheduler> struct scheduler_bulk_backend;
 
-template <class R, class Proxy> class parallel_receiver : public Proxy {
+inline constexpr std::size_t parallel_scratch_bytes = 512;
+
+template <class R, class Proxy,
+          std::size_t ScratchBytes = parallel_scratch_bytes>
+class parallel_receiver : public Proxy {
   using StopBinding =
       task_stop_binding<inplace_stop_source, stop_token_of_t<env_of_t<R>>>;
 
 public:
+  static constexpr std::size_t scratch_bytes = ScratchBytes;
+
   template <class Receiver>
   explicit parallel_receiver(Receiver &&receiver)
       : receiver_(std::forward<Receiver>(receiver)),
@@ -70,7 +76,7 @@ protected:
     return stop_.token();
   }
 
-  alignas(std::max_align_t) std::array<std::byte, 512> storage_{};
+  alignas(std::max_align_t) std::array<std::byte, ScratchBytes> storage_{};
 
 private:
   [[no_unique_address]] R receiver_;
@@ -114,17 +120,24 @@ consteval auto parallel_bulk_signatures(completion_signatures<Sigs...>) {
   }
 }
 
+template <class Data>
+using parallel_bulk_scheduler =
+    std::remove_cvref_t<decltype(std::declval<Data>().scheduler)>;
+
+template <class R, class Data>
+using parallel_bulk_receiver = parallel_receiver<
+    R, bulk_item_receiver_proxy,
+    scheduler_bulk_backend<parallel_bulk_scheduler<Data>>::scratch_bytes>;
+
 template <bulk_form Form, class R, class Data, class Child>
-class parallel_bulk_operation
-    : private parallel_receiver<R, bulk_item_receiver_proxy> {
-  using Base = parallel_receiver<R, bulk_item_receiver_proxy>;
+class parallel_bulk_operation : private parallel_bulk_receiver<R, Data> {
+  using Base = parallel_bulk_receiver<R, Data>;
   using E = env_of_t<R>;
   using Input = predecessor_receiver<parallel_bulk_operation, E>;
   using Bulk = std::remove_cvref_t<decltype(std::declval<Data>().bulk)>;
   using Function = typename Bulk::function_type;
   using Shape = typename Bulk::shape_type;
-  using Scheduler =
-      std::remove_cvref_t<decltype(std::declval<Data>().scheduler)>;
+  using Scheduler = parallel_bulk_scheduler<Data>;
   using Backend = scheduler_bulk_backend<Scheduler>;
   using Prepared = decltype(Backend::prepare(
       std::declval<const Scheduler &>(), std::size_t{},

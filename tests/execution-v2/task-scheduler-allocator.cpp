@@ -139,6 +139,15 @@ template <class Token> struct receiver {
   }
 };
 
+template <class Scheduler>
+using scratch_receiver = ex::detail::parallel_bulk_receiver<
+    receiver<ex::never_stop_token>,
+    ex::detail::parallel_bulk_data<int, Scheduler>>;
+static_assert(scratch_receiver<ex::task_scheduler>::scratch_bytes == 0);
+static_assert(scratch_receiver<ex::parallel_scheduler>::scratch_bytes == 512);
+static_assert(sizeof(scratch_receiver<ex::task_scheduler>) <
+              sizeof(scratch_receiver<ex::parallel_scheduler>));
+
 template <class Sender, class Token>
 auto make_operation(Sender &&source, Token token, result &out) {
   using Operation = ex::connect_result_t<Sender, receiver<Token>>;
