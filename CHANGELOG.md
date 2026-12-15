@@ -2,14 +2,18 @@
 
 ## Unreleased
 
-- Add opt-in [first-party C++26 execution](docs/api/execution26.md) with an
+- Add opt-in [first-party C++26 execution](docs/api/execution-v2.md) with an
   independent sender and receiver protocol, typed composition, run loop,
   and synchronous waits. The C++26 target requires constant-evaluation
   exceptions with the selected compiler and standard library. The hosted
   component submits to the existing loop and worker pool. Native builds also
   offer I/O scheduling and managed flow submission with owning reports. The
   opt-in profile also includes policy-taking bulk, counting scopes, coroutine
-  interoperation, tasks and a replaceable parallel scheduler.
+  interoperation, tasks and a replaceable parallel scheduler. Enable it with
+  `SCHED_FLOW_ENABLE_EXECUTION` and use the `execution`, `execution_hosted`
+  and `execution_runtime` components. Its headers live under
+  `sched-flow/v2/` and its namespaces are `sched_flow::v2::execution`
+  and `sched_flow::v2::this_thread`.
 
 - Discover tags on decomposable aggregate senders, dispatch bulk through
   `task_scheduler`, and support custom task stop sources with disengaged

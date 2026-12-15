@@ -26,8 +26,9 @@ if(expect_bulk)
 endif()
 find_package(sched-flow CONFIG REQUIRED COMPONENTS ${package_components})
 
-find_package(sched-flow CONFIG REQUIRED OPTIONAL_COMPONENTS execution26 execution26_hosted)
-foreach(component IN ITEMS execution26 execution26_hosted)
+find_package(sched-flow CONFIG REQUIRED OPTIONAL_COMPONENTS
+  execution execution_hosted execution_runtime)
+foreach(component IN ITEMS execution execution_hosted execution_runtime)
   if(NOT sched-flow_${component}_FOUND)
     find_package(sched-flow CONFIG QUIET COMPONENTS ${component})
     if(sched-flow_FOUND OR TARGET sched_flow::${component})

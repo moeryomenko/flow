@@ -1,0 +1,489 @@
+#pragma once
+
+#include <sched-flow/detail/execution/let.hpp>
+#include <sched-flow/detail/execution/loop.hpp>
+
+#include <concepts>
+#include <exception>
+#include <tuple>
+#include <type_traits>
+#include <utility>
+#include <variant>
+
+namespace sched_flow::v2::execution {
+
+struct schedule_from_t {
+  template <sender S>
+  constexpr auto operator()(S &&source) const
+      noexcept(noexcept(detail::make_sender<schedule_from_t>(
+          std::monostate{}, std::forward<S>(source)))) {
+    return detail::make_sender<schedule_from_t>(std::monostate{},
+                                                std::forward<S>(source));
+  }
+
+  template <class Self, class... E> static consteval auto signatures() {
+    return get_completion_signatures<detail::expression_child_t<Self>,
+                                     detail::forwarded_environment<E>...>();
+  }
+
+  template <class Self, receiver R>
+  static constexpr auto connect(Self &&self, R &&receiver) noexcept(
+      noexcept(detail::connect_unary<detail::forwarding_policy>(
+          std::forward<Self>(self), std::forward<R>(receiver)))) {
+    return detail::connect_unary<detail::forwarding_policy>(
+        std::forward<Self>(self), std::forward<R>(receiver));
+  }
+};
+
+inline constexpr schedule_from_t schedule_from{};
+
+namespace detail {
+
+template <class Sig> struct captured_completion;
+template <class Tag, class... A> struct captured_completion<Tag(A...)> {
+  using signature = Tag(std::decay_t<A>...);
+  using packet = std::tuple<Tag, std::decay_t<A>...>;
+  static constexpr bool nothrow =
+      (std::is_nothrow_constructible_v<std::decay_t<A>, A> && ...);
+};
+
+template <class Sig> struct schedule_failure {
+  using type = completion_signatures<Sig>;
+};
+template <class... A> struct schedule_failure<set_value_t(A...)> {
+  using type = completion_signatures<>;
+};
+
+template <class... Sigs, class... Scheduled>
+consteval auto transfer_signatures(completion_signatures<Sigs...>,
+                                   completion_signatures<Scheduled...>) {
+  if constexpr ((decay_capture_signature<Sigs>::possible && ...) &&
+                count_signatures<set_value_t,
+                                 completion_signatures<Scheduled...>> == 1 &&
+                (std::same_as<set_value_t(), Scheduled> || ...)) {
+    return merge_signatures<
+        completion_signatures<typename captured_completion<Sigs>::signature...>,
+        std::conditional_t<(captured_completion<Sigs>::nothrow && ...),
+                           completion_signatures<>, exception_signature>,
+        typename schedule_failure<Scheduled>::type...>{};
+  } else {
+    throw invalid_signatures{};
+    return completion_signatures<>{};
+  }
+}
+
+template <class Sigs> struct transfer_packets;
+template <class... Sigs>
+struct transfer_packets<completion_signatures<Sigs...>> {
+  using type = std::conditional_t<
+      (captured_completion<Sigs>::nothrow && ...),
+      variant_or_empty<std::monostate,
+                       typename captured_completion<Sigs>::packet...>,
+      variant_or_empty<std::monostate,
+                       typename captured_completion<Sigs>::packet...,
+                       std::tuple<set_error_t, std::exception_ptr>>>;
+};
+
+template <class Sch>
+inline constexpr bool uniform_transfer_stops =
+    std::same_as<Sch, decltype(std::declval<run_loop &>().get_scheduler())>;
+
+template <class Sch, class Child> struct transfer_attributes {
+  Sch scheduler;
+
+  constexpr Sch query(get_completion_scheduler_t<set_value_t>) const noexcept {
+    return scheduler;
+  }
+
+  template <class... E>
+  constexpr auto query(get_completion_domain_t<set_value_t>,
+                       E &&...environments) const noexcept
+      -> decltype(get_completion_domain<set_value_t>(
+          scheduler, std::forward<E>(environments)...)) {
+    return get_completion_domain<set_value_t>(scheduler,
+                                              std::forward<E>(environments)...);
+  }
+
+private:
+  template <class E> static consteval bool uses_schedule_stop() {
+    using Fwd = forwarded_environment<E>;
+
+    using Scheduled = schedule_result_t<Sch>;
+    if constexpr (sender_in<Child, Fwd> && sender_in<Scheduled, Fwd>) {
+      return sends_stopped<Scheduled, Fwd> &&
+             (!sends_stopped<Child, Fwd> || uniform_transfer_stops<Sch>);
+    } else {
+      return false;
+    }
+  }
+
+  template <class E> static consteval bool uses_captured_stop() {
+    using Fwd = forwarded_environment<E>;
+
+    using Scheduled = schedule_result_t<Sch>;
+    if constexpr (sender_in<Child, Fwd> && sender_in<Scheduled, Fwd>) {
+      return sends_stopped<Child, Fwd> && !sends_stopped<Scheduled, Fwd>;
+    } else {
+      return false;
+    }
+  }
+
+public:
+  template <class E>
+    requires(uses_schedule_stop<E>() &&
+             requires(const Sch &sch, E &&environment) {
+               get_completion_scheduler<set_stopped_t>(
+                   sch, std::forward<E>(environment));
+             })
+  constexpr decltype(auto) query(get_completion_scheduler_t<set_stopped_t>,
+                                 E &&environment) const
+      noexcept(noexcept(get_completion_scheduler<set_stopped_t>(
+          scheduler, std::forward<E>(environment)))) {
+    return get_completion_scheduler<set_stopped_t>(
+        scheduler, std::forward<E>(environment));
+  }
+
+  template <class E>
+    requires(uses_captured_stop<E>())
+  constexpr Sch query(get_completion_scheduler_t<set_stopped_t>,
+                      E &&) const noexcept {
+    return scheduler;
+  }
+};
+
+template <class R, class Packet> struct transfer_delivery {
+  using receiver_concept = receiver_tag;
+
+  R *receiver;
+  Packet *packet;
+
+  constexpr auto get_env() const noexcept {
+    return forwarded_environment<env_of_t<R>>{execution::get_env(*receiver)};
+  }
+
+  constexpr void set_value() && noexcept {
+    std::visit(
+        [target = receiver](auto &result) noexcept {
+          if constexpr (std::same_as<std::remove_cvref_t<decltype(result)>,
+                                     std::monostate>) {
+            std::terminate();
+          } else {
+            std::apply(
+                [target](auto signal, auto &...result_datums) noexcept {
+                  signal(std::move(*target), std::move(result_datums)...);
+                },
+                result);
+          }
+        },
+        *packet);
+  }
+
+  template <class E> constexpr void set_error(E &&error) && noexcept {
+    execution::set_error(std::move(*receiver), std::forward<E>(error));
+  }
+
+  constexpr void set_stopped() && noexcept {
+    execution::set_stopped(std::move(*receiver));
+  }
+};
+
+template <class R, class Sch, class Child> class transfer_operation {
+  using E = env_of_t<R>;
+  using Schedule = decltype(schedule(std::declval<Sch &>()));
+  using Sigs = completion_signatures_of_t<Child, forwarded_environment<E>>;
+  using Packets = typename transfer_packets<Sigs>::type;
+  using Delivery = transfer_delivery<R, Packets>;
+  using Predecessor = predecessor_receiver<transfer_operation, E>;
+
+public:
+  using operation_state_concept = operation_state_tag;
+
+  template <class Receiver, class Scheduler>
+  constexpr transfer_operation(
+      Receiver &&receiver, Scheduler &&scheduler,
+      Child
+          &&source) noexcept(std::is_nothrow_constructible_v<R, Receiver> &&
+                             std::is_nothrow_constructible_v<Sch, Scheduler> &&
+                             noexcept(execution::connect(
+                                 schedule(std::declval<Sch &>()),
+                                 Delivery{nullptr, nullptr})) &&
+                             noexcept(
+                                 execution::connect(std::forward<Child>(source),
+                                                    Predecessor{nullptr})))
+      : receiver_(std::forward<Receiver>(receiver)),
+        delivery_(make_delivery(Sch(std::forward<Scheduler>(scheduler)),
+                                Delivery{&receiver_, &packet_})),
+        predecessor_(execution::connect(std::forward<Child>(source),
+                                        Predecessor{this})) {}
+
+  transfer_operation(transfer_operation &&) = delete;
+
+  constexpr const R &receiver() const noexcept { return receiver_; }
+
+  constexpr void start() & noexcept { execution::start(predecessor_); }
+
+  template <class Channel, class... A>
+  constexpr void complete(Channel tag, A &&...args) noexcept {
+    using Packet = std::tuple<Channel, std::decay_t<A>...>;
+    if constexpr ((std::is_nothrow_constructible_v<std::decay_t<A>, A> &&
+                   ...)) {
+      packet_.template emplace<Packet>(tag, std::forward<A>(args)...);
+    } else {
+      try {
+        packet_.template emplace<Packet>(tag, std::forward<A>(args)...);
+      } catch (...) {
+        packet_.template emplace<std::tuple<set_error_t, std::exception_ptr>>(
+            execution::set_error, std::current_exception());
+      }
+    }
+
+    execution::start(delivery_);
+  }
+
+private:
+  static constexpr auto
+  make_delivery(Sch &&scheduler, Delivery receiver) noexcept(
+      noexcept(execution::connect(schedule(scheduler), std::move(receiver)))) {
+    return execution::connect(schedule(scheduler), std::move(receiver));
+  }
+
+  [[no_unique_address]] R receiver_;
+  Packets packet_;
+  connect_result_t<Schedule, Delivery> delivery_;
+  connect_result_t<Child, Predecessor> predecessor_;
+};
+
+struct unavailable_sender {
+  using sender_concept = sender_tag;
+
+  template <class Self, class... E>
+  static consteval auto get_completion_signatures() -> completion_signatures<> {
+    throw invalid_signatures{};
+  }
+};
+
+template <class Child, bool IsNothrow> struct start_child {
+  Child child;
+
+  constexpr Child operator()() && noexcept(IsNothrow) {
+    return std::move(child);
+  }
+};
+
+} // namespace detail
+
+struct continues_on_t {
+  template <sender S, scheduler Sch>
+  constexpr auto operator()(S &&source, Sch &&scheduler) const
+      noexcept(noexcept(detail::make_sender<continues_on_t>(
+          std::forward<Sch>(scheduler),
+          schedule_from(std::forward<S>(source))))) {
+    return detail::make_sender<continues_on_t>(
+        std::forward<Sch>(scheduler), schedule_from(std::forward<S>(source)));
+  }
+
+  template <scheduler Sch>
+  constexpr auto operator()(Sch &&scheduler) const noexcept(noexcept(
+      detail::bind_adaptor<continues_on_t>(std::forward<Sch>(scheduler)))) {
+    return detail::bind_adaptor<continues_on_t>(std::forward<Sch>(scheduler));
+  }
+
+  template <class Self>
+  static constexpr auto get_attrs(const Self &self) noexcept {
+    return detail::transfer_attributes<
+        std::remove_cvref_t<detail::expression_data_t<const Self &>>,
+        std::remove_cvref_t<detail::expression_child_t<const Self &>>>{
+        self.template get<0>()};
+  }
+
+  template <class Self, class... E> static consteval auto signatures() {
+    using Sch = std::remove_cvref_t<detail::expression_data_t<Self>>;
+
+    using Schedule = decltype(schedule(std::declval<Sch &>()));
+
+    return detail::transfer_signatures(
+        get_completion_signatures<detail::expression_child_t<Self>,
+                                  detail::forwarded_environment<E>...>(),
+        get_completion_signatures<Schedule,
+                                  detail::forwarded_environment<E>...>());
+  }
+
+  template <class Self, class R>
+  using operation = detail::transfer_operation<
+      std::remove_cvref_t<R>,
+      std::remove_cvref_t<detail::expression_data_t<Self>>,
+      detail::expression_child_t<Self>>;
+
+  template <class Self, receiver R>
+  static constexpr auto
+  connect(Self &&self, R &&receiver) noexcept(noexcept(operation<Self, R>{
+      std::forward<R>(receiver), std::forward<Self>(self).template get<0>(),
+      std::forward<Self>(self).template get<1>()})) {
+    return operation<Self, R>{std::forward<R>(receiver),
+                              std::forward<Self>(self).template get<0>(),
+                              std::forward<Self>(self).template get<1>()};
+  }
+};
+
+inline constexpr continues_on_t continues_on{};
+
+struct starts_on_t {
+  template <scheduler Sch, sender S>
+  constexpr auto operator()(Sch &&scheduler, S &&source) const
+      noexcept(noexcept(detail::make_sender<starts_on_t>(
+          std::forward<Sch>(scheduler), std::forward<S>(source)))) {
+    return detail::make_sender<starts_on_t>(std::forward<Sch>(scheduler),
+                                            std::forward<S>(source));
+  }
+
+  template <class S>
+  using factory = detail::start_child<
+      std::decay_t<detail::expression_child_t<S>>,
+      std::is_nothrow_move_constructible_v<std::decay_t<S>>>;
+
+  template <class S, class E>
+    requires std::same_as<tag_of_t<S>, starts_on_t>
+  static constexpr auto
+  transform_sender(set_value_t, S &&source, const E &) noexcept(noexcept(
+      let_value(continues_on(just(),
+                             std::declval<detail::expression_data_t<S>>()),
+                factory<S>{std::declval<detail::expression_child_t<S>>()}))) {
+    return let_value(
+        continues_on(just(), std::forward<S>(source).template get<0>()),
+        factory<S>{std::forward<S>(source).template get<1>()});
+  }
+};
+
+inline constexpr starts_on_t starts_on{};
+
+struct on_t {
+private:
+  template <class S, class E>
+  using origin_scheduler =
+      std::decay_t<decltype(get_completion_scheduler<set_value_t>(
+          get_env(std::declval<detail::expression_child_t<S> &>()),
+          std::declval<const E &>()))>;
+
+  template <class S, class E>
+  static constexpr auto
+  restore_start(S &&source, const E &environment) noexcept(noexcept(
+      continues_on(starts_on(std::forward<S>(source).template get<0>(),
+                             std::forward<S>(source).template get<1>()),
+                   auto(get_start_scheduler(environment)))))
+      -> decltype(continues_on(
+          starts_on(std::forward<S>(source).template get<0>(),
+                    std::forward<S>(source).template get<1>()),
+          auto(get_start_scheduler(environment)))) {
+    auto origin = get_start_scheduler(environment);
+
+    return continues_on(starts_on(std::forward<S>(source).template get<0>(),
+                                  std::forward<S>(source).template get<1>()),
+                        std::move(origin));
+  }
+
+  template <class S, class E>
+  static constexpr auto
+  restore_completion(S &&source, const E &environment) noexcept(
+      noexcept(auto(get_completion_scheduler<set_value_t>(
+          get_env(source.template get<1>()), environment))) &&
+      noexcept(continues_on(
+          std::get<1>(std::forward<S>(source).template get<0>())(
+              continues_on(std::forward<S>(source).template get<1>(),
+                           std::get<0>(source.template get<0>()))),
+          std::declval<origin_scheduler<S, E> &>())))
+      -> decltype(continues_on(
+          std::get<1>(std::forward<S>(source).template get<0>())(
+              continues_on(std::forward<S>(source).template get<1>(),
+                           std::get<0>(source.template get<0>()))),
+          std::declval<origin_scheduler<S, E> &>())) {
+    auto origin = get_completion_scheduler<set_value_t>(
+        get_env(source.template get<1>()), environment);
+
+    return continues_on(
+        std::get<1>(std::forward<S>(source).template get<0>())(
+            continues_on(std::forward<S>(source).template get<1>(),
+                         std::get<0>(source.template get<0>()))),
+        origin);
+  }
+
+  template <class S, class E> static consteval bool rewrite_is_nothrow() {
+    if constexpr (scheduler<detail::expression_data_t<S>>) {
+      if constexpr (requires {
+                      restore_start(std::declval<S>(),
+                                    std::declval<const E &>());
+                    }) {
+        return noexcept(
+            restore_start(std::declval<S>(), std::declval<const E &>()));
+      }
+    } else {
+      if constexpr (requires {
+                      restore_completion(std::declval<S>(),
+                                         std::declval<const E &>());
+                    }) {
+        return noexcept(
+            restore_completion(std::declval<S>(), std::declval<const E &>()));
+      }
+    }
+
+    return true;
+  }
+
+public:
+  template <scheduler Sch, sender S>
+  constexpr auto operator()(Sch &&scheduler, S &&source) const
+      noexcept(noexcept(detail::make_sender<on_t>(std::forward<Sch>(scheduler),
+                                                  std::forward<S>(source)))) {
+    return detail::make_sender<on_t>(std::forward<Sch>(scheduler),
+                                     std::forward<S>(source));
+  }
+
+  template <scheduler Sch, detail::adaptor_closure C>
+    requires detail::movable_value<C>
+  constexpr auto operator()(Sch &&scheduler, C &&closure) const
+      noexcept(noexcept(detail::bind_adaptor<on_t>(std::forward<Sch>(scheduler),
+                                                   std::forward<C>(closure)))) {
+    return detail::bind_adaptor<on_t>(std::forward<Sch>(scheduler),
+                                      std::forward<C>(closure));
+  }
+
+  template <sender S, scheduler Sch, detail::adaptor_closure C>
+    requires detail::movable_value<C>
+  constexpr auto operator()(S &&source, Sch &&scheduler, C &&closure) const
+      noexcept(noexcept(detail::make_sender<on_t>(
+          std::tuple<std::decay_t<Sch>, std::decay_t<C>>(
+              std::forward<Sch>(scheduler), std::forward<C>(closure)),
+          std::forward<S>(source)))) {
+    return detail::make_sender<on_t>(
+        std::tuple<std::decay_t<Sch>, std::decay_t<C>>(
+            std::forward<Sch>(scheduler), std::forward<C>(closure)),
+        std::forward<S>(source));
+  }
+
+  template <class S, class E>
+    requires std::same_as<tag_of_t<S>, on_t>
+  static constexpr auto
+  transform_sender(set_value_t, S &&source,
+                   const E &environment) noexcept(rewrite_is_nothrow<S, E>()) {
+    if constexpr (scheduler<detail::expression_data_t<S>>) {
+      if constexpr (requires {
+                      restore_start(std::forward<S>(source), environment);
+                    }) {
+        return restore_start(std::forward<S>(source), environment);
+      } else {
+        return detail::unavailable_sender{};
+      }
+    } else {
+      if constexpr (requires {
+                      restore_completion(std::forward<S>(source), environment);
+                    }) {
+        return restore_completion(std::forward<S>(source), environment);
+      } else {
+        return detail::unavailable_sender{};
+      }
+    }
+  }
+};
+
+inline constexpr on_t on{};
+
+} // namespace sched_flow::v2::execution

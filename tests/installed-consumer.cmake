@@ -34,8 +34,8 @@ if(DEFINED managed_example_source)
     DESTINATION "${work_dir}/consumer")
 endif()
 
-if(DEFINED execution26_example_source)
-  file(COPY_FILE "${execution26_example_source}"
+if(DEFINED execution_example_source)
+  file(COPY_FILE "${execution_example_source}"
     "${work_dir}/${consumer_directory}/example.cpp")
 endif()
 

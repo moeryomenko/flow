@@ -61,12 +61,29 @@ class Fixture(unittest.TestCase):
 
 
 class ContextTests(Fixture):
-    def test_mixed_execution26_consumer_uses_both_dialects(self):
-        consumer = Path("tests/execution26/consumer")
+    def test_mixed_execution_consumer_uses_both_dialects(self):
+        consumer = Path("tests/execution-v2/consumer")
         for source, standard in (("mixed.cpp", "c++26"), ("legacy.cpp", "c++23")):
             with self.subTest(source=source):
                 _, flags = DRIVER["context_for"](consumer / source, set(), None)
                 self.assertIn(f"-std={standard}", flags)
+
+    def test_execution_headers_use_the_public_dialect(self):
+        legacy = Path("include/sched-flow/execution.hpp")
+        legacy_tu = "/src/tests/execution/execution.cpp"
+        options, flags = DRIVER["context_for"](legacy, {legacy_tu}, None)
+        self.assertEqual(options, ["--tu", legacy_tu])
+        self.assertIsNone(flags)
+        for header in (
+            "v2/execution.hpp",
+            "v2/execution/hosted.hpp",
+            "detail/execution/scheduler.hpp",
+        ):
+            with self.subTest(header=header):
+                _, flags = DRIVER["context_for"](
+                    Path("include/sched-flow") / header, set(), None
+                )
+                self.assertIn("-std=c++26", flags)
 
     def test_duplicates_and_order(self):
         other = self.root / "other"

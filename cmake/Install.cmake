@@ -158,18 +158,18 @@ endif()
 
 set(install_targets sched-flow sched-flow-memory sched-flow-flow sched-flow-io
                      sched-flow-hosted sched-flow-cpu sched-flow-extensions)
-set(execution26_targets "")
-set(execution26_headers "")
-set(execution26_capabilities [=[{"enabled": false}]=])
-if(TARGET sched-flow-execution26)
-  list(APPEND install_targets sched-flow-execution26 sched-flow-execution26-hosted)
-  set(execution26_targets [=[, "sched_flow::execution26", "sched_flow::execution26_hosted"]=])
-  set(execution26_headers [=[, "sched-flow/execution26.hpp", "sched-flow/execution26/hosted.hpp"]=])
-  set(execution26_capabilities [=[{
+set(execution_targets "")
+set(execution_headers "")
+set(execution_capabilities [=[{"enabled": false}]=])
+if(TARGET sched-flow-execution)
+  list(APPEND install_targets sched-flow-execution sched-flow-execution-hosted)
+  set(execution_targets [=[, "sched_flow::execution", "sched_flow::execution_hosted"]=])
+  set(execution_headers [=[, "sched-flow/v2/execution.hpp", "sched-flow/v2/execution/hosted.hpp"]=])
+  set(execution_capabilities [=[{
     "enabled": true,
     "profile_basis": "WG21 N5050",
     "status": "partial",
-    "components": ["execution26", "execution26_hosted"],
+    "components": ["execution", "execution_hosted"],
     "hosted_resources": ["borrowed_run_loop", "fixed_pool_task", "fixed_pool_vector"],
     "facilities": ["sender_receiver", "environment_queries", "completion_signatures",
                    "domain_transforms", "sender_adaptor_closure",
@@ -186,12 +186,12 @@ if(TARGET sched-flow-execution26)
                    "affine", "task_scheduler", "with_error", "task", "parallel_scheduler",
                    "get_parallel_scheduler", "parallel_scheduler_replacement"]
   }]=])
-  if(TARGET sched-flow-execution26-runtime)
-    string(APPEND execution26_targets [=[, "sched_flow::execution26_runtime"]=])
-    string(APPEND execution26_headers [=[, "sched-flow/execution26/runtime.hpp"]=])
-    string(JSON execution26_capabilities SET "${execution26_capabilities}"
-      components 2 [=["execution26_runtime"]=])
-    string(JSON execution26_capabilities SET "${execution26_capabilities}"
+  if(TARGET sched-flow-execution-runtime)
+    string(APPEND execution_targets [=[, "sched_flow::execution_runtime"]=])
+    string(APPEND execution_headers [=[, "sched-flow/v2/execution/runtime.hpp"]=])
+    string(JSON execution_capabilities SET "${execution_capabilities}"
+      components 2 [=["execution_runtime"]=])
+    string(JSON execution_capabilities SET "${execution_capabilities}"
       runtime_resources [=[["task", "vector", "io", "managed_flow"]]=])
   endif()
 endif()
@@ -290,8 +290,8 @@ if(linux_uring_available)
   if(TARGET sched-flow-runtime)
     list(APPEND native_targets sched-flow-runtime)
   endif()
-  if(TARGET sched-flow-execution26-runtime)
-    list(APPEND native_targets sched-flow-execution26-runtime)
+  if(TARGET sched-flow-execution-runtime)
+    list(APPEND native_targets sched-flow-execution-runtime)
   endif()
   install(
     TARGETS ${native_targets}

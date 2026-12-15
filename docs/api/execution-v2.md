@@ -1,0 +1,303 @@
+# First-party C++26 execution
+
+Enable the component with `-DSCHED_FLOW_ENABLE_EXECUTION=ON`, then install
+the package. The configure probe checks constant-evaluation exception handling,
+structured binding packs and execution policies from `<execution>` with the
+selected compiler and standard library. It also requires exceptions and RTTI.
+
+```cmake
+find_package(sched-flow CONFIG REQUIRED COMPONENTS execution)
+target_link_libraries(app PRIVATE sched_flow::execution)
+```
+
+Include `<sched-flow/v2/execution.hpp>`. The execution API is in
+`sched_flow::v2::execution`. The two synchronous consumers are in
+`sched_flow::v2::this_thread`. Applications can use both profiles in the
+same translation unit. Link `sched_flow::core` for the C++23 profile,
+include `<sched-flow/execution.hpp>` and `<sched-flow/sync_wait.hpp>`, and
+use `sched_flow::execution` and `sched_flow::this_thread`. The two profiles
+have distinct protocol tags.
+
+The [clause inventory](execution-v2-inventory.md) records the N5050 baseline,
+namespace mapping, test coverage, and open wording. The installed feature
+manifest identifies the available facilities under `execution`.
+
+## Senders, receivers and operations
+
+Use `sender_tag`, `receiver_tag` and `operation_state_tag` as the base tags
+for the corresponding nested concept aliases. A sender's
+`get_completion_signatures<Self, Env...>()` is a static constant-evaluation
+entry point. Supply zero or one environment type. With an environment, the
+library transforms the sender before selecting the member. A dependent
+sender can report a missing environment by throwing `dependent_sender_error`.
+`tag_of_t<S>` also reads the first binding of a decomposable aggregate
+sender with at least two bindings. Tag selection performs no sender work.
+
+A receiver is movable without throwing. Provide each advertised completion
+as a nonthrowing member callable on a non-const receiver rvalue. The final
+class specifier prevents a receiver from modeling the receiver contract.
+The operation may retain a receiver and any borrowed objects until terminal
+entry. Keep those borrows valid through that point.
+
+`connect(sender, receiver)` returns a typed operation in stable storage.
+Connection can copy or move captures and can throw. The nonthrowing
+`start(operation)` takes a non-const lvalue and starts it once. Destruction
+before start releases the state without starting work. After start, keep the
+operation alive until terminal entry. A terminal receiver may destroy the
+operation. Move or copy any state-backed payload needed after that destruction
+before releasing the operation.
+
+## Environments and inline algorithms
+
+`get_env` preserves borrowed environments. `env` looks up properties in
+declaration order. `prop` stores its value and can refer to an existing
+object through `std::ref` or `std::cref`. Keep a referenced object alive
+through its last query. A missing stop query yields `never_stop_token`.
+The profile accepts both native in-place and standard shared stop tokens.
+
+`just`, `just_error` and `just_stopped` store their inputs for later
+delivery. `read_env` runs its query during start. `write_env` places supplied
+properties ahead of forwarding properties from the downstream receiver.
+`unstoppable` supplies an unstoppable token and forwards other forwarding
+queries. A receiver-supplied allocator can participate in constructing
+operation captures during connection.
+
+`then`, `upon_error` and `upon_stopped` call a function for one completion
+channel and forward the remaining channels. A void result delivers empty
+success. A potentially throwing invocation can deliver
+`std::exception_ptr`. `let_value`, `let_error` and `let_stopped` retain the
+selected predecessor values, call the factory with lvalue arguments, and
+start the returned sender. The nested sender can use those references until
+its completion. Pipes can apply an adaptor or compose adaptor closures,
+including consuming closure objects with move-only captures.
+
+`into_variant` packages the possible value signatures as a variant of
+tuples. `stopped_as_optional` converts successful values and stopped into
+engaged and disengaged optional values. `stopped_as_error` delivers its
+stored error on stopped. The synchronous wait expects one value alternative.
+The variant wait can handle senders with several value alternatives. Both
+waits return an optional, with a disengaged result for stopped, and
+rethrow errors. A `std::error_code` becomes a `std::system_error`.
+
+## Execution contexts
+
+`inline_scheduler` completes inline on the calling thread. `run_loop`
+offers borrowing schedulers connected to one FIFO driver. Supply one driver,
+keep the loop alive for all handles and operations, and stop starting new
+work once the driver has returned. `finish()` may run before `run()`.
+The driver drains already queued work and accepts work submitted by a
+draining operation before retirement.
+
+Run-loop schedule operations poll the receiver's token on the driver.
+Unstoppable environments have only an empty success signature. Stoppable
+environments also have a stopped signature. The wait's local loop provides
+current, start and delegation schedulers. Keep any other resources needed
+by the sender driven while waiting.
+
+When a sender has no value completion-domain query, the synchronous wait
+uses the default domain. The inventory records the wording question for
+this case and the completion-scheduler query restriction for absent channels.
+
+## Scheduling transitions and fan-in
+
+`starts_on` starts the child on the supplied scheduler. `continues_on`
+starts the child in its upstream environment, owns a copy or move of its
+completion, and uses the supplied scheduler for delivery. A failure from
+that scheduling operation takes precedence over the stored child result.
+`schedule_from(sender)` is the unary sender boundary used by the transfer.
+
+`on(scheduler, sender)` obtains the return resource from the receiver's
+start-scheduler query. `on(sender, scheduler, closure)` obtains it from
+the child's value completion scheduler in the supplied environment. The
+closure operates on a sender that delivers on the target resource.
+
+`when_all` starts all children and reports successful values in input
+order. It requests sibling stop on error or stopped and waits for every
+started child. Error takes precedence over stopped. A requesting thread
+can synchronously complete children. A separate arrival bit keeps the
+embedded stop source valid until that request returns, even if all children
+signal during it. A token that is already stopped is forwarded to the
+children, which decide whether to observe it. `when_all_with_variant`
+packages each child's value alternatives before combining the children.
+
+## Bulk execution and scopes
+
+`bulk`, `bulk_chunked` and `bulk_unchunked` take a standard execution
+policy, an integral shape and a copyable callable. The portable implementation
+runs the callable on the agent that delivered the child value. `bulk`
+transforms into `bulk_chunked` in the default domain. The default chunked
+implementation invokes one nonempty range for positive shapes. The
+unchunked form invokes one call per index. The callable receives lvalues
+for the child arguments. A thrown invocation delivers `std::exception_ptr`.
+Errors and stopped from the child pass through untouched.
+
+`simple_counting_scope` provides a borrowing `token`, `close()` and
+`join()`. A token can acquire a move-only association. `associate` acquires
+one when creating the sender, and an associated operation holds it until
+the operation is destroyed. Closing prevents later associations. A join
+with no outstanding work completes inline. Deferred joins deliver through
+the receiver's start scheduler once the final association retires. Keep the
+scope alive through use of its tokens and associations. Destroying a used
+scope before it joins invokes `std::terminate`.
+
+`counting_scope` also provides `request_stop()`. Its token forwards scope
+stop to the wrapped sender alongside the downstream stop token. An active
+scope stop request keeps the join pending until callbacks finish accessing
+the scope's stop source.
+
+`spawn` eagerly starts eligible empty-success or stopped senders if their
+scope accepts the association. `spawn_future` eagerly starts an eligible
+sender and returns a consuming sender carrying the eventual result. The
+future keeps its association through result consumption or abandonment.
+Abandonment requests stop if the child is still running. A future observer
+can complete stopped before a child that ignores cancellation retires.
+The child keeps its operation storage and association through retirement.
+Both forms use the allocator from the supplied environment or the wrapped
+sender's attributes when present.
+
+## Awaitables and tasks
+
+`connect` accepts awaitables alongside member-connected senders. An awaitable
+operation owns its suspended coroutine frame and starts it through `start`.
+It can deliver the value produced by `await_resume`, empty success for void,
+`std::exception_ptr`, or stopped. The member `connect` path still uses typed
+operation states directly.
+
+`as_awaitable` adapts a sender for a coroutine promise and honors
+`get_await_completion_adaptor` on sender attributes. Use
+`with_awaitable_senders<Promise>` when defining a promise that awaits senders
+and propagates stopped to its continuation. A successful sender await yields
+one value or a tuple for a multi-datum success. A sender error becomes an
+exception. Stopped invokes the promise's `unhandled_stopped` hook.
+Native `co_await` in a `with_awaitable_senders` promise can resolve competing
+member and ADL operators. Signature discovery leaves those competing calls
+unresolved. An explicit `as_awaitable` member can expose a chosen awaiter
+for sender use.
+
+`affine` restores completion to the receiver's start scheduler. The return
+transfer suppresses token cancellation for the schedule operation itself.
+The original sender still sees the receiver's stop token. An eligible
+sender can provide an `affine()` member with equivalent placement.
+
+`task<T, Environment>` is a consuming sender backed by a suspended
+coroutine. Value results, thrown exceptions, typed `co_yield with_error{...}`
+and stopped are delivered after its frame is destroyed. `Environment` can
+select the allocator, start scheduler, stop source and error types. An
+allocator argument to the coroutine function can supply frame storage.
+An identical receiver token type is passed through. With a foreign token,
+connection can allocate and register a callback using the task allocator.
+The callback retains its source through a stop request, including requests
+that retire the coroutine synchronously. A custom token with no default
+constructor can supply its disengaged state via a source constructor that
+accepts `nostopstate`.
+
+`task_scheduler` holds a shared scheduler handle and a typed schedule
+implementation behind its interface. Connection prepares the operation
+using the selected allocator. Starting it uses that prepared operation.
+Its schedule sender supplies an in-place stop token to an underlying
+schedule operation that accepts that environment and advertises stopped.
+Value-only backends sample cancellation at delivery. The task bulk domain
+decay-copies the predecessor's values and dispatches chunked and unchunked
+work through the underlying scheduler's bulk customization. Preparation
+occurs after the predecessor's value completion and reports allocation
+or connection failure through `set_error(std::exception_ptr)`.
+A bulk sender carrying reference results can require an environment for
+signature discovery when scheduler selection determines whether the values
+are copied or forwarded. The task bulk domain requires copyable referred-to
+values for lvalue results.
+
+## Parallel scheduler and replacement
+
+`get_parallel_scheduler()` obtains a shared backend and returns a
+`parallel_scheduler` with parallel forward progress. Scheduler equality
+compares backend identity. Schedule operations keep the backend alive until
+terminal entry and provide a nonthrowing receiver proxy with operation-owned
+scratch storage. The default backend starts a standard thread per schedule
+or bulk operation and detaches it. A failure to create a thread is reported
+inline as `std::exception_ptr`. Accepted operations run on the new thread.
+The default backend stays available during static destruction. The core
+target uses thread support and its default backend archive.
+
+For `par` and `par_unseq` bulk on this scheduler, the backend receives the
+index space. The default chunked backend issues half-open ranges of at most
+four indices on its thread, and the unchunked backend issues individual
+indices. The portable adaptor handles borrowed lvalue result datums.
+Callable failures are translated to `std::exception_ptr` after the backend
+finishes executing its ranges. For bulk sources with completion attributes,
+the signature answer without an environment keeps the error and stopped
+alternatives that a supplied environment can enable.
+
+The nested namespace `parallel_scheduler_replacement` exposes
+`receiver_proxy`, `bulk_item_receiver_proxy`, `parallel_scheduler_backend`,
+and `query_parallel_scheduler_backend()`. To replace the default in a
+program using the static package, define that function in the program.
+Return a `std::shared_ptr` to the backend and keep all scratch use and bulk
+invocations before terminal entry. Receiver and scratch references are
+borrowed through that entry. A custom backend must dispatch successful work
+on its execution resource. `receiver_proxy::try_query` supports the
+`get_stop_token` query with an `inplace_stop_token` result. A null backend
+causes `get_parallel_scheduler()` to invoke `std::terminate`.
+
+## Hosted resources
+
+Request the `execution_hosted` component, link
+`sched_flow::execution_hosted`, and include
+`<sched-flow/v2/execution/hosted.hpp>`. `enqueue(handle)` accepts the ordinary
+legacy loop handle and the native task and vector handles. The returned
+senders keep the native empty value alternative and the native typed
+errors. Their operations submit once. Vector scheduling places a completion
+on the vector route.
+
+`as_scheduler` accepts the borrowing handle from the ordinary legacy loop.
+It preserves resource identity and reports weakly parallel progress.
+Successful values and observed stop run on its driver. The error signature
+is `std::exception_ptr`, and the ordinary loop currently reaches only value
+and stopped. Keep the loop and driver available through submitted work.
+
+Pool enqueues publish on the task or vector route addressed by the handle.
+An accepted operation completes on a worker. Pre-stop, a closed resource,
+queue exhaustion, and a busy publication gate can complete inline. These
+resources use ordinary sender attributes because one completion scheduler
+cannot describe both worker delivery and inline rejection. The native
+stop polling points are preserved for default, in-place and shared tokens.
+
+## Managed resources
+
+When the installed package provides native runtime support, request
+`execution_runtime`, link `sched_flow::execution_runtime`, and include
+`<sched-flow/v2/execution/runtime.hpp>`. The hosted task and vector enqueue
+overloads also accept handles retained by the runtime. They preserve the
+native pool's result types and placement.
+
+An I/O enqueue delivers empty success, `sched_flow::runtime_error`, or
+stopped. Success and queued stop run on the I/O owner. An invalid shard,
+busy or full publication, pre-stop, and closure can complete inline.
+The native I/O operation validates the shard before sampling pre-stop.
+Like the pool sender, this sender has empty attributes and uses one native
+publication attempt. Keep the driver available until accepted work retires.
+
+`submit_flow(runtime, view)` returns a sender that connects as an rvalue.
+Its terminal alternatives are an owning `sched_flow::runtime_flow_report`,
+`sched_flow::flow::flow_error`, `sched_flow::runtime_flow_failure`, and
+stopped. Admission rejection returns the original `flow_error` inline.
+Pre-stop delivers stopped inline. An accepted flow reports on the I/O
+owner. Cancellation after admission uses a `runtime_flow_failure` of kind
+`cancelled` and can follow committed effects. A primary stage failure
+takes precedence over a later stop. Follow the [native borrowing and
+outcome rules](runtime.md#borrowing-and-transfer) for plan arrays, descriptor
+bindings, transfer sources and execution contexts. In particular, keep the
+submission view valid until the actual native submission returns, even if a
+receiver has already run. A rejected transfer remains with the caller.
+
+With an unstoppable token, the adapter adds neither callback registration
+nor allocation. With a stoppable token, connection allocates a retained
+native stop source and registers a callback. Either operation may throw
+according to the selected token and allocation. `start` remains nonthrowing
+and registration itself does not submit. The operation retains the source
+until native retirement. The callback holds a separate reference through
+its stop request, and the submitting frame holds one through the return of
+native start. Terminal delivery unregisters the foreign callback before
+entering the receiver. An owning report and its leases follow the native
+retention rules independently of operation destruction and slot reuse.
+
+See the [example](../../examples/execution.cpp) for a complete pipeline.
