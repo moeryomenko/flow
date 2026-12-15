@@ -531,7 +531,17 @@ template <class Token> struct erasure_receiver {
   auto get_env() const noexcept { return ex::prop{ex::get_stop_token, token}; }
   void set_value() && noexcept {}
   void set_stopped() && noexcept {}
+  void set_error(const std::exception_ptr &) && noexcept { std::terminate(); }
 };
+
+template <class Sender, class Token>
+void repeat_schedules(const Sender &source, const Token &token,
+                      std::size_t count) {
+  for (std::size_t i = 0; i != count; ++i) {
+    auto op = ex::connect(source, erasure_receiver<Token>{token});
+    ex::start(op);
+  }
+}
 
 void erasure(const options &opt) {
   allocation_counts allocations;
@@ -546,10 +556,7 @@ void erasure(const options &opt) {
 
   using receiver = erasure_receiver<ex::never_stop_token>;
 
-  for (std::size_t i = 0; i != opt.count; ++i) {
-    auto op = ex::connect(source, receiver{});
-    ex::start(op);
-  }
+  repeat_schedules(source, ex::never_stop_token{}, opt.count);
 
   const auto schedules = std::exchange(allocations, {});
 
@@ -575,9 +582,57 @@ void erasure(const options &opt) {
 
   ex::start(stoppable);
 
+  const auto foreign_start = std::exchange(allocations, {});
+
+  const auto wall_ns = nanos(clock_type::now() - begin);
+
+  auto foreign_bulk = source | ex::bulk(std::execution::par, opt.shape,
+                                        [](std::size_t) noexcept {});
+  auto bulk_op =
+      ex::connect(std::move(foreign_bulk),
+                  erasure_receiver<std::stop_token>{stop.get_token()});
+  ex::start(bulk_op);
+
+  const auto foreign_bulk_total = std::exchange(allocations, {});
+
+  std::stop_source requested;
+  requested.request_stop();
+  auto stopped = ex::connect(
+      source, erasure_receiver<std::stop_token>{requested.get_token()});
+
+  const auto pre_stop = std::exchange(allocations, {});
+
+  ex::start(stopped);
+
+  const auto pre_stop_start = std::exchange(allocations, {});
+  const auto count_schedules = [&](const auto &token) {
+    repeat_schedules(source, token, opt.count);
+    return std::exchange(allocations, {});
+  };
+
+  ex::inplace_stop_source direct;
+  const auto direct_counts = count_schedules(direct.get_token());
+  const auto inactive_counts = count_schedules(std::stop_token{});
+  const auto foreign_counts = count_schedules(stop.get_token());
+
+  // Measure the paths independently of the supplied-allocation counter.
+  const auto timed_source =
+      ex::schedule(ex::task_scheduler(ex::inline_scheduler{}));
+  const auto time_schedules = [&](const auto &token) {
+    const auto started = clock_type::now();
+    repeat_schedules(timed_source, token, opt.count);
+
+    return nanos(clock_type::now() - started);
+  };
+  const auto schedule_ns = time_schedules(ex::never_stop_token{});
+  const auto direct_ns = time_schedules(direct.get_token());
+  const auto inactive_ns = time_schedules(std::stop_token{});
+  const auto foreign_ns = time_schedules(stop.get_token());
+
   std::cout << "{\"case\":\"erasure\",\"count\":" << opt.count
+            << ",\"shape\":" << opt.shape
             << ",\"operation_bytes\":" << sizeof(op)
-            << ",\"wall_ns\":" << nanos(clock_type::now() - begin);
+            << ",\"wall_ns\":" << wall_ns;
 
   const auto write_counts = [](std::string_view key, allocation_counts counts) {
     std::cout << ",\"" << key << "\":[" << counts.calls << ',' << counts.bytes
@@ -589,7 +644,19 @@ void erasure(const options &opt) {
   write_counts("start", start);
   write_counts("bulk_with_predecessor", bulk_total);
   write_counts("foreign_stop_connect_supplied_allocator", foreign_stop);
+  write_counts("foreign_stop_start_supplied_allocator", foreign_start);
+  write_counts("pre_requested_stop_connect_supplied_allocator", pre_stop);
+  write_counts("pre_requested_stop_start_supplied_allocator", pre_stop_start);
+  write_counts("foreign_bulk_with_predecessor_supplied_allocator",
+               foreign_bulk_total);
+  write_counts("direct_stop_all_schedules", direct_counts);
+  write_counts("inactive_stop_all_schedules", inactive_counts);
+  write_counts("foreign_stop_all_schedules", foreign_counts);
 
+  std::cout << ",\"never_stop_wall_ns\":" << schedule_ns
+            << ",\"direct_stop_wall_ns\":" << direct_ns
+            << ",\"inactive_stop_wall_ns\":" << inactive_ns
+            << ",\"foreign_stop_wall_ns\":" << foreign_ns;
   std::cout << "}\n";
 }
 
