@@ -1,5 +1,6 @@
 #include "../../memory/adaptive_resource.hpp"
 #include "fabric.hpp"
+#include "hosted-parallel.hpp"
 #include "kernels.hpp"
 
 #include <sched-flow/hosted.hpp>
@@ -7,6 +8,7 @@
 #include <algorithm>
 #include <atomic>
 #include <cstdint>
+#include <cstdlib>
 #include <memory>
 #include <optional>
 #include <span>
@@ -14,11 +16,23 @@
 #include <thread>
 #include <vector>
 
+#if defined(__linux__)
+#include <cerrno>
+#include <sched.h>
+#endif
+
 namespace sched_flow::execution {
 namespace {
 namespace admission = cpu::admission;
 namespace workers = cpu::workers;
 namespace kernels = cpu::kernels;
+
+struct portable_agent {
+  workers::fabric &fabric;
+  std::size_t lane;
+};
+
+thread_local portable_agent *current_agent;
 
 struct pool_size {
   std::size_t threads;
@@ -77,8 +91,16 @@ struct fixed_thread_pool::impl {
     if (cpus.empty() && this->resources.empty()) {
       threads.reserve(size.threads);
       try {
-        for (std::size_t index = 0; index != size.threads; ++index)
-          threads.emplace_back([this, index] { fabric.run(index); });
+        for (std::size_t index = 0; index != size.threads; ++index) {
+          threads.emplace_back([this, index] {
+            portable_agent agent{fabric, index};
+            current_agent = &agent;
+
+            fabric.run(index);
+
+            current_agent = nullptr;
+          });
+        }
       } catch (...) {
         join();
         throw;
@@ -247,23 +269,10 @@ void fixed_thread_pool::finish() noexcept { impl_->fabric.finish(); }
 
 void fixed_thread_pool::join() noexcept { impl_->join(); }
 
-auto fixed_thread_pool::submit(detail::fixed_pool_work &work,
-                               bool vector) noexcept
+namespace {
+
+auto pool_result(workers::publication result) noexcept
     -> detail::pool_publication {
-  auto const result = impl_->fabric.publish(
-      {{admission::service_class::normal, {}, {}},
-       vector ? workers::placement::vector : workers::placement::task,
-       &work,
-       nullptr,
-       +[](void *context, workers::outcome outcome) noexcept {
-         if (outcome != workers::outcome::value)
-           std::terminate();
-
-         auto &scheduled = *static_cast<detail::fixed_pool_work *>(context);
-
-         scheduled.complete(scheduled, false);
-       }},
-      true);
   switch (result) {
   case workers::publication::accepted:
     return detail::pool_publication::accepted;
@@ -278,6 +287,79 @@ auto fixed_thread_pool::submit(detail::fixed_pool_work &work,
   }
 
   std::terminate();
+}
+
+} // namespace
+
+auto fixed_thread_pool::submit(detail::fixed_pool_work &work,
+                               bool vector) noexcept
+    -> detail::pool_publication {
+  return pool_result(impl_->fabric.publish(
+      {{admission::service_class::normal, {}, {}},
+       vector ? workers::placement::vector : workers::placement::task,
+       &work,
+       nullptr,
+       +[](void *context, workers::outcome outcome) noexcept {
+         if (outcome != workers::outcome::value)
+           std::terminate();
+
+         auto &scheduled = *static_cast<detail::fixed_pool_work *>(context);
+
+         scheduled.complete(scheduled, false);
+       }},
+      true));
+}
+
+auto hosted_parallel_access::default_width() noexcept -> std::size_t {
+#if defined(__linux__)
+  cpu_set_t allowed;
+  if (sched_getaffinity(0, sizeof(allowed), &allowed) == 0) {
+    return std::clamp<std::size_t>(CPU_COUNT(&allowed), 1,
+                                   workers::fabric::max_lanes);
+  }
+  // A kernel configured for CPU IDs beyond cpu_set_t needs a larger mask.
+  for (auto count = 2 * CPU_SETSIZE; errno == EINVAL && count <= 65536;
+       count *= 2) {
+    std::unique_ptr<cpu_set_t, decltype(&std::free)> mask(CPU_ALLOC(count),
+                                                          std::free);
+    if (!mask)
+      break;
+    auto const bytes = CPU_ALLOC_SIZE(count);
+    if (sched_getaffinity(0, bytes, mask.get()) == 0) {
+      return std::clamp<std::size_t>(CPU_COUNT_S(bytes, mask.get()), 1,
+                                     workers::fabric::max_lanes);
+    }
+  }
+#endif
+  return std::clamp<std::size_t>(std::thread::hardware_concurrency(), 1,
+                                 workers::fabric::max_lanes);
+}
+
+auto hosted_parallel_access::default_capacity() noexcept -> std::size_t {
+  return workers::fabric::max_slots;
+}
+
+auto hosted_parallel_access::publish(fixed_thread_pool &pool,
+                                     hosted_parallel_work &work) noexcept
+    -> detail::pool_publication {
+  return pool_result(pool.impl_->fabric.publish_callback(
+      {{admission::service_class::normal, {}, {}},
+       workers::placement::task,
+       &work,
+       nullptr,
+       +[](void *context, workers::outcome outcome) noexcept {
+         if (outcome != workers::outcome::value || current_agent == nullptr)
+           std::terminate();
+
+         auto &scheduled = *static_cast<hosted_parallel_work *>(context);
+
+         scheduled.complete(scheduled, current_agent);
+       }}));
+}
+
+bool hosted_parallel_access::help_one(void *context) noexcept {
+  auto &agent = *static_cast<portable_agent *>(context);
+  return agent.fabric.help_steady(agent.lane);
 }
 
 } // namespace sched_flow::execution

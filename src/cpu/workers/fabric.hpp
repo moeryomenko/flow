@@ -17,6 +17,10 @@
 #include <optional>
 #include <span>
 
+namespace sched_flow::execution {
+struct hosted_parallel_access;
+}
+
 namespace sched_flow::cpu::workers {
 
 enum class placement : std::uint8_t { task, vector };
@@ -232,6 +236,11 @@ public:
 private:
   friend struct slot::record;
   friend struct fabric_test_access;
+  friend struct sched_flow::execution::hosted_parallel_access;
+
+  publication publish_callback(work const &item) noexcept;
+  bool help_steady(std::size_t worker) noexcept;
+
   using record = slot::record;
   using index = slot::index;
   using queue = slot::queue;

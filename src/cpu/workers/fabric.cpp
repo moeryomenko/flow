@@ -687,6 +687,23 @@ publication fabric::publish(work const &item, bool realtime) noexcept {
   return result;
 }
 
+publication fabric::publish_callback(work const &item) noexcept {
+  if (closed_.load(std::memory_order_acquire))
+    return publication::closed;
+
+  // This pool uses only direct publication. On gate contention, acquire
+  // the gate once without reserving any ingress or waiting for capacity.
+  std::unique_lock lock(mutex_, std::try_to_lock);
+  if (!lock.owns_lock())
+    lock.lock();
+
+  auto const result = reserve_publication(item, true, false);
+  if (result == publication::accepted)
+    signal_change_and_unlock(lock);
+
+  return result;
+}
+
 publication fabric::try_ingress(work const &item) noexcept {
   if (ingress_window_.load(std::memory_order_relaxed) == ingress_window::shut)
     return publication::busy;
@@ -2340,6 +2357,22 @@ void fabric::run(std::size_t worker) noexcept {
       park(worker, lock, current);
     }
   }
+}
+
+bool fabric::help_steady(std::size_t worker) noexcept {
+  std::unique_lock lock(mutex_);
+
+  readiness current;
+  auto const action = select_steady(worker, current);
+
+  if (action.chosen == nullptr)
+    return false;
+
+  current.release_projection();
+
+  dispatch(action, worker, lock, true);
+
+  return true;
 }
 
 void fabric::run(std::size_t worker, maintenance_hook hook) noexcept {

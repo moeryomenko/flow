@@ -650,6 +650,7 @@ public:
 private:
   template <bool> friend class detail::pool_scheduler;
   friend struct cpu::detail::kernel_access;
+  friend struct hosted_parallel_access;
   auto submit(detail::fixed_pool_work &work, bool vector) noexcept
       -> detail::pool_publication;
 
