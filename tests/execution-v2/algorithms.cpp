@@ -10,6 +10,7 @@
 #include <system_error>
 #include <thread>
 #include <tuple>
+#include <type_traits>
 #include <utility>
 #include <variant>
 
@@ -445,6 +446,7 @@ struct scheduled_receiver {
 
   void set_value() && noexcept { complete(42); }
   void set_stopped() && noexcept { complete(-1); }
+  void set_error(std::exception_ptr) && noexcept { complete(-2); }
 
   void complete(int value) noexcept {
     *agent = std::this_thread::get_id();
@@ -548,9 +550,262 @@ bool loops() {
              scheduler;
 }
 
+template <class Query, class S, class... E>
+concept has_completion_query = requires(const S &source, E &&...environments) {
+  Query{}(ex::get_env(source), std::forward<E>(environments)...);
+};
+
+struct ref_sensitive {
+  using sender_concept = ex::sender_tag;
+
+  ex::inline_scheduler get_env() const noexcept { return {}; }
+
+  template <class Self, class... E>
+  static consteval auto get_completion_signatures() {
+    if constexpr (std::is_lvalue_reference_v<Self>) {
+      return ex::completion_signatures<ex::set_error_t(int)>{};
+    } else {
+      return ex::completion_signatures<ex::set_value_t()>{};
+    }
+  }
+
+  template <class R> auto connect(R receiver) & {
+    return ex::connect(ex::just_error(42), std::move(receiver));
+  }
+
+  template <class R> auto connect(R receiver) && {
+    return ex::connect(ex::just(), std::move(receiver));
+  }
+};
+
+bool ref_sensitive_placement() {
+  using Scheduler = ex::get_completion_scheduler_t<ex::set_value_t>;
+
+  using Domain = ex::get_completion_domain_t<ex::set_value_t>;
+
+  using Env = ex::env<>;
+
+  ex::run_loop loop;
+  auto recovery = ref_sensitive{} | ex::let_error([&](int &) noexcept {
+                    return ex::schedule(loop.get_scheduler());
+                  });
+
+  static_assert(!has_completion_query<Scheduler, decltype(recovery), Env>);
+
+  static_assert(!has_completion_query<Domain, decltype(recovery), Env>);
+
+  auto converted = ref_sensitive{} | ex::upon_error([](int) noexcept {});
+
+  static_assert(!has_completion_query<Scheduler, decltype(converted), Env>);
+
+  int result = 0;
+
+  std::thread::id thread;
+  auto operation =
+      ex::connect(recovery, scheduled_receiver{{}, &loop, &result, &thread});
+  std::jthread driver([&] { loop.run(); });
+  const auto driver_id = driver.get_id();
+
+  ex::start(operation);
+
+  driver.join();
+
+  return result == 42 && thread == driver_id;
+}
+
+struct local_flag {};
+
+struct flagged_environment {
+  bool query(local_flag) const noexcept { return true; }
+};
+
+template <bool Delegates> struct routed_schedule {
+  using sender_concept = ex::sender_tag;
+  using scheduler = decltype(std::declval<ex::run_loop &>().get_scheduler());
+
+  scheduler local, fallback;
+
+  struct delegating_scheduler {
+    using scheduler_concept = ex::scheduler_tag;
+    scheduler local, fallback;
+
+    auto schedule() const noexcept { return ex::schedule(fallback); }
+
+    auto query(ex::get_forward_progress_guarantee_t) const noexcept {
+      return ex::get_forward_progress_guarantee(fallback);
+    }
+
+    template <class E>
+    scheduler query(ex::get_completion_scheduler_t<ex::set_value_t>,
+                    const E &) const noexcept {
+      if constexpr (requires(const E &env) { env.query(local_flag{}); })
+        return local;
+      else
+        return fallback;
+    }
+
+    bool operator==(const delegating_scheduler &) const noexcept = default;
+  };
+
+  struct attributes {
+    delegating_scheduler scheduler;
+
+    template <class E>
+    auto query(ex::get_completion_scheduler_t<ex::set_value_t> key,
+               const E &env) const noexcept {
+      if constexpr (Delegates)
+        return scheduler;
+      else
+        return scheduler.query(key, env);
+    }
+  };
+
+  attributes get_env() const noexcept { return {{local, fallback}}; }
+
+  template <class Self, class... E>
+  static consteval auto get_completion_signatures() {
+    return ex::completion_signatures<ex::set_value_t()>{};
+  }
+
+  template <class R> auto connect(R receiver) const {
+    auto placement = ex::get_completion_scheduler<ex::set_value_t>(
+        get_env(), ex::get_env(receiver));
+
+    return ex::connect(ex::schedule(placement), std::move(receiver));
+  }
+};
+
+struct routed_receiver : scheduled_receiver {
+  flagged_environment get_env() const noexcept { return {}; }
+};
+
+template <bool Delegates> bool forwarded_query_placement() {
+  ex::run_loop local, fallback;
+
+  auto same = routed_schedule<Delegates>{local.get_scheduler(),
+                                         fallback.get_scheduler()} |
+              ex::then([]() noexcept {});
+  if (ex::get_completion_scheduler<ex::set_value_t>(
+          ex::get_env(same), flagged_environment{}) != fallback.get_scheduler())
+    return false;
+
+  int result = 0;
+
+  std::thread::id thread;
+  auto operation =
+      ex::connect(same, routed_receiver{{{}, &fallback, &result, &thread}});
+  std::jthread driver([&] { fallback.run(); });
+  const auto driver_id = driver.get_id();
+
+  ex::start(operation);
+
+  driver.join();
+
+  return result == 42 && thread == driver_id;
+}
+
+bool completion_placement() {
+  using ValueScheduler = ex::get_completion_scheduler_t<ex::set_value_t>;
+
+  using ValueDomain = ex::get_completion_domain_t<ex::set_value_t>;
+
+  using ErrorScheduler = ex::get_completion_scheduler_t<ex::set_error_t>;
+
+  using Plain = ex::env<>;
+
+  using Stoppable = decltype(ex::prop{ex::get_stop_token, std::stop_token{}});
+
+  ex::run_loop loop;
+
+  const auto pool = ex::get_parallel_scheduler();
+
+  std::thread::id upstream, downstream;
+
+  int result = 0;
+
+  auto crossing = ex::schedule(pool) | ex::let_value([&]() noexcept {
+                    upstream = std::this_thread::get_id();
+                    return ex::schedule(loop.get_scheduler());
+                  });
+
+  using Crossing = decltype(crossing);
+
+  static_assert(!has_completion_query<ValueScheduler, Crossing>);
+
+  static_assert(!has_completion_query<ValueScheduler, Crossing, Stoppable>);
+
+  static_assert(!has_completion_query<ValueDomain, Crossing>);
+
+  static_assert(!has_completion_query<ValueDomain, Crossing, Stoppable>);
+
+  static_assert(!has_completion_query<ErrorScheduler, Crossing, Stoppable>);
+
+  auto operation = ex::connect(
+      std::move(crossing), scheduled_receiver{{}, &loop, &result, &downstream});
+  std::jthread driver([&] { loop.run(); });
+  const auto driver_id = driver.get_id();
+
+  ex::start(operation);
+
+  driver.join();
+
+  if (result != 42 || downstream != driver_id || upstream == driver_id ||
+      upstream == std::this_thread::get_id())
+    return false;
+
+  ex::run_loop recovery;
+  const auto local = recovery.get_scheduler();
+  auto stopped = ex::schedule(local) | ex::upon_stopped([]() noexcept {});
+
+  using Recovery = decltype(stopped);
+
+  static_assert(!has_completion_query<ValueScheduler, Recovery>);
+
+  static_assert(!has_completion_query<ValueScheduler, Recovery, Stoppable>);
+
+  static_assert(has_completion_query<ValueScheduler, Recovery, Plain>);
+
+  if (ValueScheduler{}(ex::get_env(stopped), Plain{}) != local)
+    return false;
+
+  std::stop_source stop;
+  stop.request_stop();
+
+  result = 0;
+  auto recover = ex::connect(
+      std::move(stopped),
+      scheduled_receiver{stop.get_token(), &recovery, &result, &downstream});
+  ex::start(recover);
+
+  recovery.run();
+
+  if (result != 42 || downstream != std::this_thread::get_id())
+    return false;
+
+  auto same = ex::schedule(pool) | ex::then([]() noexcept {});
+
+  using Same = decltype(same);
+
+  static_assert(has_completion_query<ValueDomain, Same>);
+
+  static_assert(has_completion_query<ValueDomain, Same, Plain>);
+
+  auto throwing = ex::schedule(pool) | ex::then([] { throw 42; });
+
+  static_assert(
+      !has_completion_query<ErrorScheduler, decltype(throwing), Plain>);
+
+  return ValueScheduler{}(ex::get_env(same)) == pool &&
+         ValueScheduler{}(ex::get_env(same), Plain{}) == pool;
+}
+
 } // namespace
 
 int main() {
-  return algorithms() && errors() && values_and_environments() && loops() ? 0
-                                                                          : 1;
+  return algorithms() && errors() && values_and_environments() && loops() &&
+                 completion_placement() && ref_sensitive_placement() &&
+                 forwarded_query_placement<false>() &&
+                 forwarded_query_placement<true>()
+             ? 0
+             : 1;
 }

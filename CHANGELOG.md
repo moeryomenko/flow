@@ -6,7 +6,8 @@
   `when_quiescent` to receivers that accept the payload by rvalue reference.
 - Filter completion scheduler queries after dependent work and recovery.
   C++23 closure-form `on` uses the receiver's current scheduler when no
-  value-completion scheduler is available.
+  value-completion scheduler is available. The opt-in v2 profile also
+  filters completion domain queries.
 
 - Run v2 `parallel_scheduler` on persistent hosted task workers with bounded
   adaptive bulk ranges and cooperative nested v2 waits. A full default queue

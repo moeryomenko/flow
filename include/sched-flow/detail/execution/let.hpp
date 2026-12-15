@@ -283,7 +283,34 @@ private:
   Operations operations_;
 };
 
+template <class Selected, class Child> struct let_placement {
+  template <class Channel, class... E> static consteval bool forwards() {
+    // A replacement may complete on a different resource on any channel.
+    // Forward only when the replacement is unreachable in this environment.
+    if constexpr (!std::same_as<Channel, Selected> &&
+                  uniform_completion_signatures<
+                      Child, forwarded_environment<E>...>()) {
+      using Sigs =
+          completion_signatures_of_t<Child &&, forwarded_environment<E>...>;
+
+      return count_signatures<Selected, Sigs> == 0;
+    } else {
+      return false;
+    }
+  }
+};
+
 template <class Tag, class Selected> struct let_adaptor {
+  template <class Self>
+  static constexpr auto get_attrs(const Self &self) noexcept {
+    using Child = std::remove_cvref_t<expression_child_t<const Self &>>;
+
+    using Env = env_of_t<Child>;
+
+    return completion_attrs<Env, let_placement<Selected, Child>>{
+        {get_env(self.template get<1>())}};
+  }
+
   template <sender S, movable_value F>
     requires(!std::same_as<Selected, set_stopped_t> ||
              std::invocable<std::decay_t<F>>)

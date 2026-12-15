@@ -68,7 +68,11 @@ success. A potentially throwing invocation can deliver
 `std::exception_ptr`. `let_value`, `let_error` and `let_stopped` retain the
 selected predecessor values, call the factory with lvalue arguments, and
 start the returned sender. The nested sender can use those references until
-its completion. Pipes can apply an adaptor or compose adaptor closures,
+its completion. A nested sender can change the completion scheduler and
+domain. A recovery can add a success on the resource that delivered an
+error or stopped. The adaptors expose placement queries only for channels
+whose placement they can establish from their source and the queried
+environment. Pipes can apply an adaptor or compose adaptor closures,
 including consuming closure objects with move-only captures.
 
 `into_variant` packages the possible value signatures as a variant of

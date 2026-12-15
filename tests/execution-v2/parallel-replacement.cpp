@@ -209,6 +209,36 @@ bool submit(unsigned expected) {
          result.channel == expected && result.agent == agent;
 }
 
+template <class S, class... E>
+concept has_value_scheduler = requires(const S &source, E &&...environments) {
+  ex::get_completion_scheduler<ex::set_value_t>(
+      ex::get_env(source), std::forward<E>(environments)...);
+};
+
+bool recovery_after_rejection() {
+  const auto scheduler = ex::get_parallel_scheduler();
+
+  const auto state = current.lock();
+  state->fail_inline = true;
+
+  outcome result;
+
+  result.retire = [](void *) noexcept {};
+
+  auto recovered = ex::schedule(scheduler) |
+                   ex::upon_error([](std::exception_ptr) noexcept {});
+
+  static_assert(!has_value_scheduler<decltype(recovered)>);
+
+  static_assert(!has_value_scheduler<decltype(recovered), ex::env<>>);
+
+  auto operation = ex::connect(std::move(recovered), receiver{&result, {}});
+  ex::start(operation);
+
+  return result.count == 1 && result.channel == 1 &&
+         result.agent == std::this_thread::get_id();
+}
+
 bool concurrent_submissions() {
   using Sender = ex::schedule_result_t<ex::parallel_scheduler>;
 
@@ -371,7 +401,8 @@ int main(int argc, char **argv) {
     }
   }
   return submit(1) && current.expired() && submit(2) && current.expired() &&
-                 submit(3) && current.expired() && concurrent_submissions() &&
+                 submit(3) && current.expired() && recovery_after_rejection() &&
+                 current.expired() && concurrent_submissions() &&
                  current.expired() && bulk_dispatch()
              ? 0
              : 1;

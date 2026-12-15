@@ -21,6 +21,50 @@ template <class S, std::size_t Index = 0>
 using expression_child_t =
     decltype(std::declval<S>().template get<Index + 1>());
 
+template <class Query> struct completion_query_channel {};
+
+template <class Channel>
+struct completion_query_channel<get_completion_scheduler_t<Channel>> {
+  using type = Channel;
+};
+
+template <class Channel>
+struct completion_query_channel<get_completion_domain_t<Channel>> {
+  using type =
+      std::conditional_t<std::same_as<Channel, void>, set_value_t, Channel>;
+};
+
+template <class Query>
+concept completion_query =
+    requires { typename completion_query_channel<Query>::type; };
+
+template <class Env, class Policy>
+struct completion_attrs : forwarding_env<Env> {
+  template <forwarding_query_type Query, class... E>
+    requires(!completion_query<Query>) && has_query<Env, Query, E...>
+  constexpr decltype(auto) query(const Query &key, E &&...environments) const
+      noexcept(noexcept(std::as_const(this->environment)
+                            .query(key, std::forward<E>(environments)...))) {
+    return std::as_const(this->environment)
+        .query(key, std::forward<E>(environments)...);
+  }
+
+  template <completion_query Query, class... E>
+    requires requires(const Env &attrs, const Query &key, E &&...environments) {
+      try_query(attrs, key,
+                forwarding_env<E &&>{std::forward<E>(environments)}...);
+    } &&
+             (Policy::template forwards<
+                 typename completion_query_channel<Query>::type, E...>())
+  constexpr decltype(auto) query(const Query &key, E &&...environments) const
+      noexcept(noexcept(try_query(this->environment, key,
+                                  forwarding_env<E &&>{
+                                      std::forward<E>(environments)}...))) {
+    return try_query(this->environment, key,
+                     forwarding_env<E &&>{std::forward<E>(environments)}...);
+  }
+};
+
 template <class T, std::size_t I> struct capture {
   [[no_unique_address]] T value;
 };
@@ -370,7 +414,79 @@ consteval auto then_signatures(completion_signatures<Sigs...>) {
   }
 }
 
+template <class Selected, class Fn, class Channel, class... Args>
+consteval bool mapping_is_nothrow(Channel (*)(Args...)) {
+  return !std::same_as<Selected, Channel> ||
+         std::is_nothrow_invocable_v<Fn, Args...>;
+}
+
+template <class Selected, class Fn, class... Sigs>
+consteval bool mapping_is_nothrow(completion_signatures<Sigs...>) {
+  return (mapping_is_nothrow<Selected, Fn>(static_cast<Sigs *>(nullptr)) &&
+          ...);
+}
+
+template <class Expected, class S, class Env>
+consteval bool same_completion_signatures() {
+  if constexpr (!sender<S>) {
+    return true;
+  } else if constexpr (sender_in<S, Env>) {
+    return std::same_as<Expected, completion_signatures_of_t<S, Env>>;
+  } else {
+    return false;
+  }
+}
+
+template <class Child, class... E>
+consteval bool uniform_completion_signatures() {
+  if constexpr (sizeof...(E) == 1 && sender_in<Child &&, E...>) {
+    using Expected = completion_signatures_of_t<Child &&, E...>;
+    // get_env returns the same attributes for every sender category.
+    return same_completion_signatures<Expected, Child &, E...>() &&
+           same_completion_signatures<Expected, const Child &, E...>() &&
+           same_completion_signatures<Expected, const Child &&, E...>();
+  } else {
+    return false;
+  }
+}
+
+template <class Selected, class Fn, class Child> struct mapped_placement {
+  template <class Channel, class... E> static consteval bool forwards() {
+    if constexpr (std::same_as<Channel, set_stopped_t>) {
+      return !std::same_as<Selected, Channel>;
+    } else if constexpr (std::same_as<Selected, Channel>) {
+      return true;
+    } else if constexpr (std::same_as<Channel, set_error_t> &&
+                         std::same_as<Selected, set_stopped_t>) {
+      return std::is_nothrow_invocable_v<Fn>;
+    } else if constexpr (uniform_completion_signatures<
+                             Child, forwarded_environment<E>...>()) {
+      using Sigs =
+          completion_signatures_of_t<Child &&, forwarded_environment<E>...>;
+      if constexpr (std::same_as<Channel, set_error_t>) {
+        return mapping_is_nothrow<Selected, Fn>(Sigs{});
+      } else {
+        return count_signatures<Selected, Sigs> == 0;
+      }
+    } else {
+      return false;
+    }
+  }
+};
+
 template <class Tag, class Selected> struct then_adaptor {
+  template <class Self>
+  static constexpr auto get_attrs(const Self &self) noexcept {
+    using Fn = std::remove_cvref_t<expression_data_t<const Self &>>;
+
+    using Child = std::remove_cvref_t<expression_child_t<const Self &>>;
+
+    using Env = env_of_t<Child>;
+
+    return completion_attrs<Env, mapped_placement<Selected, Fn, Child>>{
+        {get_env(self.template get<1>())}};
+  }
+
   template <sender S, movable_value F>
   constexpr auto operator()(S &&source, F &&function) const
       noexcept(noexcept(make_sender<Tag>(std::forward<F>(function),

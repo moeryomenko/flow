@@ -304,6 +304,30 @@ concept queries_completion =
                 std::forward<Es>(environments)...);
     };
 
+template <class Env, class Policy> struct completion_attrs;
+
+template <class Attr>
+inline constexpr bool projects_completion_environment = false;
+
+template <class Env, class Policy>
+inline constexpr bool
+    projects_completion_environment<completion_attrs<Env, Policy>> = true;
+
+template <class Env>
+inline constexpr bool projects_completion_environment<forwarding_env<Env>> =
+    projects_completion_environment<std::remove_cvref_t<Env>>;
+
+template <class Attr, class E>
+constexpr decltype(auto) completion_environment(E &&environment) noexcept {
+  // Keep scheduler delegation and domain fallback in the environment seen
+  // by the adaptor's predecessor.
+  if constexpr (projects_completion_environment<std::remove_cvref_t<Attr>>) {
+    return forwarding_env<E &&>{std::forward<E>(environment)};
+  } else {
+    return std::forward<E>(environment);
+  }
+}
+
 } // namespace detail
 
 template <class Tag> struct get_completion_scheduler_t : forwarding_query_t {
@@ -324,14 +348,16 @@ template <class Tag> struct get_completion_scheduler_t : forwarding_query_t {
           decltype(detail::try_query(attributes, get_completion_scheduler<Tag>,
                                      std::forward<Es>(environments)...));
 
-      using Result = detail::completion_scheduler_result_t<Initial, Es...>;
+      using Result = detail::completion_scheduler_result_t<
+          Initial,
+          decltype(detail::completion_environment<Q>(std::declval<Es>()))...>;
 
       static_assert(scheduler<Result>);
 
       return detail::resolve_completion_scheduler<Initial>(
           detail::try_query(attributes, get_completion_scheduler<Tag>,
                             std::forward<Es>(environments)...),
-          std::forward<Es>(environments)...);
+          detail::completion_environment<Q>(std::forward<Es>(environments))...);
     } else {
       return auto(std::forward<Q>(attributes));
     }
@@ -368,13 +394,14 @@ private:
                                    std::declval<Q>(), std::declval<Es>()...),
                                get_completion_domain<
                                    detail::dependent_t<Q, set_value_t>>,
-                               std::declval<Es>()...);
+                               detail::completion_environment<Q>(
+                                   std::declval<Es>())...);
                          }) {
       return std::type_identity<decltype(detail::try_query(
           get_completion_scheduler<Tag>(std::declval<Q>(),
                                         std::declval<Es>()...),
           get_completion_domain<detail::dependent_t<Q, set_value_t>>,
-          std::declval<Es>()...))>{};
+          detail::completion_environment<Q>(std::declval<Es>())...))>{};
     } else if constexpr (scheduler<Q> && sizeof...(Es) != 0) {
       return std::type_identity<default_domain>{};
     } else {
