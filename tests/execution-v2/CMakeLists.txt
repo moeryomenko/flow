@@ -33,6 +33,14 @@ foreach(case IN ITEMS coverage overlap nested nested-two nested-eight faults str
     PROPERTIES LABELS integration TIMEOUT 20)
 endforeach()
 
+add_executable(sched-flow-parallel-benchmark EXCLUDE_FROM_ALL parallel-benchmark.cpp)
+target_link_libraries(sched-flow-parallel-benchmark PRIVATE sched_flow::execution)
+set_target_properties(sched-flow-parallel-benchmark PROPERTIES
+  CXX_EXTENSIONS OFF CXX_SCAN_FOR_MODULES OFF COMPILE_WARNING_AS_ERROR ON)
+target_compile_options(sched-flow-parallel-benchmark PRIVATE
+  "$<$<CXX_COMPILER_FRONTEND_VARIANT:GNU>:-Wall;-Wextra;-Wpedantic>"
+  "$<$<CXX_COMPILER_FRONTEND_VARIANT:MSVC>:/W4>")
+
 target_compile_definitions(sched-flow-execution-protocol PRIVATE
   SCHED_FLOW_CHECK_CONSTEXPR)
 target_compile_definitions(sched-flow-execution-coroutine PRIVATE
