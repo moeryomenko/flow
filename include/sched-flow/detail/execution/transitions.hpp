@@ -112,27 +112,47 @@ template <class Sch, class Child> struct transfer_attributes {
   }
 
 private:
-  template <class E> static consteval bool uses_schedule_stop() {
-    using Fwd = forwarded_environment<E>;
-
-    using Scheduled = schedule_result_t<Sch>;
-    if constexpr (sender_in<Child, Fwd> && sender_in<Scheduled, Fwd>) {
-      return sends_stopped<Scheduled, Fwd> &&
-             (!sends_stopped<Child, Fwd> || uniform_transfer_stops<Sch>);
-    } else {
+  template <class S, class Fwd, bool ScheduleStops>
+  static consteval bool category_uses_stop_route() {
+    if constexpr (!sender<S>) {
+      return true;
+    } else if constexpr (!sender_in<S, Fwd>) {
       return false;
+    } else if constexpr (ScheduleStops) {
+      return !sends_stopped<S, Fwd> || uniform_transfer_stops<Sch>;
+    } else {
+      return sends_stopped<S, Fwd>;
     }
   }
 
-  template <class E> static consteval bool uses_captured_stop() {
+  template <class E, bool ScheduleStops>
+  static consteval bool all_categories_use_stop_route() {
     using Fwd = forwarded_environment<E>;
-
-    using Scheduled = schedule_result_t<Sch>;
-    if constexpr (sender_in<Child, Fwd> && sender_in<Scheduled, Fwd>) {
-      return sends_stopped<Child, Fwd> && !sends_stopped<Scheduled, Fwd>;
-    } else {
+    if constexpr (!requires { schedule(std::declval<Sch &>()); }) {
       return false;
+    } else {
+      using Scheduled = decltype(schedule(std::declval<Sch &>()));
+      if constexpr (!sender_in<Scheduled, Fwd>) {
+        return false;
+      } else if constexpr (sends_stopped<Scheduled, Fwd> != ScheduleStops) {
+        return false;
+      } else {
+        return (sender<Child &&> || sender<Child &> || sender<const Child &&> ||
+                sender<const Child &>) &&
+               category_uses_stop_route<Child &&, Fwd, ScheduleStops>() &&
+               category_uses_stop_route<Child &, Fwd, ScheduleStops>() &&
+               category_uses_stop_route<const Child &&, Fwd, ScheduleStops>() &&
+               category_uses_stop_route<const Child &, Fwd, ScheduleStops>();
+      }
     }
+  }
+
+  template <class E> static consteval bool uses_schedule_stop() {
+    return all_categories_use_stop_route<E, true>();
+  }
+
+  template <class E> static consteval bool uses_captured_stop() {
+    return all_categories_use_stop_route<E, false>();
   }
 
   template <class E>
