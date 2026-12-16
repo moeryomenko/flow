@@ -9,20 +9,26 @@ thread_local unsigned *observed = nullptr;
 
 } // namespace
 
-extern "C" std::optional<sf::runtime_error>
-__real__ZN10sched_flow15runtime_control6submitERKNS_14runtime_detail7io_workE(
-    sf::runtime_control *, const sf::runtime_detail::io_work &) noexcept;
+#define IO_SUBMIT_SYMBOL                                                      \
+  "_ZN10sched_flow15runtime_control6submitERKNS_14runtime_detail7io_workE"
+std::optional<sf::runtime_error>
+actual_submit(sf::runtime_control *,
+              const sf::runtime_detail::io_work &) noexcept
+    asm("__real_" IO_SUBMIT_SYMBOL);
+std::optional<sf::runtime_error>
+wrapped_submit(sf::runtime_control *,
+               const sf::runtime_detail::io_work &) noexcept
+    asm("__wrap_" IO_SUBMIT_SYMBOL);
+#undef IO_SUBMIT_SYMBOL
 
-extern "C" std::optional<sf::runtime_error>
-__wrap__ZN10sched_flow15runtime_control6submitERKNS_14runtime_detail7io_workE(
-    sf::runtime_control *control,
-    const sf::runtime_detail::io_work &item) noexcept {
+std::optional<sf::runtime_error>
+wrapped_submit(sf::runtime_control *control,
+               const sf::runtime_detail::io_work &item) noexcept {
   if (observed != nullptr) {
     ++*observed;
   }
 
-  return __real__ZN10sched_flow15runtime_control6submitERKNS_14runtime_detail7io_workE(
-      control, item);
+  return actual_submit(control, item);
 }
 
 namespace execution_test {

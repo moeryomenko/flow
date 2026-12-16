@@ -171,10 +171,6 @@ void cross_completion_boundary(handoff_boundary &probe) noexcept {
   }
 }
 
-#define AFFINE_AVX2_SYMBOL                                                     \
-  "_ZN10sched_flow3cpu7kernels11affine_avx2ESt4spanIKSt4byteLm184467440737095" \
-  "51615EES2_IS3_Lm18446744073709551615EENS0_16dispatch_optionsENS0_10store_"  \
-  "modeE"
 using affine_input = std::span<std::byte const>;
 using affine_output = std::span<std::byte>;
 void actual_affine(affine_input, affine_output, sf::cpu::dispatch_options,
@@ -183,7 +179,6 @@ void actual_affine(affine_input, affine_output, sf::cpu::dispatch_options,
 void wrapped_affine(affine_input, affine_output, sf::cpu::dispatch_options,
                     sf::cpu::store_mode) noexcept
     asm("__wrap_" AFFINE_AVX2_SYMBOL);
-#undef AFFINE_AVX2_SYMBOL
 void wrapped_affine(affine_input input, affine_output output,
                     sf::cpu::dispatch_options options,
                     sf::cpu::store_mode stores) noexcept {
@@ -194,12 +189,13 @@ void wrapped_affine(affine_input input, affine_output output,
 }
 
 auto actual_steady_now() noexcept -> std::chrono::steady_clock::time_point
-    asm("__real__ZNSt6chrono3_V212steady_clock3nowEv");
+    asm("__real_" STEADY_NOW_SYMBOL);
 auto wrapped_steady_now() noexcept -> std::chrono::steady_clock::time_point
-    asm("__wrap__ZNSt6chrono3_V212steady_clock3nowEv");
+    asm("__wrap_" STEADY_NOW_SYMBOL);
 auto wrapped_steady_now() noexcept -> std::chrono::steady_clock::time_point {
-  if (pause_snapshot) {
-    pause_snapshot->entered.store(true, std::memory_order_release);
+  // libc++ can read the clock from atomic::wait's backoff.
+  if (pause_snapshot &&
+      !pause_snapshot->entered.exchange(true, std::memory_order_acq_rel)) {
     pause_snapshot->entered.notify_one();
     pause_snapshot->resume.wait(false, std::memory_order_acquire);
   }
@@ -224,16 +220,11 @@ auto wrapped_flow_deliver(void const *observation) noexcept -> delivery_stamp {
 
 // Correctness stimulus: run the real kernel, but extend its measured service
 // interval on demand. These CTest processes are not benchmark results.
-#define PROBE_AVX2_SYMBOL                                                      \
-  "_ZN10sched_flow3cpu7kernels10probe_"                                        \
-  "avx2ESt4spanIKSt4byteLm18446744073709551615EERNS0_6detail11kernel_"         \
-  "work11probe_stateEhb"
 using probe_state = sf::cpu::detail::kernel_work::probe_state;
 bool actual_probe(std::span<std::byte const>, probe_state &, std::uint8_t,
                   bool) noexcept asm("__real_" PROBE_AVX2_SYMBOL);
 bool wrapped_probe(std::span<std::byte const>, probe_state &, std::uint8_t,
                    bool) noexcept asm("__wrap_" PROBE_AVX2_SYMBOL);
-#undef PROBE_AVX2_SYMBOL
 bool wrapped_probe(std::span<std::byte const> input, probe_state &state,
                    std::uint8_t rounds, bool prefetch) noexcept {
   ++(prefetch ? prefetch_calls : demand_calls);

@@ -19,6 +19,8 @@ if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
     set_tests_properties("${target}" PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 20)
   endforeach()
   target_compile_options(managed-pipe-no-exceptions PRIVATE -fno-exceptions)
+  file(READ "${sched-flow_TOOLCHAIN_MANIFEST}" toolchain)
+  string(JSON SCHED_FLOW_STANDARD_LIBRARY GET "${toolchain}" standard_library)
 endif()
 
 add_executable(sched-flow-runtime-flight-test flight.cpp)
@@ -31,6 +33,22 @@ set_target_properties(sched-flow-runtime-flight-test PROPERTIES
   CXX_EXTENSIONS OFF CXX_SCAN_FOR_MODULES OFF COMPILE_WARNING_AS_ERROR ON)
 target_compile_options(sched-flow-runtime-flight-test PRIVATE
   -Wall -Wextra -Wpedantic -fno-exceptions)
+if(SCHED_FLOW_STANDARD_LIBRARY STREQUAL "libc++")
+  set(affine_avx2_symbol _ZN10sched_flow3cpu7kernels11affine_avx2ENSt3__14spanIKSt4byteLm18446744073709551615EEENS3_IS4_Lm18446744073709551615EEENS0_16dispatch_optionsENS0_10store_modeE)
+  set(steady_now_symbol _ZNSt3__16chrono12steady_clock3nowEv)
+  set(probe_avx2_symbol _ZN10sched_flow3cpu7kernels10probe_avx2ENSt3__14spanIKSt4byteLm18446744073709551615EEERNS0_6detail11kernel_work11probe_stateEhb)
+else()
+  set(affine_avx2_symbol _ZN10sched_flow3cpu7kernels11affine_avx2ESt4spanIKSt4byteLm18446744073709551615EES2_IS3_Lm18446744073709551615EENS0_16dispatch_optionsENS0_10store_modeE)
+  set(steady_now_symbol _ZNSt6chrono3_V212steady_clock3nowEv)
+  set(probe_avx2_symbol _ZN10sched_flow3cpu7kernels10probe_avx2ESt4spanIKSt4byteLm18446744073709551615EERNS0_6detail11kernel_work11probe_stateEhb)
+endif()
+foreach(wrapper IN ITEMS affine_avx2 steady_now probe_avx2)
+  string(TOUPPER "${wrapper}" macro)
+  target_compile_definitions(sched-flow-runtime-flight-test PRIVATE
+    "${macro}_SYMBOL=\"${${wrapper}_symbol}\"")
+  target_link_options(sched-flow-runtime-flight-test PRIVATE
+    "LINKER:--wrap=${${wrapper}_symbol}")
+endforeach()
 target_link_options(sched-flow-runtime-flight-test PRIVATE
   "LINKER:--wrap=malloc" "LINKER:--wrap=calloc" "LINKER:--wrap=realloc"
   "LINKER:--wrap=_Znwm" "LINKER:--wrap=_Znam"
@@ -42,10 +60,7 @@ target_link_options(sched-flow-runtime-flight-test PRIVATE
   "LINKER:--wrap=io_uring_peek_batch_cqe"
   "LINKER:--wrap=io_uring_wait_cqe_timeout"
   "LINKER:--wrap=_ZN10sched_flow14runtime_detail5state7wake_ioEv"
-  "LINKER:--wrap=_ZN10sched_flow3cpu7kernels11affine_avx2ESt4spanIKSt4byteLm18446744073709551615EES2_IS3_Lm18446744073709551615EENS0_16dispatch_optionsENS0_10store_modeE"
-  "LINKER:--wrap=_ZNSt6chrono3_V212steady_clock3nowEv"
   "LINKER:--wrap=_ZNK10sched_flow14runtime_detail16flow_observation7deliverEv"
-  "LINKER:--wrap=_ZN10sched_flow3cpu7kernels10probe_avx2ESt4spanIKSt4byteLm18446744073709551615EERNS0_6detail11kernel_work11probe_stateEhb"
 )
 foreach(scenario IN ITEMS caller owned cancel plan-caller plan-owned
                           completion-wake-owned completion-timeout-owned
