@@ -494,11 +494,48 @@ consteval bool child_channel_can_be_present() {
   }
 }
 
+template <class Fn, class S, class... E>
+consteval bool mapped_error_in_category() {
+  if constexpr (!sender<S>) {
+    return true;
+  } else if constexpr (sender_in<S, E...>) {
+    using Source = completion_signatures_of_t<S, E...>;
+
+    using Mapped = decltype(then_signatures<set_error_t, Fn>(Source{}));
+    if constexpr (valid_signatures<Mapped>) {
+      return count_signatures<set_error_t, Mapped> != 0;
+    } else {
+      return false;
+    }
+  } else {
+    return false;
+  }
+}
+
+template <class Fn, class Child, class... E>
+consteval bool mapped_error_present() {
+  if constexpr (sizeof...(E) > 1) {
+    // Signature discovery accepts at most one environment at a time.
+    return (mapped_error_present<Fn, Child, E>() && ...);
+  } else {
+    // Attributes are shared by all usable cv/ref categories of the sender.
+    return (sender<Child &&> || sender<Child &> || sender<const Child &&> ||
+            sender<const Child &>) &&
+           mapped_error_in_category<Fn, Child &&, E...>() &&
+           mapped_error_in_category<Fn, Child &, E...>() &&
+           mapped_error_in_category<Fn, const Child &&, E...>() &&
+           mapped_error_in_category<Fn, const Child &, E...>();
+  }
+}
+
 template <class Selected, class Fn, class Child> struct mapped_placement {
   template <class Channel, class... E> static consteval bool forwards() {
     if constexpr (!child_channel_can_be_present<
                       Channel, Child, forwarded_environment<E>...>()) {
       return false;
+    } else if constexpr (std::same_as<Channel, set_error_t> &&
+                         std::same_as<Selected, set_error_t>) {
+      return mapped_error_present<Fn, Child, forwarded_environment<E>...>();
     } else if constexpr (std::same_as<Channel, set_stopped_t> ||
                          std::same_as<Selected, Channel>) {
       return !std::same_as<Channel, set_stopped_t> ||

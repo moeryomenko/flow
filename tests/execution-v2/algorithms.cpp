@@ -593,6 +593,308 @@ concept has_completion_query = requires(const S &source, E &&...environments) {
   Query{}(ex::get_env(source), std::forward<E>(environments)...);
 };
 
+struct mapped_error_source {
+  using sender_concept = ex::sender_tag;
+  using scheduler = decltype(std::declval<ex::run_loop &>().get_scheduler());
+  scheduler resource;
+
+  struct attributes {
+    scheduler resource;
+    template <class... E>
+    scheduler query(ex::get_completion_scheduler_t<ex::set_error_t>,
+                    const E &...) const noexcept {
+      return resource;
+    }
+    template <class... E>
+    ex::default_domain query(ex::get_completion_domain_t<ex::set_error_t>,
+                             const E &...) const noexcept {
+      return {};
+    }
+  };
+
+  attributes get_env() const noexcept { return {resource}; }
+  template <class Self, class... E>
+  static consteval auto get_completion_signatures() {
+    return ex::completion_signatures<ex::set_error_t(int)>{};
+  }
+  template <class R> auto connect(R receiver) const {
+    return ex::connect(
+        ex::schedule(resource) | ex::unstoppable |
+            ex::let_value([]() noexcept { return ex::just_error(42); }),
+        std::move(receiver));
+  }
+};
+
+using mapped_noexcept =
+    decltype(mapped_error_source{
+                 std::declval<mapped_error_source::scheduler>()} |
+             ex::upon_error([](int) noexcept { return 1; }));
+static_assert(ex::sender_in<mapped_noexcept, ex::env<>>);
+static_assert(
+    std::same_as<ex::completion_signatures_of_t<mapped_noexcept, ex::env<>>,
+                 ex::completion_signatures<ex::set_value_t(int)>>);
+static_assert(
+    !has_completion_query<ex::get_completion_scheduler_t<ex::set_error_t>,
+                          mapped_noexcept, ex::env<>>);
+static_assert(
+    !has_completion_query<ex::get_completion_domain_t<ex::set_error_t>,
+                          mapped_noexcept, ex::env<>>);
+
+using mapped_throwing =
+    decltype(mapped_error_source{
+                 std::declval<mapped_error_source::scheduler>()} |
+             ex::upon_error([](int) -> int { throw 42; }));
+static_assert(ex::sender_in<mapped_throwing, ex::env<>>);
+static_assert(std::same_as<
+              ex::completion_signatures_of_t<mapped_throwing, ex::env<>>,
+              ex::completion_signatures<ex::set_value_t(int),
+                                        ex::set_error_t(std::exception_ptr)>>);
+static_assert(
+    has_completion_query<ex::get_completion_scheduler_t<ex::set_error_t>,
+                         mapped_throwing, ex::env<>>);
+static_assert(has_completion_query<ex::get_completion_domain_t<ex::set_error_t>,
+                                   mapped_throwing, ex::env<>>);
+
+using error_scheduler_query = ex::get_completion_scheduler_t<ex::set_error_t>;
+using error_domain_query = ex::get_completion_domain_t<ex::set_error_t>;
+using stop_environment =
+    decltype(ex::prop{ex::get_stop_token, std::stop_token{}});
+using never_stop_environment =
+    decltype(ex::prop{ex::get_stop_token, ex::never_stop_token{}});
+
+template <class S, class... E> consteval bool mapped_queries() {
+  return has_completion_query<error_scheduler_query, S, E...> &&
+         has_completion_query<error_domain_query, S, E...>;
+}
+template <class S> consteval bool mapped_matrix() {
+  return mapped_queries<S>() && mapped_queries<S, ex::env<>>() &&
+         mapped_queries<S, stop_environment>() &&
+         mapped_queries<S, never_stop_environment>() &&
+         mapped_queries<S, const ex::env<> &, stop_environment &>();
+}
+template <class Query, class S> consteval bool absent_matrix() {
+  return !has_completion_query<Query, S> &&
+         !has_completion_query<Query, S, ex::env<>> &&
+         !has_completion_query<Query, S, stop_environment> &&
+         !has_completion_query<Query, S, never_stop_environment> &&
+         !has_completion_query<Query, S, const ex::env<> &, stop_environment &>;
+}
+template <class S> consteval bool valid_mapped_categories() {
+  return ex::sender_in<S &&> && ex::sender_in<S &> &&
+         ex::sender_in<const S &&> && ex::sender_in<const S &> &&
+         ex::sender_in<S &&, ex::env<>> && ex::sender_in<S &, ex::env<>> &&
+         ex::sender_in<const S &&, ex::env<>> &&
+         ex::sender_in<const S &, ex::env<>>;
+}
+static_assert(valid_mapped_categories<mapped_noexcept>());
+static_assert(valid_mapped_categories<mapped_throwing>());
+template <class S, class Expected> consteval bool mapped_category_signatures() {
+  return std::same_as<ex::completion_signatures_of_t<S &&>, Expected> &&
+         std::same_as<ex::completion_signatures_of_t<S &>, Expected> &&
+         std::same_as<ex::completion_signatures_of_t<const S &&>, Expected> &&
+         std::same_as<ex::completion_signatures_of_t<const S &>, Expected> &&
+         std::same_as<ex::completion_signatures_of_t<S &&, ex::env<>>,
+                      Expected> &&
+         std::same_as<ex::completion_signatures_of_t<S &, ex::env<>>,
+                      Expected> &&
+         std::same_as<ex::completion_signatures_of_t<const S &&, ex::env<>>,
+                      Expected> &&
+         std::same_as<ex::completion_signatures_of_t<const S &, ex::env<>>,
+                      Expected>;
+}
+static_assert(
+    mapped_category_signatures<
+        mapped_noexcept, ex::completion_signatures<ex::set_value_t(int)>>());
+static_assert(
+    mapped_category_signatures<
+        mapped_throwing,
+        ex::completion_signatures<ex::set_value_t(int),
+                                  ex::set_error_t(std::exception_ptr)>>());
+static_assert(absent_matrix<error_scheduler_query, mapped_noexcept>());
+static_assert(absent_matrix<error_domain_query, mapped_noexcept>());
+static_assert(absent_matrix<error_scheduler_query, mapped_noexcept &>());
+static_assert(absent_matrix<error_domain_query, mapped_noexcept &>());
+static_assert(absent_matrix<error_scheduler_query, const mapped_noexcept &&>());
+static_assert(absent_matrix<error_domain_query, const mapped_noexcept &&>());
+static_assert(absent_matrix<error_scheduler_query, const mapped_noexcept &>());
+static_assert(absent_matrix<error_domain_query, const mapped_noexcept &>());
+static_assert(mapped_matrix<mapped_throwing>());
+static_assert(mapped_matrix<mapped_throwing &>());
+static_assert(mapped_matrix<const mapped_throwing &&>());
+static_assert(mapped_matrix<const mapped_throwing &>());
+static_assert(!mapped_queries<mapped_noexcept>());
+static_assert(!mapped_queries<mapped_noexcept, stop_environment>());
+static_assert(!mapped_queries<mapped_noexcept, never_stop_environment>());
+static_assert(
+    !mapped_queries<mapped_noexcept, const ex::env<> &, stop_environment &>());
+
+struct multi_error_source : mapped_error_source {
+  template <class Self, class... E>
+  static consteval auto get_completion_signatures() {
+    return ex::completion_signatures<ex::set_error_t(int),
+                                     ex::set_error_t(long)>{};
+  }
+};
+struct all_nothrow {
+  int operator()(int) const noexcept { return 1; }
+  int operator()(long) const noexcept { return 1; }
+};
+struct mixed_throwing {
+  int operator()(int) const noexcept { return 1; }
+  int operator()(long) const { return 1; }
+};
+using mapped_multi_nothrow = decltype(std::declval<multi_error_source>() |
+                                      ex::upon_error(all_nothrow{}));
+using mapped_multi_throwing = decltype(std::declval<multi_error_source>() |
+                                       ex::upon_error(mixed_throwing{}));
+static_assert(ex::sender_in<mapped_multi_nothrow, ex::env<>>);
+static_assert(ex::sender_in<mapped_multi_throwing, ex::env<>>);
+static_assert(std::same_as<
+              ex::completion_signatures_of_t<mapped_multi_nothrow, ex::env<>>,
+              ex::completion_signatures<ex::set_value_t(int)>>);
+static_assert(std::same_as<
+              ex::completion_signatures_of_t<mapped_multi_throwing, ex::env<>>,
+              ex::completion_signatures<ex::set_value_t(int),
+                                        ex::set_error_t(std::exception_ptr)>>);
+static_assert(!mapped_queries<mapped_multi_nothrow, ex::env<>>());
+static_assert(absent_matrix<error_scheduler_query, mapped_multi_nothrow>());
+static_assert(absent_matrix<error_domain_query, mapped_multi_nothrow>());
+static_assert(mapped_queries<mapped_multi_throwing, ex::env<>>());
+
+struct category_error_source : mapped_error_source {
+  template <class Self, class... E>
+  static consteval auto get_completion_signatures() {
+    if constexpr (std::is_lvalue_reference_v<Self>)
+      return ex::completion_signatures<ex::set_error_t(int)>{};
+    else
+      return ex::completion_signatures<ex::set_value_t()>{};
+  }
+};
+using mapped_category = decltype(std::declval<category_error_source>() |
+                                 ex::upon_error([](int) { return 1; }));
+static_assert(ex::sender_in<mapped_category &, ex::env<>>);
+static_assert(ex::sender_in<mapped_category &&, ex::env<>>);
+static_assert(!mapped_queries<mapped_category, ex::env<>>());
+static_assert(
+    !has_completion_query<error_scheduler_query, mapped_category, ex::env<>>);
+static_assert(
+    !has_completion_query<error_domain_query, mapped_category, ex::env<>>);
+
+struct dependent_error_source : mapped_error_source {
+  template <class Self, class... E>
+  static consteval auto get_completion_signatures() {
+    if constexpr (std::is_lvalue_reference_v<Self>)
+      return ex::detail::dependent_signatures{};
+    else
+      return ex::completion_signatures<ex::set_error_t(int)>{};
+  }
+};
+using mapped_dependent = decltype(std::declval<dependent_error_source>() |
+                                  ex::upon_error([](int) { return 1; }));
+static_assert(ex::sender_in<mapped_dependent &&, ex::env<>>);
+static_assert(!ex::sender_in<mapped_dependent &, ex::env<>>);
+static_assert(!mapped_queries<mapped_dependent, ex::env<>>());
+static_assert(
+    !has_completion_query<error_scheduler_query, mapped_dependent, ex::env<>>);
+static_assert(
+    !has_completion_query<error_domain_query, mapped_dependent, ex::env<>>);
+
+using mapped_invalid = decltype(std::declval<mapped_error_source>() |
+                                ex::upon_error([](long *) noexcept {}));
+static_assert(ex::sender_in<mapped_error_source, ex::env<>>);
+static_assert(!ex::sender_in<mapped_invalid, ex::env<>>);
+static_assert(
+    !has_completion_query<error_scheduler_query, mapped_invalid, ex::env<>>);
+static_assert(
+    !has_completion_query<error_domain_query, mapped_invalid, ex::env<>>);
+
+struct domain_only_error_source : mapped_error_source {
+  struct attributes {
+    template <class... E>
+    ex::default_domain query(ex::get_completion_domain_t<ex::set_error_t>,
+                             const E &...) const noexcept {
+      return {};
+    }
+  };
+  attributes get_env() const noexcept { return {}; }
+};
+using mapped_domain_only = decltype(std::declval<domain_only_error_source>() |
+                                    ex::upon_error([](int) { return 1; }));
+static_assert(ex::sender_in<mapped_domain_only, ex::env<>>);
+static_assert(
+    has_completion_query<error_domain_query, mapped_domain_only, ex::env<>>);
+static_assert(!has_completion_query<error_scheduler_query, mapped_domain_only,
+                                    ex::env<>>);
+
+struct mapped_error_receiver {
+  using receiver_concept = ex::receiver_tag;
+  ex::run_loop *loop;
+  int *count;
+  bool *error;
+  std::thread::id *agent;
+  void set_value(int) && noexcept { finish(false); }
+  void set_stopped() && noexcept { finish(false); }
+  void set_error(std::exception_ptr exception) && noexcept {
+    try {
+      std::rethrow_exception(exception);
+    } catch (int value) {
+      finish(value == 42);
+    } catch (...) {
+      finish(false);
+    }
+  }
+  void finish(bool is_error) noexcept {
+    ++*count;
+    *error = is_error;
+    *agent = std::this_thread::get_id();
+    loop->finish();
+  }
+};
+
+bool mapped_error_runtime() {
+  ex::run_loop loop;
+
+  ex::run_loop other;
+
+  auto scheduler = loop.get_scheduler();
+  auto source = mapped_error_source{scheduler} |
+                ex::upon_error([](int) -> int { throw 42; });
+
+  static_assert(
+      noexcept(error_scheduler_query{}(ex::get_env(source), ex::env<>{})));
+
+  static_assert(
+      noexcept(error_domain_query{}(ex::get_env(source), ex::env<>{})));
+
+  static_assert(std::same_as<decltype(error_scheduler_query{}(
+                                 ex::get_env(source), ex::env<>{})),
+                             mapped_error_source::scheduler>);
+
+  static_assert(std::same_as<decltype(error_domain_query{}(ex::get_env(source),
+                                                           ex::env<>{})),
+                             ex::default_domain>);
+
+  if (error_scheduler_query{}(ex::get_env(source), ex::env<>{}) != scheduler ||
+      scheduler == other.get_scheduler())
+    return false;
+
+  int count = 0;
+
+  bool error = false;
+
+  std::thread::id agent;
+  auto op = ex::connect(std::move(source),
+                        mapped_error_receiver{&loop, &count, &error, &agent});
+  std::jthread driver([&] { loop.run(); });
+  auto driver_id = driver.get_id();
+
+  ex::start(op);
+
+  driver.join();
+
+  return count == 1 && error && agent == driver_id;
+}
+
 struct ref_sensitive {
   using sender_concept = ex::sender_tag;
 
@@ -871,7 +1173,8 @@ bool nested_completion_projection() {
 
 int main() {
   return algorithms() && errors() && values_and_environments() && loops() &&
-                 completion_placement() && ref_sensitive_placement() &&
+                 completion_placement() && mapped_error_runtime() &&
+                 ref_sensitive_placement() &&
                  forwarded_query_placement<false>() &&
                  forwarded_query_placement<true>() &&
                  nested_completion_projection()
