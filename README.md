@@ -79,7 +79,7 @@ builds use the existing GCC and Clang presets independently of this profile.
 Build [clang-wsl](https://github.com/moeryomenko/clang-wsl) from the signed
 commit in the manifest. Verify the commit against the listed maintainer
 fingerprint, and install the matching signature-verified Arch packages.
-Build with GCC 16.2.1, Ninja, and the system LLVM 23.1.5 packages.
+Build with GCC 16.2.1, Ninja, and the system LLVM 23.1.7 packages.
 
 ```sh
 cmake -S /path/to/clang-wsl -B /path/to/clang-wsl-build -G Ninja \
@@ -98,7 +98,7 @@ verified files from a private read-only filesystem with fixed source and
 database paths. It uses no formatter search path or host include fallback.
 
 Use `prepare` to configure the canonical `format` preset and generate the
-recipe headers under the worktree lock. Pass the installed Clang 23.1.5
+recipe headers under the worktree lock. Pass the installed Clang 23.1.7
 CMake package directory as `--clang-dir`. Use the same lock for any other
 cooperating writer of these inputs. Supply `--build-dir` to select an alternate
 database, repeating it for standalone builds, and `--recipe-include` if
