@@ -4,7 +4,6 @@
 
 #include <array>
 #include <atomic>
-#include <latch>
 #include <thread>
 
 namespace sched_flow::io::uring::poll {
@@ -90,7 +89,7 @@ private:
   const linux_uring::minimum_wait_batch batch_;
   int notifier_ = -1;
   std::thread thread_;
-  std::latch ready_{1};
+  std::atomic<bool> ready_{};
   int startup_error_{};
   unsigned sq_entries_{};
   unsigned cq_entries_{};

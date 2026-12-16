@@ -70,7 +70,9 @@ int batch_issuer::start(linux_uring::polling_capabilities &caps) noexcept {
   } catch (std::bad_alloc const &) {
     return ENOMEM;
   }
-  ready_.wait();
+  // Acquire the startup result even when the wait returns without parking.
+  while (!ready_.load(std::memory_order_acquire))
+    ready_.wait(false, std::memory_order_relaxed);
 
   if (startup_error_)
     return startup_error_;
@@ -176,6 +178,11 @@ void batch_issuer::signal(wake_flag cause) noexcept {
 }
 
 void batch_issuer::run() noexcept {
+  const auto publish_ready = [this] {
+    ready_.store(true, std::memory_order_release);
+    ready_.notify_one();
+  };
+
   io_uring ring{};
 
   io_uring_params params{};
@@ -187,7 +194,7 @@ void batch_issuer::run() noexcept {
   if (initialized < 0) {
     startup_error_ = -initialized;
 
-    ready_.count_down();
+    publish_ready();
 
     return;
   }
@@ -221,7 +228,7 @@ void batch_issuer::run() noexcept {
   sq_entries_ = params.sq_entries;
   cq_entries_ = params.cq_entries;
 
-  ready_.count_down();
+  publish_ready();
 
   if (startup_error_)
     return;
