@@ -224,15 +224,19 @@ void retained_cpu(sf::runtime &runtime, const Sch &handle) {
 void io_pipeline(sf::runtime &runtime) {
   const auto driver = std::this_thread::get_id();
   std::atomic<bool> done = false;
+  std::binary_semaphore admission{0};
   std::jthread consumer([&] {
     auto io = ex::as_scheduler(runtime.io_scheduler());
     auto started = ex::starts_on(io, ex::just()) | ex::then([]() noexcept {
                      return std::this_thread::get_id();
                    });
+    execution_test::watch_accepted_io_publication(&admission);
     auto result = ex::sync_wait(std::move(started));
     check(result && std::get<0>(*result) == driver);
     done.store(true, std::memory_order_release);
   });
+  // This case exercises accepted delivery. The busy path has a separate gate.
+  check(admission.try_acquire_for(5s));
   drive_until(runtime, [&] { return done.load(std::memory_order_acquire); });
   consumer.join();
 

@@ -2,10 +2,13 @@
 
 #include "state.hpp"
 
+#include <utility>
+
 namespace {
 
 namespace sf = sched_flow;
 thread_local unsigned *observed = nullptr;
+thread_local std::binary_semaphore *accepted = nullptr;
 
 } // namespace
 
@@ -28,12 +31,24 @@ wrapped_submit(sf::runtime_control *control,
     ++*observed;
   }
 
-  return actual_submit(control, item);
+  auto result = actual_submit(control, item);
+  if (!result) {
+    if (auto *notification = std::exchange(accepted, nullptr)) {
+      notification->release();
+    }
+  }
+
+  return result;
 }
 
 namespace execution_test {
 
 void watch_io_publications(unsigned *probe) noexcept { observed = probe; }
+
+void watch_accepted_io_publication(
+    std::binary_semaphore *notification) noexcept {
+  accepted = notification;
+}
 
 io_gate::io_gate(void *runtime) noexcept : runtime_(runtime) {
   static_cast<sf::runtime_detail::state *>(runtime_)->io_mutex.lock();

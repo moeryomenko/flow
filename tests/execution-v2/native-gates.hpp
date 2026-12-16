@@ -1,5 +1,7 @@
 #pragma once
 
+#include <semaphore>
+
 namespace execution_test {
 
 struct cpu_publications {
@@ -9,6 +11,7 @@ struct cpu_publications {
 
 void watch_cpu_publications(cpu_publications *) noexcept;
 void watch_io_publications(unsigned *) noexcept;
+void watch_accepted_io_publication(std::binary_semaphore *) noexcept;
 
 class cpu_gate {
 public:
