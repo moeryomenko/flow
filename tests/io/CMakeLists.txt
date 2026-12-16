@@ -174,7 +174,7 @@ if(TARGET sched-flow-linux-uring)
       "LINKER:--wrap=write"
       "LINKER:--wrap=io_uring_wait_cqe_timeout"
       "LINKER:--wrap=io_uring_wait_cqes_min_timeout")
-    foreach(fixture IN ITEMS native retire setup-failure
+    foreach(fixture IN ITEMS native retire setup-failure kernel-progress
                              publish-before-park publish-after-park idle-close
                              grant-selection reverse-ack-before reverse-ack-after
                              reverse-completion-before reverse-completion-after

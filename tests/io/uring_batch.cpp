@@ -8,13 +8,16 @@
 #include <fcntl.h>
 #include <poll.h>
 #include <sys/eventfd.h>
+#include <sys/syscall.h>
 #include <unistd.h>
 
 #include <algorithm>
 #include <array>
 #include <atomic>
 #include <cerrno>
+#include <charconv>
 #include <chrono>
+#include <cstddef>
 #include <cstdio>
 #include <cstdlib>
 #include <optional>
@@ -22,6 +25,7 @@
 #include <source_location>
 #include <span>
 #include <string_view>
+#include <system_error>
 #include <thread>
 #include <variant>
 
@@ -47,6 +51,7 @@ void check(bool value,
 
 struct fixture {
   const bool retire;
+  const bool kernel_progress{};
   bool fail_setup{};
   const std::thread::id owner = std::this_thread::get_id();
   std::array<int, requests> gates{};
@@ -56,7 +61,12 @@ struct fixture {
   test_latch control_published{1};
   std::atomic<unsigned> waits{}, data_cqes{}, wake_cqes{}, cancels{};
   std::atomic<bool> in_wait{};
+  std::atomic<bool> real_wait_returned{};
   std::atomic<bool> helper_exited{};
+  long helper_tid{};
+  int helper_ring_fd{-1};
+  int wait_rc{};
+  bool wait_returned_data{};
   bool park_checked{};
   time::time_point enter{}, kernel_enter{}, waited{}, cancel_submitted{};
 };
@@ -150,6 +160,74 @@ struct receiver {
 void release_gate(int fd) {
   constexpr std::uint64_t one = 1;
   check(::write(fd, &one, sizeof(one)) == sizeof(one));
+}
+
+bool matches_kernel_wait(std::string_view line, int ring_fd) {
+  const auto *const end = line.data() + line.size();
+  long nr{};
+  const auto [nr_end, nr_error] = std::from_chars(line.data(), end, nr);
+  if (nr_error != std::errc{} || nr_end == end || *nr_end != ' ' ||
+      nr != SYS_io_uring_enter)
+    return false;
+
+  std::array<unsigned long, 4> arguments{};
+  line.remove_prefix(static_cast<std::size_t>(nr_end - line.data()) + 1);
+  for (auto &argument : arguments) {
+    if (!line.starts_with("0x"))
+      return false;
+    const auto [next, error] =
+        std::from_chars(line.data() + 2, end, argument, 16);
+    if (error != std::errc{} || next == end || *next != ' ')
+      return false;
+    line.remove_prefix(static_cast<std::size_t>(next - line.data()) + 1);
+  }
+  const auto [ring, submit, count, flags] = arguments;
+  constexpr unsigned long required_flags =
+      IORING_ENTER_GETEVENTS | IORING_ENTER_EXT_ARG;
+  return ring == static_cast<unsigned long>(ring_fd) && submit == 0 &&
+         count == requests && (flags & required_flags) == required_flags;
+}
+
+// /proc reports "running" for a runnable task; require a blocked syscall
+// for this helper, this ring, and the selected timed four-CQE wait.
+time::time_point observe_kernel_wait(const fixture &state, const char *phase,
+                                     time::time_point limit) {
+  char path[128];
+  const int length = std::snprintf(
+      path, sizeof(path), "/proc/self/task/%ld/syscall", state.helper_tid);
+  check(length > 0 && static_cast<std::size_t>(length) < sizeof(path));
+  while (time::now() < limit && !state.real_wait_returned.load()) {
+    char line[256];
+    const int fd = ::open(path, O_RDONLY | O_CLOEXEC);
+    const auto size = fd < 0 ? -1 : ::read(fd, line, sizeof(line));
+    const int error = size < 0 ? errno : 0;
+    if (fd >= 0)
+      check(::close(fd) == 0);
+    if (size == 0 || (size < 0 && error != EAGAIN && error != EINTR)) {
+      const bool unavailable =
+          error == ENOENT || error == EACCES || error == EPERM;
+      std::fprintf(stderr,
+                   "kernel-progress: witness %s cannot %s %s (errno=%d)%s\n",
+                   phase, fd < 0 ? "open" : "read", path, error,
+                   unavailable ? "; syscall observation unavailable" : "");
+      check(false);
+    }
+    if (size > 0 && matches_kernel_wait({line, static_cast<std::size_t>(size)},
+                                        state.helper_ring_fd)) {
+      const auto observed = time::now();
+      if (!state.real_wait_returned.load() && observed < limit)
+        return observed;
+    }
+    // Bound the poll rate while waiting for a matching snapshot.
+    std::this_thread::sleep_for(100us);
+  }
+  std::fprintf(stderr,
+               "kernel-progress: witness %s saw no matching blocked "
+               "io_uring_enter in %s before %s\n",
+               phase, path,
+               state.real_wait_returned.load() ? "wait return" : "deadline");
+  check(false);
+  return {};
 }
 } // namespace
 
@@ -458,14 +536,28 @@ extern "C" int __wrap_io_uring_wait_cqes_min_timeout(
   check(active->waits.fetch_add(1) == 0);
   active->in_wait.store(true);
   active->enter = time::now();
+  if (active->kernel_progress) {
+    active->helper_tid = ::syscall(SYS_gettid);
+    active->helper_ring_fd = ring->enter_ring_fd;
+    check(active->helper_tid > 0 && active->helper_ring_fd >= 0);
+  }
   active->batch_entered.count_down();
-  // Keep the batch owner parked at the native wait boundary until the caller
-  // has made progress and the producer has staged the readiness events.
-  active->enter_kernel.wait();
+  // Keep the original boundary fixtures deterministic. The extra scenario
+  // enters the actual wait while all data gates remain closed.
+  if (!active->kernel_progress)
+    active->enter_kernel.wait();
   active->kernel_enter = time::now();
   const auto rc = __real_io_uring_wait_cqes_min_timeout(ring, entry, count,
                                                         timeout, delay, mask);
   active->waited = time::now();
+  if (active->kernel_progress) {
+    active->wait_rc = rc;
+    // The CQ walk can see entries published after liburing returns.
+    active->wait_returned_data =
+        rc == 0 && *entry &&
+        ((*entry)->user_data & sched_flow::io::uring::native_id_bit);
+    active->real_wait_returned.store(true);
+  }
   unsigned head;
   io_uring_for_each_cqe(ring, head, *entry) {
     if ((*entry)->user_data & sched_flow::io::uring::native_id_bit)
@@ -783,8 +875,8 @@ void run_park(std::string_view mode) {
   park = nullptr;
 }
 
-void run(bool retire) {
-  fixture state{.retire = retire};
+void run(bool retire, bool kernel_progress) {
+  fixture state{.retire = retire, .kernel_progress = kernel_progress};
   active = &state;
   for (auto &gate : state.gates) {
     gate = ::eventfd(0, EFD_NONBLOCK | EFD_CLOEXEC);
@@ -837,8 +929,12 @@ void run(bool retire) {
     const auto limit = time::now() + 3s;
     test_latch open_data{1};
     time::time_point control_offer;
+    time::time_point before_control{}, after_control{}, data_open{};
     std::jthread producer([&] {
       state.caller_at_park.wait();
+      if (kernel_progress)
+        before_control =
+            observe_kernel_wait(state, "A", std::min(limit, time::now() + 1s));
       control_offer = time::now();
       if (retire)
         check(stop.request_stop());
@@ -846,9 +942,15 @@ void run(bool retire) {
       state.control_published.count_down();
       if (!retire) {
         open_data.wait();
+        if (kernel_progress) {
+          after_control = observe_kernel_wait(
+              state, "B", std::min(limit, time::now() + 1s));
+          data_open = time::now();
+        }
         for (const int gate : state.gates)
           release_gate(gate);
-        state.enter_kernel.count_down();
+        if (!kernel_progress)
+          state.enter_kernel.count_down();
       }
     });
     execution::start(first);
@@ -856,10 +958,17 @@ void run(bool retire) {
     execution::start(third);
     execution::start(fourth);
 
-    // The caller must adopt the remote command while the data issuer is
-    // blocked at the batch wait boundary, before any read gates open.
-    while (!control.terminal.index() && time::now() < limit)
-      context.wait_until(std::min(limit, time::now() + 20ms));
+    // The original fixtures cover the boundary; kernel-progress brackets
+    // caller delivery with observations of the blocked native syscall.
+    // Keep one cutoff for the witnessed wait so a missing control offer
+    // reaches the caller assertion without granting another batch window.
+    const auto control_cutoff =
+        kernel_progress ? std::min(limit, time::now() + 2s) : limit;
+    while (!control.terminal.index() && time::now() < control_cutoff)
+      context.wait_until(kernel_progress ? control_cutoff
+                                         : std::min(limit, time::now() + 20ms));
+    if (kernel_progress && !std::holds_alternative<stopped>(control.terminal))
+      std::fprintf(stderr, "kernel-progress: caller did not deliver stopped\n");
     check(std::holds_alternative<stopped>(control.terminal) && state.in_wait);
     if (retire) {
       while (time::now() < file_deadline)
@@ -872,6 +981,11 @@ void run(bool retire) {
         check(!result.terminal.index());
       state.enter_kernel.count_down();
     } else {
+      if (kernel_progress) {
+        check(!state.real_wait_returned.load() && bytes == decltype(bytes){});
+        for (const auto &result : transfers)
+          check(!result.terminal.index());
+      }
       open_data.count_down();
     }
     auto finished = [&] {
@@ -909,7 +1023,18 @@ void run(bool retire) {
     if (retire)
       check(state.cancels == requests &&
             state.waited <= state.cancel_submitted);
-    else
+    else if (kernel_progress) {
+      // After min_wait has expired, one CQE can legitimately end the wait.
+      // All four real reads must still complete exactly once (checked above).
+      check(state.real_wait_returned.load() && state.wait_rc == 0 &&
+            state.wait_returned_data && state.data_cqes > 0 &&
+            state.cancels == 0);
+      check(state.kernel_enter <= before_control &&
+            before_control <= control_offer &&
+            control_offer <= control.delivered &&
+            control.delivered <= after_control && after_control <= data_open &&
+            data_open <= state.waited);
+    } else
       check(state.data_cqes > 1);
 
     auto ns = [](auto duration) {
@@ -917,17 +1042,26 @@ void run(bool retire) {
           std::chrono::duration_cast<std::chrono::nanoseconds>(duration)
               .count());
     };
+    // Both wait intervals are wall times. Only the /proc snapshots witness
+    // kernel entry, and their span measures the interval between samples.
     std::printf("%s batch_calls=%u batch_cqes=%u wake_cqes=%u cancels=%u "
-                "wait_ns=%lld kernel_wait_ns=%lld offer_to_control_ns=%lld "
-                "control_to_wait_return_ns=%lld "
-                "wait_return_to_cancel_ns=%lld\n",
-                retire ? "retire" : "native", state.waits.load(),
-                state.data_cqes.load(), state.wake_cqes.load(),
-                state.cancels.load(), ns(state.waited - state.enter),
+                "wait_ns=%lld boundary_ns=%lld kernel_wait_ns=%lld "
+                "offer_to_control_ns=%lld control_to_wait_return_ns=%lld "
+                "wait_return_to_cancel_ns=%lld kernel_observations=%u "
+                "kernel_witness_span_ns=%lld\n",
+                retire            ? "retire"
+                : kernel_progress ? "kernel-progress"
+                                  : "native",
+                state.waits.load(), state.data_cqes.load(),
+                state.wake_cqes.load(), state.cancels.load(),
+                ns(state.waited - state.enter),
+                ns(state.kernel_enter - state.enter),
                 ns(state.waited - state.kernel_enter),
                 ns(control.delivered - control_offer),
                 ns(state.waited - control.delivered),
-                retire ? ns(state.cancel_submitted - state.waited) : -1LL);
+                retire ? ns(state.cancel_submitted - state.waited) : -1LL,
+                kernel_progress ? 2u : 0u,
+                kernel_progress ? ns(after_control - before_control) : -1LL);
   }
   check(state.helper_exited);
   active = nullptr;
@@ -967,6 +1101,6 @@ int main(int argc, char **argv) {
     active = nullptr;
     return 0;
   }
-  check(mode == "native" || mode == "retire");
-  run(mode == "retire");
+  check(mode == "native" || mode == "retire" || mode == "kernel-progress");
+  run(mode == "retire", mode == "kernel-progress");
 }
