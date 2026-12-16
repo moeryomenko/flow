@@ -52,7 +52,7 @@ using malformed = decltype(ex::bulk_unchunked(ex::just(), std::execution::seq,
                                               3, count_index{}));
 static_assert(!ex::sender_in<malformed, ex::env<>>);
 
-template <class Policy> bool coverage(Policy policy) {
+template <class Policy> bool coverage(const Policy &policy) {
   constexpr std::array<int, 7> expected{1, 1, 1, 1, 1, 1, 1};
   auto increment = ex::bulk(policy, 7, count_index{});
   auto first = th::sync_wait(ex::just(std::array<int, 7>{}) | increment);

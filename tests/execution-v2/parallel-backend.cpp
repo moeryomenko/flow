@@ -121,7 +121,7 @@ void shape_edges(const ex::parallel_scheduler &sch) {
 }
 
 template <class Policy>
-void coverage(const ex::parallel_scheduler &sch, Policy policy) {
+void coverage(const ex::parallel_scheduler &sch, const Policy &policy) {
   constexpr std::array<std::size_t, 16> shapes{
       0, 1, 2, 3, 4, 7, 8, 15, 16, 17, 63, 64, 65, 257, 1024, 100003};
   constexpr bool serial =
@@ -1184,7 +1184,6 @@ auto wrap_publish(native::fixed_thread_pool &pool,
   return result;
 }
 
-#define HOSTED_ARM_SYMBOL "_ZN10sched_flow13native_detail22hosted_parallel_access11help_or_armEPvRSt6atomicIjE"
 extern "C" bool real_arm(void *, std::atomic<unsigned> &) noexcept
     asm("__real_" HOSTED_ARM_SYMBOL);
 extern "C" bool wrap_arm(void *, std::atomic<unsigned> &) noexcept

@@ -6,6 +6,12 @@ option(SCHED_FLOW_ENABLE_COMPILER "Build the optional Clang recipe analyzer" OFF
 option(SCHED_FLOW_ENABLE_BULK "Install the policy-bearing bulk extension" ON)
 option(SCHED_FLOW_ENABLE_TRANSPORT "Build the optional authenticated transport provider" OFF)
 option(SCHED_FLOW_ENABLE_EXECUTION "Build the first-party C++26 execution library" OFF)
+option(SCHED_FLOW_ENABLE_CLANG_EXECUTION_COMPAT
+  "Use type-based signature discovery for Clang with libc++" OFF)
+if(SCHED_FLOW_ENABLE_CLANG_EXECUTION_COMPAT AND NOT SCHED_FLOW_ENABLE_EXECUTION)
+  message(FATAL_ERROR
+    "SCHED_FLOW_ENABLE_CLANG_EXECUTION_COMPAT requires SCHED_FLOW_ENABLE_EXECUTION=ON.")
+endif()
 set(feature_manifest "${PROJECT_BINARY_DIR}/package/features.json")
 if(SCHED_FLOW_ENABLE_TRY_SCHEDULE)
   # A new configuration must earn its own public capability claim.

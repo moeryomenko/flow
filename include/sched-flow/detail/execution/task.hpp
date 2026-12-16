@@ -507,14 +507,13 @@ public:
 
   template <class Self, class... E>
   static consteval auto get_completion_signatures() {
-    if constexpr (!(detail::task_stop_environment<stop_source_type, E> &&
-                    ...)) {
-      throw detail::invalid_signatures{};
+    if constexpr ((detail::task_stop_environment<stop_source_type, E> && ...)) {
+      return detail::merge_signatures<
+          completion_signatures<detail::value_signature<T>>, error_types,
+          completion_signatures<set_stopped_t()>>{};
+    } else {
+      return detail::unavailable_signatures{};
     }
-
-    return detail::merge_signatures<
-        completion_signatures<detail::value_signature<T>>, error_types,
-        completion_signatures<set_stopped_t()>>{};
   }
 
   template <receiver R>

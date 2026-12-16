@@ -1,9 +1,10 @@
 # First-party C++26 execution
 
 Enable the component with `-DSCHED_FLOW_ENABLE_EXECUTION=ON`, then install
-the package. The configure probe checks constant-evaluation exception handling,
-structured binding packs and execution policies from `<execution>` with the
-selected compiler and standard library. It also requires exceptions and RTTI.
+the package. The strict profile is the default. Its configure probe checks
+constant-evaluation exception handling, structured binding packs and
+execution policies from `<execution>` with the selected toolchain. Both
+profiles require runtime exceptions and RTTI.
 
 ```cmake
 find_package(sched-flow CONFIG REQUIRED COMPONENTS execution)
@@ -19,6 +20,29 @@ The [clause inventory](execution-v2-inventory.md) records the N5050 baseline,
 namespace mapping, test coverage, and open wording. The installed feature
 manifest identifies the available facilities under `execution`.
 
+## Clang 23.1 with libc++
+
+To build the opt-in compatibility profile, select libc++ for the producer
+and every consumer of the installation.
+
+```sh
+cmake --preset clang -B build/clang-execution \
+  -DCMAKE_CXX_FLAGS=-stdlib=libc++ \
+  -DSCHED_FLOW_ENABLE_EXECUTION=ON \
+  -DSCHED_FLOW_ENABLE_CLANG_EXECUTION_COMPAT=ON
+cmake --build build/clang-execution
+```
+
+The exported execution target enables libc++'s experimental policy support.
+The feature manifest identifies this profile as `clang-compat` under
+`execution.signature_discovery`. Use `sender_in` to check for usable
+signatures and `dependent_sender` to check whether discovery requires an
+environment. The profile uses internal status values for either failed
+discovery. Return completion signatures from third-party customization
+queries and constrain queries that need an environment to the one-environment
+overload. Third-party customization queries that throw during constant
+evaluation require the strict profile.
+
 ## Senders, receivers and operations
 
 Use `sender_tag`, `receiver_tag` and `operation_state_tag` as the base tags
@@ -26,7 +50,8 @@ for the corresponding nested concept aliases. A sender's
 `get_completion_signatures<Self, Env...>()` is a static constant-evaluation
 entry point. Supply zero or one environment type. With an environment, the
 library transforms the sender before selecting the member. A dependent
-sender can report a missing environment by throwing `dependent_sender_error`.
+sender in the strict profile can report a missing environment by throwing
+`dependent_sender_error`.
 `tag_of_t<S>` also reads the first binding of a decomposable aggregate
 sender with at least two bindings. Tag selection performs no sender work.
 

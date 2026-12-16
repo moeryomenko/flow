@@ -101,8 +101,7 @@ template <class... Sigs> consteval auto fan_signatures(Sigs...) {
   if constexpr ((fan_child<Sigs>::valid && ...)) {
     return typename fan_traits<Sigs...>::signatures{};
   } else {
-    throw invalid_signatures{};
-    return completion_signatures<>{};
+    return unavailable_signatures{};
   }
 }
 
@@ -388,9 +387,10 @@ struct when_all_t {
 
   template <class Self, class... E> static consteval auto signatures() {
     return []<std::size_t... I>(std::index_sequence<I...>) {
-      return detail::fan_signatures(
-          get_completion_signatures<detail::expression_child_t<Self, I>,
-                                    detail::fan_environment<E>...>()...);
+      return detail::map_signatures(
+          [](auto... children) { return detail::fan_signatures(children...); },
+          detail::discover_signatures<detail::expression_child_t<Self, I>,
+                                      detail::fan_environment<E>...>()...);
     }(std::make_index_sequence<std::remove_cvref_t<Self>::child_count>{});
   }
 
@@ -436,7 +436,7 @@ struct when_all_with_variant_t {
         std::declval<Self>(),
         std::make_index_sequence<std::remove_cvref_t<Self>::child_count>{}));
 
-    return get_completion_signatures<Lowered, E...>();
+    return detail::discover_signatures<Lowered, E...>();
   }
 
 private:

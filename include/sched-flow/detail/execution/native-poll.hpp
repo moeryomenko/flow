@@ -322,12 +322,11 @@ public:
   auto get_env() const noexcept -> Attrs { return attributes_; }
 
   template <class Self, class... E>
-  static consteval auto get_completion_signatures() -> Sigs {
-    if constexpr (!(requires { typename stop_token_of_t<E>; } && ...)) {
-      throw invalid_signatures{};
-    }
-
-    return {};
+  static consteval auto get_completion_signatures() {
+    if constexpr ((requires { typename stop_token_of_t<E>; } && ...))
+      return Sigs{};
+    else
+      return unavailable_signatures{};
   }
 
   template <class Self, receiver R>
@@ -477,12 +476,11 @@ public:
       : native_(std::move(native)) {}
 
   template <class Self, class... E>
-  static consteval auto get_completion_signatures() -> Sigs {
-    if constexpr (!(managed_stop_environment<E> && ...)) {
-      throw invalid_signatures{};
-    }
-
-    return {};
+  static consteval auto get_completion_signatures() {
+    if constexpr ((managed_stop_environment<E> && ...))
+      return Sigs{};
+    else
+      return unavailable_signatures{};
   }
 
   template <receiver R>
@@ -555,8 +553,7 @@ public:
       return public_signatures(
           native::completion_signatures_of_t<Child, Env>{});
     } else {
-      throw invalid_signatures{};
-      return completion_signatures<>{};
+      return unavailable_signatures{};
     }
   }
 

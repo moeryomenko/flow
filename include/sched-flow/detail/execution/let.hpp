@@ -55,10 +55,14 @@ using let_overlay = decltype(let_env<Channel>(
 template <class E> struct signature_receiver {
   using receiver_concept = receiver_tag;
 
-  E get_env() const noexcept;
-  template <class... A> void set_value(A &&...) && noexcept;
-  template <class Error> void set_error(Error &&) && noexcept;
-  void set_stopped() && noexcept;
+  [[noreturn]] E get_env() const noexcept { std::terminate(); }
+  template <class... A> void set_value(A &&...) && noexcept {
+    std::terminate();
+  }
+  template <class Error> void set_error(Error &&) && noexcept {
+    std::terminate();
+  }
+  void set_stopped() && noexcept { std::terminate(); }
 };
 
 template <class Env, class Nested> consteval bool throws_nested_connect() {
@@ -80,21 +84,22 @@ struct let_signature {
                          std::invocable<Fn, std::decay_t<A> &...>) {
       using Nested = std::invoke_result_t<Fn, std::decay_t<A> &...>;
       if constexpr (sender<Nested>) {
-        return add_exception<Nested, A...>(
-            get_completion_signatures<Nested, nested_environment<E>...>());
+        return map_signatures(
+            [](auto nested) { return add_exception<Nested, A...>(nested); },
+            discover_signatures<Nested, nested_environment<E>...>());
       } else {
-        throw invalid_signatures{};
-        return completion_signatures<>{};
+        return unavailable_signatures{};
       }
     } else {
-      throw invalid_signatures{};
-      return completion_signatures<>{};
+      return unavailable_signatures{};
     }
   }
 
   template <class... Sigs>
   static consteval auto make(completion_signatures<Sigs...>) {
-    return combine(for_channel(static_cast<Sigs *>(nullptr))...);
+    return map_signatures(
+        [](auto... sets) { return merge_signatures<decltype(sets)...>{}; },
+        for_channel(static_cast<Sigs *>(nullptr))...);
   }
 
 private:
@@ -113,11 +118,6 @@ private:
     return merge_signatures<completion_signatures<Result...>,
                             std::conditional_t<may_throw, exception_signature,
                                                completion_signatures<>>>{};
-  }
-
-  template <class... Sets>
-  static consteval auto combine(Sets...) -> merge_signatures<Sets...> {
-    return {};
   }
 };
 
@@ -331,8 +331,11 @@ template <class Tag, class Selected> struct let_adaptor {
 
     using Fn = std::remove_cvref_t<expression_data_t<Self>>;
 
-    return let_signature<Selected, Fn, Child, E...>::make(
-        get_completion_signatures<Child, forwarded_environment<E>...>());
+    return map_signatures(
+        [](auto child) {
+          return let_signature<Selected, Fn, Child, E...>::make(child);
+        },
+        discover_signatures<Child, forwarded_environment<E>...>());
   }
 
   template <class Self, class R>
@@ -401,17 +404,16 @@ struct stopped_as_error_t {
   template <class Self, class... E> static consteval auto signatures() {
     using E0 = std::remove_cvref_t<detail::expression_data_t<Self>>;
 
-    auto child =
-        get_completion_signatures<detail::expression_child_t<Self>,
-                                  detail::forwarded_environment<E>...>();
-
-    return []<class... Sigs>(completion_signatures<Sigs...>) {
-      return detail::merge_signatures<std::conditional_t<
-          detail::is_channel<set_stopped_t, Sigs>,
-          completion_signatures<set_error_t(E0),
-                                set_error_t(std::exception_ptr)>,
-          completion_signatures<Sigs>>...>{};
-    }(child);
+    return detail::map_signatures(
+        []<class... Sigs>(completion_signatures<Sigs...>) {
+          return detail::merge_signatures<std::conditional_t<
+              detail::is_channel<set_stopped_t, Sigs>,
+              completion_signatures<set_error_t(E0),
+                                    set_error_t(std::exception_ptr)>,
+              completion_signatures<Sigs>>...>{};
+        },
+        detail::discover_signatures<detail::expression_child_t<Self>,
+                                    detail::forwarded_environment<E>...>());
   }
 };
 

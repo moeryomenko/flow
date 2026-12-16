@@ -417,8 +417,7 @@ template <class Sch, class S> struct unstoppable_schedule_sender {
 
   template <class Self, class... E>
   static consteval auto get_completion_signatures() {
-    return execution::get_completion_signatures<
-        decltype(std::declval<Self>().child), E...>();
+    return discover_signatures<decltype(std::declval<Self>().child), E...>();
   }
 
   template <class Self, receiver R>
@@ -457,12 +456,10 @@ struct affine_t : sender_adaptor_closure<affine_t> {
 
   template <class Self, class... E> static consteval auto signatures() {
     if constexpr (sizeof...(E) == 0) {
-      throw dependent_sender_error{};
+      return detail::dependent_signatures{};
     } else {
-      throw detail::invalid_signatures{};
+      return detail::unavailable_signatures{};
     }
-
-    return completion_signatures<>{};
   }
 
   template <sender S, detail::affine_environment E>

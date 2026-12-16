@@ -17,6 +17,9 @@
   instead of zero-child fan-in. Invalid wait results are hard errors.
   See [the migration guide](docs/api/execution.md).
 
+- Add an opt-in Clang 23.1/libc++ compatibility profile for
+  `flow::execution`. See [the execution guide](docs/api/execution-v2.md#clang-231-with-libc).
+
 ### Upgrade from 0.x to 1.0
 
 - Rebuild the library and every consumer translation unit against the same

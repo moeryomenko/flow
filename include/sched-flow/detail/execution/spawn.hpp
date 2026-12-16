@@ -458,8 +458,7 @@ public:
   template <class Self, class... E>
   static consteval auto get_completion_signatures() {
     if constexpr (!(future_stop_environment<State, E> && ...)) {
-      throw invalid_signatures{};
-      return completion_signatures<>{};
+      return unavailable_signatures{};
     } else if constexpr (sizeof...(E) == 0 ||
                          !(nothrow_future_callback<State, E> && ...)) {
       return merge_signatures<typename State::signatures,

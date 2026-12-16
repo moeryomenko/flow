@@ -87,7 +87,8 @@ struct mixed_adl_wins {
 
 struct mixed_member_wins {
   await_int operator co_await() && noexcept { return {43}; }
-  friend await_long operator co_await(const mixed_member_wins &) noexcept {
+  [[maybe_unused]] friend await_long
+  operator co_await(const mixed_member_wins &) noexcept {
     return {-1L};
   }
 };
@@ -96,7 +97,8 @@ struct mixed_member_wins {
 struct explicit_mixed_awaitable {
   static await_long chosen() noexcept { return {42L}; }
   await_int operator co_await() const & noexcept { return {-1}; }
-  friend await_long operator co_await(explicit_mixed_awaitable &&) noexcept {
+  [[maybe_unused]] friend await_long
+  operator co_await(explicit_mixed_awaitable &&) noexcept {
     return chosen();
   }
   template <class P> await_long as_awaitable(P &) && noexcept {
@@ -106,7 +108,8 @@ struct explicit_mixed_awaitable {
 
 struct ambiguous_awaitable {
   await_int operator co_await() && noexcept { return {-1}; }
-  friend await_int operator co_await(ambiguous_awaitable &&) noexcept {
+  [[maybe_unused]] friend await_int
+  operator co_await(ambiguous_awaitable &&) noexcept {
     return {-2};
   }
 };
@@ -136,7 +139,9 @@ static_assert(
     std::same_as<
         ex::completion_signatures_of_t<explicit_mixed_awaitable, ex::env<>>,
         await_signatures<long>>);
-#if defined(SCHED_FLOW_CHECK_CONSTEXPR) || defined(__cpp_constexpr_exceptions)
+#if defined(SCHED_FLOW_CHECK_CONSTEXPR) ||                                     \
+    defined(__cpp_constexpr_exceptions) ||                                     \
+    defined(SCHED_FLOW_EXECUTION_CLANG_COMPAT)
 static_assert(ex::dependent_sender<stopped_awaitable>);
 static_assert(ex::dependent_sender<explicit_mixed_awaitable>);
 #endif
@@ -612,7 +617,9 @@ bool task_scheduler_bulk() {
   auto selected = ex::bulk_unchunked(
       environment_selected_bulk_source{&original, scheduler},
       std::execution::par, 1, [](int, int &value) noexcept { ++value; });
-#if defined(SCHED_FLOW_CHECK_CONSTEXPR) || defined(__cpp_constexpr_exceptions)
+#if defined(SCHED_FLOW_CHECK_CONSTEXPR) ||                                     \
+    defined(__cpp_constexpr_exceptions) ||                                     \
+    defined(SCHED_FLOW_EXECUTION_CLANG_COMPAT)
   static_assert(ex::dependent_sender<decltype(selected)>);
 #endif
   static_assert(std::same_as<

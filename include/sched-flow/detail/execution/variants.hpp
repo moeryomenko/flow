@@ -74,8 +74,7 @@ consteval auto variant_signatures(completion_signatures<Sigs...>) {
     return merge_signatures<
         typename variant_signature<Variant, Sigs>::type...>{};
   } else {
-    throw invalid_signatures{};
-    return completion_signatures<>{};
+    return unavailable_signatures{};
   }
 }
 
@@ -122,12 +121,10 @@ consteval auto optional_signatures(completion_signatures<Sigs...>) {
       return merge_signatures<
           typename optional_signature<Value, Sigs>::type...>{};
     } else {
-      throw invalid_signatures{};
-      return completion_signatures<>{};
+      return unavailable_signatures{};
     }
   } else {
-    throw invalid_signatures{};
-    return completion_signatures<>{};
+    return unavailable_signatures{};
   }
 }
 
@@ -162,9 +159,10 @@ template <class Tag> struct unary_adaptor : sender_adaptor_closure<Tag> {
 
 struct into_variant_t : detail::unary_adaptor<into_variant_t> {
   template <class Self, class... E> static consteval auto signatures() {
-    return detail::variant_signatures(
-        get_completion_signatures<detail::expression_child_t<Self>,
-                                  detail::forwarded_environment<E>...>());
+    return detail::map_signatures(
+        [](auto child) { return detail::variant_signatures(child); },
+        detail::discover_signatures<detail::expression_child_t<Self>,
+                                    detail::forwarded_environment<E>...>());
   }
 
   template <class Self, class R>
@@ -183,9 +181,10 @@ struct into_variant_t : detail::unary_adaptor<into_variant_t> {
 
 struct stopped_as_optional_t : detail::unary_adaptor<stopped_as_optional_t> {
   template <class Self, class... E> static consteval auto signatures() {
-    return detail::optional_signatures(
-        get_completion_signatures<detail::expression_child_t<Self>,
-                                  detail::forwarded_environment<E>...>());
+    return detail::map_signatures(
+        [](auto child) { return detail::optional_signatures(child); },
+        detail::discover_signatures<detail::expression_child_t<Self>,
+                                    detail::forwarded_environment<E>...>());
   }
 
   template <class Self, class R>

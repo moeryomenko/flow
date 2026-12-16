@@ -55,10 +55,16 @@ target_compile_options(sched-flow-execution-parallel-backend PRIVATE
   "$<$<CXX_COMPILER_FRONTEND_VARIANT:MSVC>:/W4>")
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CMAKE_SIZEOF_VOID_P EQUAL 8 AND
    CMAKE_CXX_COMPILER_FRONTEND_VARIANT STREQUAL "GNU")
-  target_compile_definitions(sched-flow-execution-parallel-backend PRIVATE TEST_PARALLEL_FAULTS)
+  if(SCHED_FLOW_STANDARD_LIBRARY STREQUAL "libc++")
+    set(hosted_arm_symbol _ZN10sched_flow13native_detail22hosted_parallel_access11help_or_armEPvRNSt3__16atomicIjEE)
+  else()
+    set(hosted_arm_symbol _ZN10sched_flow13native_detail22hosted_parallel_access11help_or_armEPvRSt6atomicIjE)
+  endif()
+  target_compile_definitions(sched-flow-execution-parallel-backend PRIVATE
+    TEST_PARALLEL_FAULTS "HOSTED_ARM_SYMBOL=\"${hosted_arm_symbol}\"")
   target_link_options(sched-flow-execution-parallel-backend PRIVATE
     "LINKER:--wrap=_ZN10sched_flow13native_detail22hosted_parallel_access7publishERNS0_17fixed_thread_poolERNS0_20hosted_parallel_workE"
-    "LINKER:--wrap=_ZN10sched_flow13native_detail22hosted_parallel_access11help_or_armEPvRSt6atomicIjE"
+    "LINKER:--wrap=${hosted_arm_symbol}"
     "LINKER:--wrap=_ZnwmSt11align_val_t")
 endif()
 foreach(case IN ITEMS coverage overlap nested nested-two nested-eight nested-events
@@ -79,10 +85,12 @@ target_compile_options(sched-flow-parallel-benchmark PRIVATE
   "$<$<CXX_COMPILER_FRONTEND_VARIANT:GNU>:-Wall;-Wextra;-Wpedantic>"
   "$<$<CXX_COMPILER_FRONTEND_VARIANT:MSVC>:/W4>")
 
-target_compile_definitions(sched-flow-execution-protocol PRIVATE
-  SCHED_FLOW_CHECK_CONSTEXPR)
-target_compile_definitions(sched-flow-execution-coroutine PRIVATE
-  SCHED_FLOW_CHECK_CONSTEXPR)
+if(NOT SCHED_FLOW_ENABLE_CLANG_EXECUTION_COMPAT)
+  target_compile_definitions(sched-flow-execution-protocol PRIVATE
+    SCHED_FLOW_CHECK_CONSTEXPR)
+  target_compile_definitions(sched-flow-execution-coroutine PRIVATE
+    SCHED_FLOW_CHECK_CONSTEXPR)
+endif()
 
 add_test(NAME sched-flow.execution.scope.unjoined
   COMMAND sched-flow-execution-scope unjoined)

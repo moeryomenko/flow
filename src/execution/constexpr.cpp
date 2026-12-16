@@ -1,3 +1,7 @@
+#if defined(SCHED_FLOW_EXECUTION_CLANG_COMPAT)
+#include <sched-flow/execution.hpp>
+#endif
+
 #include <exception>
 #include <execution>
 #include <type_traits>
@@ -23,6 +27,13 @@ static_assert(std::is_execution_policy_v<
 static_assert(
     std::is_execution_policy_v<std::execution::parallel_unsequenced_policy>);
 
+#if defined(SCHED_FLOW_EXECUTION_CLANG_COMPAT)
+namespace ex = flow::execution;
+using read_stop = decltype(ex::read_env(ex::get_stop_token));
+static_assert(ex::dependent_sender<read_stop>);
+static_assert(!ex::sender_in<read_stop>);
+static_assert(ex::sender_in<read_stop, ex::env<>>);
+#else
 consteval int discover(bool absent) {
   if (absent) {
     throw dependent{};
@@ -46,13 +57,16 @@ consteval bool qualify() {
 #if defined(SCHED_FLOW_CHECK_CONSTEXPR) || defined(__cpp_constexpr_exceptions)
 static_assert(qualify());
 #endif
+#endif
 
 } // namespace
 
 int main() {
   const dependent value;
   const std::exception &erased = value;
-#if defined(SCHED_FLOW_CHECK_CONSTEXPR) || defined(__cpp_constexpr_exceptions)
+#if defined(SCHED_FLOW_CHECK_CONSTEXPR) ||                                     \
+    defined(__cpp_constexpr_exceptions) ||                                     \
+    defined(SCHED_FLOW_EXECUTION_CLANG_COMPAT)
   return typeid(erased) == typeid(dependent) ? 0 : 1;
 #else
   static_cast<void>(typeid(erased));

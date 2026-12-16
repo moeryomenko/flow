@@ -191,6 +191,10 @@ if(TARGET sched-flow-execution)
                    "repeat_n", "schedule_at", "schedule_after", "timeout_after",
                    "deliver_on_preserving", "any_sender", "static_connection"]
   }]=])
+  if(SCHED_FLOW_ENABLE_CLANG_EXECUTION_COMPAT)
+    string(JSON execution_capabilities SET "${execution_capabilities}"
+      signature_discovery [=["clang-compat"]=])
+  endif()
   if(TARGET sched-flow-execution-runtime)
     string(APPEND execution_targets [=[, "sched_flow::execution_runtime"]=])
     string(APPEND execution_headers [=[, "sched-flow/execution/runtime.hpp"]=])

@@ -232,19 +232,20 @@ struct scope_join_sender {
   scope_counter *counter;
 
   template <class Self> static consteval auto get_completion_signatures() {
-    throw dependent_sender_error{};
-    return completion_signatures<>{};
+    return dependent_signatures{};
   }
 
   template <class Self, class E>
   static consteval auto get_completion_signatures() {
     if constexpr (has_scope_join_scheduler<E>) {
-      return merge_signatures<completion_signatures<set_value_t()>,
-                              decltype(execution::get_completion_signatures<
-                                       scope_join_sender_t<E>, E>())>{};
+      return map_signatures(
+          [](auto child) {
+            return merge_signatures<completion_signatures<set_value_t()>,
+                                    decltype(child)>{};
+          },
+          discover_signatures<scope_join_sender_t<E>, E>());
     } else {
-      throw invalid_signatures{};
-      return completion_signatures<>{};
+      return unavailable_signatures{};
     }
   }
 
@@ -338,8 +339,8 @@ struct scope_stop_policy : forwarding_policy {
 
 struct scope_stop_adaptor {
   template <class Self, class... E> static consteval auto signatures() {
-    return get_completion_signatures<expression_child_t<Self>,
-                                     scope_environment<E>...>();
+    return discover_signatures<expression_child_t<Self>,
+                               scope_environment<E>...>();
   }
 
   template <class Self, receiver R>
@@ -504,9 +505,12 @@ public:
 
   template <class Self, class... E>
   static consteval auto get_completion_signatures() {
-    return merge_signatures<
-        decltype(execution::get_completion_signatures<S, E...>()),
-        completion_signatures<set_stopped_t()>>{};
+    return map_signatures(
+        [](auto child) {
+          return merge_signatures<decltype(child),
+                                  completion_signatures<set_stopped_t()>>{};
+        },
+        discover_signatures<S, E...>());
   }
 
   template <receiver R>

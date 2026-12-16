@@ -23,7 +23,7 @@ struct parallel_domain;
 struct parallel_resource_access;
 
 template <class R>
-class parallel_operation : private parallel_receiver<R, receiver_proxy> {
+class parallel_operation final : private parallel_receiver<R, receiver_proxy> {
   using Base = parallel_receiver<R, receiver_proxy>;
 
 public:
@@ -91,11 +91,10 @@ public:
 
   template <class Self, class... E>
   static consteval auto get_completion_signatures() {
-    if constexpr (!(requires { typename stop_token_of_t<E>; } && ...)) {
-      throw detail::invalid_signatures{};
-    }
-
-    return detail::parallel_signatures{};
+    if constexpr ((requires { typename stop_token_of_t<E>; } && ...))
+      return detail::parallel_signatures{};
+    else
+      return detail::unavailable_signatures{};
   }
 
   template <receiver R> auto connect(R &&receiver) const {

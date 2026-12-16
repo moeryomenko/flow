@@ -87,8 +87,7 @@ consteval auto bulk_signatures(completion_signatures<Sigs...>) {
     return merge_signatures<
         typename bulk_signature<Form, Data, Sigs>::type...>{};
   } else {
-    throw invalid_signatures{};
-    return completion_signatures<>{};
+    return unavailable_signatures{};
   }
 }
 
@@ -179,27 +178,32 @@ template <class Tag, bulk_form Form> struct bulk_adaptor {
 
     using Data = std::remove_cvref_t<expression_data_t<Self>>;
 
-    auto child =
-        get_completion_signatures<Child, forwarded_environment<E>...>();
     constexpr bool environment_selects_backend =
         sizeof...(E) == 0 &&
         !empty_bulk_attributes<std::remove_cvref_t<env_of_t<Child>>>;
-    if constexpr (environment_selects_backend &&
-                  !std::same_as<decltype(owned_bulk_signatures(child)),
-                                decltype(child)>) {
-      // The environment can select between forwarding and owning the values.
-      throw dependent_sender_error{};
-      return completion_signatures<>{};
-    } else {
-      auto answer = bulk_signatures<Form, Data>(child);
-      if constexpr (environment_selects_backend &&
-                    count_signatures<set_value_t, decltype(answer)> != 0) {
-        return merge_signatures<decltype(answer), exception_signature,
-                                completion_signatures<set_stopped_t()>>{};
-      } else {
-        return answer;
-      }
-    }
+
+    return map_signatures(
+        [](auto child) {
+          if constexpr (environment_selects_backend &&
+                        !std::same_as<decltype(owned_bulk_signatures(child)),
+                                      decltype(child)>) {
+            // The environment can select forwarding or ownership of values.
+            return dependent_signatures{};
+          } else {
+            auto answer = bulk_signatures<Form, Data>(child);
+            if constexpr (!valid_signatures<decltype(answer)> ||
+                          !environment_selects_backend) {
+              return answer;
+            } else if constexpr (count_signatures<set_value_t,
+                                                  decltype(answer)> != 0) {
+              return merge_signatures<decltype(answer), exception_signature,
+                                      completion_signatures<set_stopped_t()>>{};
+            } else {
+              return answer;
+            }
+          }
+        },
+        discover_signatures<Child, forwarded_environment<E>...>());
   }
 
   template <class Self, receiver R>

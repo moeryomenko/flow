@@ -138,18 +138,19 @@ class typed_task_scheduler final : public task_schedule_backend {
     static auto make_source(const Sch &scheduler, std::size_t size,
                             bulk_item_receiver_proxy &receiver) {
       // One chunk is a valid partition for the erased underlying scheduler.
-      const auto count =
-          Form == bulk_form::chunked ? std::size_t{size != 0} : size;
-
-      return execution::bulk(task_bulk_source<Sch>{scheduler},
-                             std::execution::par, count,
-                             [&receiver, size](std::size_t index) noexcept {
-                               if constexpr (Form == bulk_form::chunked) {
+      if constexpr (Form == bulk_form::chunked) {
+        return execution::bulk(task_bulk_source<Sch>{scheduler},
+                               std::execution::par, std::size_t{size != 0},
+                               [&receiver, size](std::size_t) noexcept {
                                  receiver.execute(0, size);
-                               } else {
+                               });
+      } else {
+        return execution::bulk(task_bulk_source<Sch>{scheduler},
+                               std::execution::par, size,
+                               [&receiver](std::size_t index) noexcept {
                                  receiver.execute(index, index + 1);
-                               }
-                             });
+                               });
+      }
     }
 
     using Source =
@@ -414,8 +415,7 @@ public:
   static consteval auto get_completion_signatures() {
     if constexpr (!(detail::task_stop_environment<inplace_stop_source, E> &&
                     ...)) {
-      throw detail::invalid_signatures{};
-      return completion_signatures<>{};
+      return detail::unavailable_signatures{};
     } else if constexpr (sizeof...(E) == 0) {
       return completion_signatures<set_value_t(), set_stopped_t()>{};
     } else if constexpr ((unstoppable_token<stop_token_of_t<E>> && ...)) {

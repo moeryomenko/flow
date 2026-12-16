@@ -115,8 +115,7 @@ consteval auto parallel_bulk_signatures(completion_signatures<Sigs...>) {
     return merge_signatures<
         typename parallel_signature<Form, Data, Sigs>::type...>{};
   } else {
-    throw invalid_signatures{};
-    return completion_signatures<>{};
+    return unavailable_signatures{};
   }
 }
 
@@ -130,7 +129,7 @@ using parallel_bulk_receiver = parallel_receiver<
     scheduler_bulk_backend<parallel_bulk_scheduler<Data>>::scratch_bytes>;
 
 template <bulk_form Form, class R, class Data, class Child>
-class parallel_bulk_operation : private parallel_bulk_receiver<R, Data> {
+class parallel_bulk_operation final : private parallel_bulk_receiver<R, Data> {
   using Base = parallel_bulk_receiver<R, Data>;
   using E = env_of_t<R>;
   using Input = predecessor_receiver<parallel_bulk_operation, E>;
@@ -268,7 +267,8 @@ private:
                                       std::monostate>) {
             std::apply(
                 [this](auto &...args) noexcept {
-                  Base::complete(execution::set_value, std::move(args)...);
+                  this->Base::complete(execution::set_value,
+                                       std::move(args)...);
                 },
                 packet);
           }
@@ -302,15 +302,18 @@ template <bulk_form Form> struct parallel_bulk_tag {
     using Scheduler = std::remove_cvref_t<
         decltype(std::declval<expression_data_t<Self>>().scheduler)>;
 
-    auto child = get_completion_signatures<expression_child_t<Self>,
-                                           forwarded_environment<E>...>();
-
-    auto answer = parallel_bulk_signatures<Form, Data>(child);
-    if constexpr (scheduler_bulk_backend<Scheduler>::always_partition) {
-      return owned_bulk_signatures(answer);
-    } else {
-      return answer;
-    }
+    return map_signatures(
+        [](auto child) {
+          auto answer = parallel_bulk_signatures<Form, Data>(child);
+          if constexpr (valid_signatures<decltype(answer)> &&
+                        scheduler_bulk_backend<Scheduler>::always_partition) {
+            return owned_bulk_signatures(answer);
+          } else {
+            return answer;
+          }
+        },
+        discover_signatures<expression_child_t<Self>,
+                            forwarded_environment<E>...>());
   }
 
   template <class Self> static auto get_attrs(const Self &self) noexcept {

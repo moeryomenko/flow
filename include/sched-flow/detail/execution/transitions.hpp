@@ -22,8 +22,8 @@ struct schedule_from_t {
   }
 
   template <class Self, class... E> static consteval auto signatures() {
-    return get_completion_signatures<detail::expression_child_t<Self>,
-                                     detail::forwarded_environment<E>...>();
+    return detail::discover_signatures<detail::expression_child_t<Self>,
+                                       detail::forwarded_environment<E>...>();
   }
 
   template <class Self, receiver R>
@@ -67,8 +67,7 @@ consteval auto transfer_signatures(completion_signatures<Sigs...>,
                            completion_signatures<>, exception_signature>,
         typename schedule_failure<Scheduled>::type...>{};
   } else {
-    throw invalid_signatures{};
-    return completion_signatures<>{};
+    return unavailable_signatures{};
   }
 }
 
@@ -257,8 +256,8 @@ struct unavailable_sender {
   using sender_concept = sender_tag;
 
   template <class Self, class... E>
-  static consteval auto get_completion_signatures() -> completion_signatures<> {
-    throw invalid_signatures{};
+  static consteval auto get_completion_signatures() {
+    return unavailable_signatures{};
   }
 };
 
@@ -301,11 +300,14 @@ struct continues_on_t {
 
     using Schedule = decltype(schedule(std::declval<Sch &>()));
 
-    return detail::transfer_signatures(
-        get_completion_signatures<detail::expression_child_t<Self>,
-                                  detail::forwarded_environment<E>...>(),
-        get_completion_signatures<Schedule,
-                                  detail::forwarded_environment<E>...>());
+    return detail::map_signatures(
+        [](auto child, auto scheduled) {
+          return detail::transfer_signatures(child, scheduled);
+        },
+        detail::discover_signatures<detail::expression_child_t<Self>,
+                                    detail::forwarded_environment<E>...>(),
+        detail::discover_signatures<Schedule,
+                                    detail::forwarded_environment<E>...>());
   }
 
   template <class Self, class R>

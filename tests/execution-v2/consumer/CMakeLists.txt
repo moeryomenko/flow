@@ -51,6 +51,23 @@ if(NOT core_features STREQUAL "cxx_std_23" OR NOT new_features STREQUAL "cxx_std
   message(FATAL_ERROR "Unexpected profile usage requirements")
 endif()
 
+get_target_property(execution_definitions sched_flow::execution INTERFACE_COMPILE_DEFINITIONS)
+get_target_property(execution_options sched_flow::execution INTERFACE_COMPILE_OPTIONS)
+get_target_property(execution_link_options sched_flow::execution INTERFACE_LINK_OPTIONS)
+string(JSON signature_profile ERROR_VARIABLE signature_profile_error
+  GET "${features}" execution signature_discovery)
+if("SCHED_FLOW_EXECUTION_CLANG_COMPAT=1" IN_LIST execution_definitions)
+  if(NOT signature_profile STREQUAL "clang-compat"
+     OR NOT "$<$<COMPILE_LANGUAGE:CXX>:-fexperimental-library>" IN_LIST execution_options
+     OR NOT "$<$<LINK_LANGUAGE:CXX>:-fexperimental-library>" IN_LIST execution_link_options)
+    message(FATAL_ERROR "Clang signature discovery usage requirements are incomplete")
+  endif()
+elseif(signature_profile_error STREQUAL "NOTFOUND"
+       OR execution_options MATCHES "-fexperimental-library"
+       OR execution_link_options MATCHES "-fexperimental-library")
+  message(FATAL_ERROR "Clang compatibility requirements leaked into strict execution")
+endif()
+
 include(CheckCXXSourceCompiles)
 set(CMAKE_CXX_STANDARD 26)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)

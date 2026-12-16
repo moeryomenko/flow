@@ -108,7 +108,8 @@ struct throwing_copy_receiver : integer_receiver {
   explicit throwing_copy_receiver(int *result) noexcept
       : integer_receiver{result} {}
   throwing_copy_receiver(throwing_copy_receiver &&) noexcept = default;
-  throwing_copy_receiver(const throwing_copy_receiver &) noexcept(false);
+  throwing_copy_receiver(const throwing_copy_receiver &other) noexcept(false)
+      : integer_receiver{other.result} {}
 };
 
 struct throwing_move_receiver : integer_receiver {
@@ -247,6 +248,7 @@ struct move_only_leaf {
   }
 };
 
+#if !defined(SCHED_FLOW_EXECUTION_CLANG_COMPAT)
 consteval bool catches_dependency() {
   try {
     static_cast<void>(ex::get_completion_signatures<dependent_leaf>());
@@ -268,6 +270,7 @@ consteval bool catches_malformed_answer() {
 
   return false;
 }
+#endif
 
 template <class... E>
 concept legal_discovery_arity =
@@ -305,9 +308,21 @@ static_assert(!noexcept(ex::connect(leaf{},
                                     std::declval<throwing_copy_receiver &>())));
 // The CTest target always evaluates these assertions. A syntax-only tool
 // can parse the test without constexpr exception support.
-#if defined(SCHED_FLOW_CHECK_CONSTEXPR) || defined(__cpp_constexpr_exceptions)
+#if !defined(SCHED_FLOW_EXECUTION_CLANG_COMPAT) &&                             \
+    (defined(SCHED_FLOW_CHECK_CONSTEXPR) ||                                    \
+     defined(__cpp_constexpr_exceptions))
 static_assert(catches_dependency() && catches_malformed_answer());
 static_assert(ex::dependent_sender<dependent_leaf>);
+#endif
+#if defined(SCHED_FLOW_EXECUTION_CLANG_COMPAT)
+using environment_sender = decltype(ex::read_env(ex::get_stop_token));
+using nested_environment_sender =
+    decltype(ex::read_env(ex::get_stop_token) | ex::then([](auto) noexcept {}));
+static_assert(ex::dependent_sender<dependent_leaf>);
+static_assert(ex::dependent_sender<environment_sender>);
+static_assert(ex::dependent_sender<nested_environment_sender>);
+static_assert(!ex::sender_in<nested_environment_sender>);
+static_assert(ex::sender_in<nested_environment_sender, ex::env<>>);
 #endif
 static_assert(!ex::sender_in<dependent_leaf>);
 static_assert(ex::sender_in<dependent_leaf, ex::env<>>);

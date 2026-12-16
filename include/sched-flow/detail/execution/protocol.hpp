@@ -11,6 +11,12 @@
 #include <utility>
 #include <variant>
 
+#if defined(SCHED_FLOW_EXECUTION_CLANG_COMPAT) &&                              \
+    (!defined(__clang__) || !defined(_LIBCPP_VERSION))
+#error                                                                         \
+    "The Sched-Flow Clang execution compatibility profile requires Clang and libc++."
+#endif
+
 namespace flow::execution {
 
 namespace detail {
@@ -56,6 +62,12 @@ template <class T>
 concept valid_signatures = is_signatures<T>;
 
 struct invalid_signatures : std::exception {};
+struct dependent_signatures {};
+struct unavailable_signatures {};
+
+template <auto Value> struct constant_value {
+  static constexpr auto value = Value;
+};
 
 template <class S, class... E>
 concept has_static_signatures = requires {
@@ -65,69 +77,108 @@ concept has_static_signatures = requires {
 template <class S, class... E> consteval auto checked_static_signatures() {
   using Result = decltype(std::remove_reference_t<
                           S>::template get_completion_signatures<S, E...>());
-  if constexpr (valid_signatures<Result>) {
-    return std::remove_reference_t<S>::template get_completion_signatures<
-        S, E...>();
+  if constexpr (valid_signatures<Result> ||
+                std::same_as<Result, dependent_signatures> ||
+                std::same_as<Result, unavailable_signatures>) {
+#if defined(SCHED_FLOW_EXECUTION_CLANG_COMPAT)
+    if constexpr (!requires {
+                    typename constant_value<std::remove_reference_t<
+                        S>::template get_completion_signatures<S, E...>()>;
+                  }) {
+      return unavailable_signatures{};
+    } else
+#endif
+      return std::remove_reference_t<S>::template get_completion_signatures<
+          S, E...>();
   } else {
+#if !defined(SCHED_FLOW_EXECUTION_CLANG_COMPAT)
     static_cast<void>(
         std::remove_reference_t<S>::template get_completion_signatures<S,
                                                                        E...>());
-    throw invalid_signatures{};
-
-    return completion_signatures<>{};
+#endif
+    return unavailable_signatures{};
   }
 }
 
 template <class S, class... E> struct transformed_sender;
-
 template <class S> struct transformed_sender<S> {
   using type = S;
 };
-
 template <class S, class E> struct transformed_sender<S, E> {
   using type = decltype(execution::transform_sender(std::declval<S>(),
                                                     std::declval<E>()));
 };
 
-} // namespace detail
-
 template <class S, class... E>
   requires(sizeof...(E) <= 1)
-consteval auto get_completion_signatures() -> detail::valid_signatures auto {
-  using Source = typename detail::transformed_sender<S, E...>::type;
-  if constexpr (detail::has_static_signatures<Source, E...>) {
-    return detail::checked_static_signatures<Source, E...>();
-  } else if constexpr (detail::has_static_signatures<Source>) {
-    return detail::checked_static_signatures<Source>();
-  } else if constexpr (detail::is_awaitable<Source,
-                                            detail::env_promise<E>...>) {
-    using Result = detail::await_result_t<Source, detail::env_promise<E>...>;
+consteval auto discover_signatures() {
+  using Source = typename transformed_sender<S, E...>::type;
+  if constexpr (has_static_signatures<Source, E...>) {
+    return checked_static_signatures<Source, E...>();
+  } else if constexpr (has_static_signatures<Source>) {
+    return checked_static_signatures<Source>();
+  } else if constexpr (is_awaitable<Source, env_promise<E>...>) {
+    using Result = await_result_t<Source, env_promise<E>...>;
 
-    return completion_signatures<detail::value_signature<Result>,
+    return completion_signatures<value_signature<Result>,
                                  set_error_t(std::exception_ptr),
                                  set_stopped_t()>{};
   } else if constexpr (sizeof...(E) == 0) {
-    throw dependent_sender_error{};
-    return completion_signatures<>{};
+    return dependent_signatures{};
   } else {
-    throw detail::invalid_signatures{};
-    return completion_signatures<>{};
+    return unavailable_signatures{};
   }
 }
 
+template <class F, class... Results>
+consteval auto map_signatures(F map, Results... results) {
+  if constexpr ((std::same_as<Results, unavailable_signatures> || ...)) {
+    return unavailable_signatures{};
+  } else if constexpr ((std::same_as<Results, dependent_signatures> || ...)) {
+    return dependent_signatures{};
+  } else {
+    return map(results...);
+  }
+}
+
+} // namespace detail
+
+#if defined(SCHED_FLOW_EXECUTION_CLANG_COMPAT)
+template <class S, class... E>
+  requires(sizeof...(E) <= 1)
+consteval auto get_completion_signatures() {
+  return detail::discover_signatures<S, E...>();
+}
+#else
+template <class S, class... E>
+  requires(sizeof...(E) <= 1)
+consteval auto get_completion_signatures() -> detail::valid_signatures auto {
+  auto result = detail::discover_signatures<S, E...>();
+  if constexpr (detail::valid_signatures<decltype(result)>) {
+    return result;
+  } else {
+    if constexpr (std::same_as<decltype(result), detail::dependent_signatures>)
+      throw dependent_sender_error{};
+    else
+      throw detail::invalid_signatures{};
+
+    return completion_signatures<>{};
+  }
+}
+#endif
+
 namespace detail {
-
-template <auto Value> struct constant_value {
-  static constexpr auto value = Value;
-};
-
 template <class S> consteval bool has_dependent_signatures() {
+#if defined(SCHED_FLOW_EXECUTION_CLANG_COMPAT)
+  return std::same_as<decltype(discover_signatures<S>()), dependent_signatures>;
+#else
   try {
     static_cast<void>(get_completion_signatures<S>());
     return false;
   } catch (const dependent_sender_error &) {
     return true;
   }
+#endif
 }
 
 template <class Sig> struct signature_parts;
@@ -180,6 +231,8 @@ template <class S, class... E>
 concept sender_in =
     sender<S> && (sizeof...(E) <= 1) && (detail::queryable<E> && ...) &&
     requires {
+      requires detail::valid_signatures<
+          decltype(get_completion_signatures<S, E...>())>;
       typename detail::constant_value<get_completion_signatures<S, E...>()>;
     };
 

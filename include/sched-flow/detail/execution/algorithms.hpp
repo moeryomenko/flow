@@ -245,8 +245,7 @@ struct read_env_factory {
   template <class Self, class... E> static consteval auto signatures() {
     using Query = std::remove_cvref_t<expression_data_t<Self>>;
     if constexpr (sizeof...(E) == 0) {
-      throw dependent_sender_error{};
-      return completion_signatures<>{};
+      return dependent_signatures{};
     } else if constexpr (requires {
                            requires std::invocable<Query &, E...>;
                            requires(!std::is_void_v<
@@ -258,8 +257,7 @@ struct read_env_factory {
           std::conditional_t<std::is_nothrow_invocable_v<Query &, E...>,
                              completion_signatures<>, exception_signature>>{};
     } else {
-      throw invalid_signatures{};
-      return completion_signatures<>{};
+      return unavailable_signatures{};
     }
   }
 
@@ -409,8 +407,7 @@ consteval auto then_signatures(completion_signatures<Sigs...>) {
     return merge_signatures<
         typename then_signature<Selected, Fn, Sigs>::type...>{};
   } else {
-    throw invalid_signatures{};
-    return completion_signatures<>{};
+    return unavailable_signatures{};
   }
 }
 
@@ -501,10 +498,12 @@ template <class Tag, class Selected> struct then_adaptor {
   }
 
   template <class Self, class... E> static consteval auto signatures() {
-    return then_signatures<Selected,
-                           std::remove_cvref_t<expression_data_t<Self>>>(
-        get_completion_signatures<expression_child_t<Self>,
-                                  forwarded_environment<E>...>());
+    using Fn = std::remove_cvref_t<expression_data_t<Self>>;
+
+    return map_signatures(
+        [](auto child) { return then_signatures<Selected, Fn>(child); },
+        discover_signatures<expression_child_t<Self>,
+                            forwarded_environment<E>...>());
   }
 
   template <class Self, receiver R>
@@ -547,8 +546,8 @@ struct write_env_adaptor {
   template <class Self, class... E> static consteval auto signatures() {
     using Local = std::remove_cvref_t<expression_data_t<Self>>;
 
-    return get_completion_signatures<expression_child_t<Self>,
-                                     written_environment<Local, E>...>();
+    return discover_signatures<expression_child_t<Self>,
+                               written_environment<Local, E>...>();
   }
 
   template <class Self, receiver R>

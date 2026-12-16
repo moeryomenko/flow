@@ -3,10 +3,30 @@ if(NOT "cxx_std_26" IN_LIST CMAKE_CXX_COMPILE_FEATURES)
     "SCHED_FLOW_ENABLE_EXECUTION requires a compiler with CMake C++26 support.")
 endif()
 
+set(execution_probe_compile_options -DSCHED_FLOW_CHECK_CONSTEXPR)
+set(execution_probe_link_options)
+set(execution_probe_requirement
+  "requires C++26 constexpr throwing and catching of a std::exception-derived type, structured binding packs, execution policies, exceptions and RTTI")
+if(SCHED_FLOW_ENABLE_CLANG_EXECUTION_COMPAT)
+  if(NOT CMAKE_CXX_COMPILER_ID STREQUAL "Clang"
+     OR NOT CMAKE_CXX_COMPILER_FRONTEND_VARIANT STREQUAL "GNU"
+     OR NOT SCHED_FLOW_STANDARD_LIBRARY STREQUAL "libc++")
+    message(FATAL_ERROR
+      "SCHED_FLOW_ENABLE_CLANG_EXECUTION_COMPAT requires Clang with libc++.")
+  endif()
+  set(execution_probe_compile_options
+    -DSCHED_FLOW_EXECUTION_CLANG_COMPAT=1 -fexperimental-library)
+  set(execution_probe_link_options LINK_OPTIONS -fexperimental-library)
+  set(execution_probe_requirement
+    "requires Clang C++26 structured binding packs, libc++ experimental execution policies, type-based signature discovery, exceptions and RTTI")
+endif()
+
 try_compile(execution_foundations
   SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/constexpr.cpp"
-  COMPILE_DEFINITIONS -DSCHED_FLOW_CHECK_CONSTEXPR
+  COMPILE_DEFINITIONS ${execution_probe_compile_options}
+  ${execution_probe_link_options}
   CMAKE_FLAGS "-DCMAKE_CXX_SCAN_FOR_MODULES=OFF" "-DCMAKE_CXX_MODULE_STD=OFF"
+    "-DINCLUDE_DIRECTORIES:STRING=${PROJECT_SOURCE_DIR}/include"
   CXX_STANDARD 26
   CXX_STANDARD_REQUIRED ON
   CXX_EXTENSIONS OFF
@@ -16,10 +36,7 @@ try_compile(execution_foundations
 )
 if(NOT execution_foundations)
   message(FATAL_ERROR
-    "SCHED_FLOW_ENABLE_EXECUTION requires C++26 constexpr throwing and "
-    "catching of a std::exception-derived type with the selected standard "
-    "library, structured binding packs, execution policies from <execution>, "
-    "exceptions and RTTI.\n${execution_probe_output}")
+    "SCHED_FLOW_ENABLE_EXECUTION ${execution_probe_requirement}.\n${execution_probe_output}")
 endif()
 
 find_package(Threads REQUIRED)
@@ -30,6 +47,13 @@ set_target_properties(sched-flow-execution PROPERTIES
   EXPORT_NAME execution CXX_EXTENSIONS OFF CXX_SCAN_FOR_MODULES OFF
   COMPILE_WARNING_AS_ERROR ON POSITION_INDEPENDENT_CODE ON)
 target_compile_features(sched-flow-execution PRIVATE cxx_std_23 INTERFACE cxx_std_26)
+if(SCHED_FLOW_ENABLE_CLANG_EXECUTION_COMPAT)
+  target_compile_definitions(sched-flow-execution INTERFACE SCHED_FLOW_EXECUTION_CLANG_COMPAT=1)
+  target_compile_options(sched-flow-execution INTERFACE
+    "$<$<COMPILE_LANGUAGE:CXX>:-fexperimental-library>")
+  target_link_options(sched-flow-execution INTERFACE
+    "$<$<LINK_LANGUAGE:CXX>:-fexperimental-library>")
+endif()
 target_compile_options(sched-flow-execution PRIVATE
   "$<$<CXX_COMPILER_FRONTEND_VARIANT:GNU>:-Wall;-Wextra;-Wpedantic>"
   "$<$<CXX_COMPILER_FRONTEND_VARIANT:MSVC>:/W4>")

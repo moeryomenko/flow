@@ -75,7 +75,7 @@ public:
 
   template <class Self, class... E>
   static consteval auto get_completion_signatures() {
-    return execution::get_completion_signatures<source_category<Self>, E...>();
+    return detail::discover_signatures<source_category<Self>, E...>();
   }
 
   template <class Self, receiver R>
