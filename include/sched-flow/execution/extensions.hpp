@@ -368,6 +368,10 @@ public:
   }
 };
 
+template <class Signatures, class Queries, class Tag>
+inline constexpr bool detail::permits_completion_fallback<
+    any_scheduler<Signatures, Queries>, Tag> = false;
+
 template <class S>
   requires sender<S> &&
            detail::native::detail::splittable<detail::native_child<S &&>, true>

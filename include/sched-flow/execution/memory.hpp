@@ -45,6 +45,14 @@ struct resource_schedule_attributes : memory_resource_environment {
 
   using memory_resource_environment::query;
 
+  template <class Query, class Fn, class... E>
+  constexpr decltype(auto)
+  with_projected_completion_environments(const Query &query, Fn &&fn,
+                                         E &&...environments) const noexcept {
+    return with_completion_environments(source, query, std::forward<Fn>(fn),
+                                        std::forward<E>(environments)...);
+  }
+
   template <class Q, class... A>
     requires(!std::same_as<Q, get_memory_resource_t> &&
              !std::same_as<Q, get_allocator_t> &&
@@ -54,6 +62,16 @@ struct resource_schedule_attributes : memory_resource_environment {
     return std::as_const(source).query(query, std::forward<A>(args)...);
   }
 };
+
+template <class Attributes, class Q>
+inline constexpr bool permits_query_without_arguments<
+    resource_schedule_attributes<Attributes>, Q> =
+    permits_query_without_arguments<std::remove_cvref_t<Attributes>, Q>;
+
+template <class Attributes>
+inline constexpr bool
+    projects_completion_environment<resource_schedule_attributes<Attributes>> =
+        true;
 
 template <sender S> class resource_schedule_sender {
   template <class Self>

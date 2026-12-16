@@ -5,10 +5,170 @@
 #include <tuple>
 
 namespace ex = flow::execution;
+
+template <class Tag, class Q, class... E>
+constexpr bool no_completion_placement = !requires(const Q &q, const E &...e) {
+  ex::get_completion_scheduler<Tag>(q, e...);
+} && !requires(const Q &q, const E &...e) {
+  ex::get_completion_domain<Tag>(q, e...);
+};
+
+template <class Q, class... E>
+constexpr bool erased_placement =
+    no_completion_placement<ex::set_value_t, Q, E...> &&
+    no_completion_placement<ex::set_error_t, Q, E...> &&
+    no_completion_placement<ex::set_stopped_t, Q, E...> &&
+    no_completion_placement<void, Q, E...>;
+
+using Manual = ex::manual_execution_context;
+
+struct borrowed_timer {
+  using scheduler_concept = ex::scheduler_tag;
+  decltype(std::declval<Manual &>().get_scheduler()) scheduler;
+
+  auto schedule() const noexcept {
+    return scheduler.schedule_after(Manual::duration{1});
+  }
+  auto query(ex::get_forward_progress_guarantee_t) const noexcept {
+    return ex::get_forward_progress_guarantee(scheduler);
+  }
+  bool operator==(const borrowed_timer &) const noexcept = default;
+};
+
+struct timer_receiver {
+  using receiver_concept = ex::receiver_tag;
+  int *channel;
+
+  void set_value() && noexcept { *channel = 1; }
+  void set_stopped() && noexcept { *channel = 2; }
+  void set_error(ex::manual_timer_error) && noexcept { *channel = 3; }
+};
+
+bool erased_scheduler_placement() {
+  using Stop = ex::prop<ex::get_stop_token_t, std::stop_token>;
+
+  using Never = ex::prop<ex::get_stop_token_t, ex::never_stop_token>;
+
+  using Inline = ex::any_scheduler<>;
+
+  using InlineAttrs = ex::env_of_t<ex::schedule_result_t<Inline>>;
+
+  static_assert(erased_placement<Inline>);
+
+  static_assert(erased_placement<InlineAttrs>);
+
+  static_assert(erased_placement<Inline, ex::env<>>);
+
+  static_assert(erased_placement<InlineAttrs, ex::env<>>);
+
+  static_assert(erased_placement<Inline &, Never>);
+
+  static_assert(erased_placement<const InlineAttrs &, Never>);
+
+  static_assert(erased_placement<Inline, Stop, Never>);
+
+  static_assert(erased_placement<InlineAttrs, Stop, Never>);
+
+  ex::inline_scheduler inline_source;
+
+  Inline borrowed_inline(inline_source);
+
+  auto current_inline = ex::prop{ex::get_scheduler, borrowed_inline};
+  if (ex::get_scheduler(current_inline) != borrowed_inline ||
+      !ex::sync_wait(ex::schedule(ex::get_scheduler(current_inline)))) {
+    return false;
+  }
+
+  using Timer = ex::any_scheduler<
+      ex::completion_signatures<ex::set_value_t(), ex::set_stopped_t(),
+                                ex::set_error_t(ex::manual_timer_error)>>;
+
+  using Sender = ex::schedule_result_t<Timer>;
+
+  using Attrs = ex::env_of_t<Sender>;
+
+  static_assert(ex::sender_in<Sender, ex::env<>>);
+
+  static_assert(erased_placement<Timer, ex::env<>, Stop>);
+
+  static_assert(erased_placement<Attrs, ex::env<>, Stop>);
+
+  static_assert(erased_placement<Timer, Stop>);
+
+  static_assert(erased_placement<Attrs, Stop>);
+
+  Manual first;
+
+  Manual second;
+
+  borrowed_timer first_timer{first.get_scheduler()};
+
+  borrowed_timer second_timer{second.get_scheduler()};
+
+  const Timer a(first_timer);
+
+  const Timer b(second_timer);
+  if (a == b || ex::get_scheduler(ex::prop{ex::get_scheduler, a}) != a ||
+      ex::get_scheduler(ex::prop{ex::get_scheduler, b}) != b ||
+      !first.advance_to(Manual::time_point::max())) {
+    return false;
+  }
+
+  int overflow = 0;
+  auto error = ex::connect(ex::schedule(a), timer_receiver{&overflow});
+  ex::start(error);
+
+  second.finish();
+
+  int closed = 0;
+  auto rejected = ex::connect(ex::schedule(b), timer_receiver{&closed});
+  ex::start(rejected);
+
+  return overflow == 3 && closed == 2;
+}
+
 bool environment_test() {
   std::stop_source stop;
 
   auto resource = std::make_shared<sched_flow::memory::system_resource>();
+
+  ex::run_loop loop;
+  auto selected = ex::schedule_with_resource(loop.get_scheduler(), resource);
+
+  using Selected = decltype(selected);
+
+  using Attrs = ex::env_of_t<Selected>;
+
+  using Combined =
+      decltype(ex::with_memory_resource(ex::get_env(selected), resource));
+
+  static_assert(ex::sender_in<Selected, ex::env<>>);
+
+  static_assert(!ex::sends_stopped<Selected, ex::env<>>);
+
+  static_assert(no_completion_placement<ex::set_stopped_t, Attrs, ex::env<>>);
+
+  static_assert(
+      no_completion_placement<ex::set_stopped_t, Combined, ex::env<>>);
+
+  if (ex::get_completion_scheduler<ex::set_stopped_t>(ex::get_env(selected)) !=
+      loop.get_scheduler()) {
+    return false;
+  }
+
+  ex::run_loop other;
+
+  auto projected =
+      ex::write_env(ex::continues_on(ex::just(), ex::inline_scheduler{}),
+                    ex::prop{ex::get_scheduler, loop.get_scheduler()});
+  auto joined = ex::with_memory_resource(ex::get_env(projected), resource);
+
+  auto outer = ex::prop{ex::get_scheduler, other.get_scheduler()};
+  if (ex::get_completion_scheduler<ex::set_value_t>(joined, outer) !=
+      loop.get_scheduler()) {
+    return false;
+  }
+
   auto overlay = ex::with_memory_resource(
       ex::prop{ex::get_stop_token, stop.get_token()}, resource);
   auto work = ex::finally(ex::read_env(ex::get_allocator), ex::just()) |
@@ -155,6 +315,9 @@ bool storage_test() {
          std::get<0>(ex::sync_wait(erased{ex::just(10)}).value()) == 10;
 }
 int main() {
+  if (!erased_scheduler_placement())
+    return 40;
+
   if (!environment_test())
     return 10;
 
