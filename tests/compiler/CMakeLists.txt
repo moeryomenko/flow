@@ -4,6 +4,7 @@ add_test(NAME sched-flow.compiler-validation
     "-Dsource=${CMAKE_CURRENT_SOURCE_DIR}/consumer/recipe.cpp"
     "-Drange_source=${CMAKE_CURRENT_SOURCE_DIR}/consumer/ranges.cpp"
     "-Dmanifest=${feature_manifest}"
+    "-Dexpected_clang_version=${SCHED_FLOW_CLANG_LIBRARY_VERSION}"
     "-Dscratch=${CMAKE_CURRENT_BINARY_DIR}/validation/$<CONFIG>"
     -P "${CMAKE_CURRENT_SOURCE_DIR}/validate.cmake")
 set_tests_properties(sched-flow.compiler-validation PROPERTIES

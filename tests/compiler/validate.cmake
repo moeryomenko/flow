@@ -2,6 +2,11 @@ cmake_minimum_required(VERSION 4.4)
 
 file(MAKE_DIRECTORY "${scratch}/a" "${scratch}/b")
 file(READ "${source}" recipe)
+file(READ "${manifest}" features)
+string(JSON frontend GET "${features}" compiler_assistance frontend)
+if(NOT frontend STREQUAL "Clang LibTooling ${expected_clang_version}")
+  message(FATAL_ERROR "Incorrect compiler frontend in feature manifest: ${frontend}")
+endif()
 
 function(invoke expect)
   execute_process(COMMAND "${tool}" ${ARGN}

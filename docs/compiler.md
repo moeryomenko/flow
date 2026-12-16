@@ -8,9 +8,11 @@ explicit C++ descriptions need no Clang or LLVM dependencies.
 ## Build and run
 
 Use native Linux x86-64, Clang C/C++ and installed Clang/LLVM development
-packages at **23.1.5**. Select the Clang package explicitly (`Clang_DIR`
+packages. Select the Clang package explicitly (`Clang_DIR`
 contains `ClangConfig.cmake`). This option uses the installed CMake packages
-and does not download tools. See
+and does not download tools. The Clang package resolves its required LLVM
+package; use compatible compiler and library versions. Clang 23.1.7 has been
+tested with the analyzer and its consumer fixture. See
 [LibTooling](https://clang.llvm.org/docs/LibTooling.html) for the standalone
 frontend interface. No loadable plugin is required.
 LLVM/Clang is distributed under the

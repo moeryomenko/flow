@@ -67,10 +67,11 @@ down outside the handler.
 ## Tested configuration
 
 Opt in with `-DSCHED_FLOW_ENABLE_TRY_SCHEDULE=ON` using the single-config
-Release presets on native Linux x86-64 (SysV LP64). The selected toolchains
-are GCC 16.2.1 or Clang 23.1.5, libstdc++ 16 (`__GLIBCXX__=20260810`),
-and glibc 2.44. The lab run used Arch Linux and GNU `objdump` 2.47. The
-static provider's exact `start` body is checked before archiving; code
+Release presets on native Linux x86-64 (SysV LP64), using GCC or Clang with
+libstdc++ 16 (`__GLIBCXX__=20260810`) and glibc 2.44. Tested toolchains
+include GCC 16.2.1 and Clang 23.1.7. The lab run used Arch Linux and GNU
+`objdump` 2.47. The static provider's exact `start` body is checked before
+archiving; code
 generation that differs from either audited sequence fails the build.
 Build before installing, including after reconfiguring an existing build
 tree. The opt-in package accepts only a Release install. A failed audit
