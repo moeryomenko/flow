@@ -2,8 +2,20 @@
 
 ## Unreleased
 
+- Suppress implicit error and stopped placement queries for parallel,
+  hosted pool, runtime I/O and manual schedulers, whose rejection can
+  complete on the submitting agent. This first-party policy deviates from
+  N5050 [exec.get.compl.sched]/5.2 and [exec.get.compl.domain]/2.4 while
+  LWG 4657 remains open.
+- Qualify completion queries for the named and hosted loops, inline,
+  task, signal and unstoppable schedulers by channel. Manual immediate
+  and timed senders expose the context for value. Erased schedulers omit
+  implicit completion placement and still support an explicit receiver
+  environment's current-scheduler property. Code that assumed an
+  unconditional completion query may need a constrained call.
+
 - Breaking change. Rebuild all components and consumers in a clean prefix.
-  Use `<sched-flow/execution.hpp>` with `sched_flow::execution` (C++26).
+  Use `<sched-flow/execution.hpp>` with `flow::execution` (C++26).
   Replace both execution namespaces and both wait namespaces with
   `flow::execution`. Remove the `v2/` segment from hosted and runtime includes.
   Custom leaves must use `sender_tag`, `receiver_tag`, `operation_state_tag`

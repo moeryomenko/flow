@@ -43,6 +43,12 @@ queries and constrain queries that need an environment to the one-environment
 overload. Third-party customization queries that throw during constant
 evaluation require the strict profile.
 
+Completion scheduler and domain query availability is identical in both
+profiles for the same scheduler, tag and environment pack. The bounded
+resource opt-out described below does not depend on signature-discovery
+status. Check `sender_in<S, E>` separately before using a sender's completion
+signatures; a callable signature-discovery CPO alone is insufficient.
+
 ## Senders, receivers and operations
 
 Use `sender_tag`, `receiver_tag` and `operation_state_tag` as the base tags
@@ -80,6 +86,13 @@ The profile accepts both native in-place and standard shared stop tokens.
 `just`, `just_error` and `just_stopped` store their inputs for later
 delivery. `read_env` runs its query during start. `write_env` places supplied
 properties ahead of forwarding properties from the downstream receiver.
+Completion queries on composed adaptors retain these overlays during
+scheduler delegation. Attributes obtained from `write_env` can borrow the
+stored overlay. Keep the sender alive while using those attributes.
+`schedule_with_resource` adds resource and allocator queries to the
+attributes and preserves the underlying placement policy.
+When `with_memory_resource` joins attributes, a completion query uses
+the environment projection of the member that supplies its result.
 `unstoppable` supplies an unstoppable token and forwards other forwarding
 queries. A receiver-supplied allocator can participate in constructing
 operation captures during connection.
@@ -116,9 +129,19 @@ draining operation before retirement.
 
 Run-loop schedule operations poll the receiver's token on the driver.
 Unstoppable environments have only an empty success signature. Stoppable
-environments also have a stopped signature. The wait's local loop provides
-current, start and delegation schedulers. Keep any other resources needed
-by the sender driven while waiting.
+environments also have a stopped signature and may query the driver for
+stopped. The zero-environment stopped scheduler query is available as
+specified for the named loop. With a supplied unstoppable environment,
+stopped scheduler and domain queries are unavailable. The legacy hosted
+loop advertises a driver for value and stopped because its bridge declares
+both signatures. Its declared error alternative has no completion placement
+query. The wait's local loop provides current, start and delegation schedulers.
+Keep any other resources needed by the sender driven while waiting.
+
+The inline scheduler's value query delegates through `get_scheduler` as in
+N5050. An environment can name different current and start schedulers, so
+this lookup can differ from the start resource. [LWG 4659](https://cplusplus.github.io/LWG/issue4659)
+tracks that wording. The inline scheduler has only a value signature.
 
 When a sender has no value completion-domain query, the synchronous wait
 uses the default domain. The inventory records the wording question for
@@ -131,6 +154,13 @@ starts the child in its upstream environment, owns a copy or move of its
 completion, and uses the supplied scheduler for delivery. A failure from
 that scheduling operation takes precedence over the stored child result.
 `schedule_from(sender)` is the unary sender boundary used by the transfer.
+The transfer advertises value placement when the child can produce value
+and the target supplies placement. An inline scheduling rejection can
+deliver stopped on the submitting agent, so a transfer to a parallel
+scheduler has no stopped placement query. Error and stopped recovery
+adaptors can combine resources. The nested sender receives a start
+scheduler or a domain overlay only when the handled channel supplies that
+placement information.
 
 `on(scheduler, sender)` obtains the return resource from the receiver's
 start-scheduler query. `on(sender, scheduler, closure)` obtains it from
@@ -257,7 +287,10 @@ implementation behind its interface. Connection prepares the operation
 using the selected allocator. Starting it uses that prepared operation.
 Its schedule sender supplies an in-place stop token to an underlying
 schedule operation that accepts that environment and advertises stopped.
-Value-only backends sample cancellation at delivery. The task bulk domain
+Value-only backends sample cancellation at delivery. The erased schedule
+advertises value placement and its task domain. An admissible stop-aware
+backend can complete stopped inline, so erased schedules omit stopped
+placement even with a stoppable receiver. The task bulk domain
 decay-copies the predecessor's values and dispatches chunked and unchunked
 work through the underlying scheduler's bulk customization. Preparation
 occurs after the predecessor's value completion and reports allocation
@@ -308,8 +341,14 @@ permit have been returned. A request can acquire the internal publication
 mutex under contention. It makes one reservation attempt and does not wait
 for queue space. A full queue or a failure to allocate fallback scratch
 reports `std::exception_ptr` inline. An already stopped request may stop
-inline. The normal schedule fits in its operation-owned scratch. One aligned
-allocation supplies fallback storage when the provided span is too small.
+inline. Completion scheduler and domain queries for error and stopped are
+unavailable for both the scheduler and its schedule-sender attributes, even
+with receiver environments. Only successful value placement is guaranteed.
+The hosted pool and runtime I/O adapters use the same conservative query
+policy. This intentionally differs from N5050's implicit nonempty-pack
+fallback while LWG 4657 remains open. The normal schedule fits in its
+operation-owned scratch. One aligned allocation supplies fallback storage
+when the provided span is too small.
 
 The `flow::execution::sync_wait` drives its ordinary delegation scheduler.
 Inside a default pool callback it also helps that pool on the current lane
@@ -385,9 +424,12 @@ stop polling points are preserved for default, in-place and shared tokens.
 `manual_execution_context` owns its clock and ready queue. Its scheduler
 borrows the context. Create timers with `schedule_at` or `schedule_after`,
 advance with `advance_by` or `advance_to`, then drive ready work with
-`run_one`, `run_some` or `run_until_idle`. Close with `finish` and drive all
-pending work before destruction. See [hosted resources](hosted.md) for
-threading, timer overflow and ordering rules.
+`run_one`, `run_some` or `run_until_idle`. The immediate and timed
+senders advertise the context for value, which is delivered by the agent
+driving that context. A closed context can deliver stopped inline, and an
+overflowing relative deadline can deliver error inline. Close with
+`finish` and drive all pending work before destruction. See
+[hosted resources](hosted.md) for threading, timer overflow and ordering.
 
 `fixed_thread_pool::get_vector_scheduler()` returns a `vector_scheduler`.
 Use `register_kernel(scheduler, manifest)` and, on success,
@@ -426,6 +468,10 @@ same operation twice.
   error before passing it to a copying consumer.
 - `any_receiver<Signatures, Queries>` borrows the concrete receiver and
   `any_scheduler<Signatures, Queries>` borrows an lvalue scheduler.
+  Keep the original scheduler and its resource alive. The erased handle
+  and its schedule sender omit implicit completion scheduler and domain
+  queries for all channels. A receiver environment can explicitly provide
+  the erased handle through `get_scheduler`.
   `any_sender<Signatures, Queries>` owns a bounded inline model and connects
   as an rvalue. The default `erased_queries<>` exposes no external queries.
   For caller storage, use `requirements<R>()` and `connect_checked` on
@@ -440,7 +486,10 @@ same operation twice.
   allocation contracts.
 - The optional [signal slot](try_schedule.md) requires its own header and
   exact receiver. Construct and connect outside signal context. The start
-  path calls the existing audited one-credit operation. Only this narrow
+  path calls the existing audited one-credit operation. The scheduling
+  operation reports successful credit delivery. The bounded
+  `try_schedule` operation also declares `would_block` and supplies
+  no execution scheduler or domain for that error. Only this narrow
   receiver contract is supported in signal handlers.
 
 ## Managed resources

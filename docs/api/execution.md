@@ -31,6 +31,14 @@ called `flow` before including the public API. Execution requires exceptions and
 Exception-disabled resource code can continue to use the C++23 build.
 The C++23 implementation is internal to existing components.
 
+Completion queries on sender attributes describe placement for the requested
+channel. Generic code should handle an unavailable query. Parallel, hosted
+pool, runtime I/O and manual schedulers can complete rejections on the
+submitting agent. Their error and stopped queries omit the implicit
+scheduler and domain fallbacks. An explicit receiver-environment
+`get_scheduler` property still accepts an `any_scheduler` when its
+schedule sender erases completion placement.
+
 See the [C++26 reference](execution-v2.md) and [coverage inventory](execution-v2-inventory.md).
 
 ## Historical C++23 implementation notes
