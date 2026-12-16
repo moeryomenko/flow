@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Correct `continues_on` stopped placement queries for ref-sensitive
+  senders and ref-qualified target scheduling. A query is omitted when
+  some supported sender category cannot stop or its placement is unknown.
 - Suppress implicit error and stopped placement queries for parallel,
   hosted pool, runtime I/O and manual schedulers, whose rejection can
   complete on the submitting agent. This first-party policy deviates from

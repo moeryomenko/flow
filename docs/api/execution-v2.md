@@ -155,7 +155,11 @@ completion, and uses the supplied scheduler for delivery. A failure from
 that scheduling operation takes precedence over the stored child result.
 `schedule_from(sender)` is the unary sender boundary used by the transfer.
 The transfer advertises value placement when the child can produce value
-and the target supplies placement. An inline scheduling rejection can
+and the target supplies placement. Its stopped placement query is omitted
+when a supported sender category cannot stop, or when the stopped routes
+do not have a provably common placement. A captured stopped completion
+uses the target's value placement when the target schedule cannot stop.
+An inline scheduling rejection can
 deliver stopped on the submitting agent, so a transfer to a parallel
 scheduler has no stopped placement query. Error and stopped recovery
 adaptors can combine resources. The nested sender receives a start
