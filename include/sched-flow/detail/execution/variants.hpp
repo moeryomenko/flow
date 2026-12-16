@@ -9,7 +9,7 @@
 #include <utility>
 #include <variant>
 
-namespace sched_flow::v2::execution {
+namespace flow::execution {
 
 namespace detail {
 
@@ -205,4 +205,4 @@ struct stopped_as_optional_t : detail::unary_adaptor<stopped_as_optional_t> {
 inline constexpr into_variant_t into_variant{};
 inline constexpr stopped_as_optional_t stopped_as_optional{};
 
-} // namespace sched_flow::v2::execution
+} // namespace flow::execution

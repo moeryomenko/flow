@@ -1,7 +1,7 @@
 #pragma once
 
 #include <sched-flow/detail/hosted-work.hpp>
-#include <sched-flow/execution.hpp>
+#include <sched-flow/detail/native-execution.hpp>
 #include <sched-flow/memory/worker.hpp>
 #include <sched-flow/stop_token.hpp>
 
@@ -20,7 +20,7 @@
 #include <type_traits>
 #include <utility>
 
-namespace sched_flow::execution {
+namespace sched_flow::native_detail {
 
 namespace detail {
 
@@ -51,9 +51,9 @@ bool schedule_stop_requested(Receiver const &receiver) noexcept {
 
 template <class Receiver> void complete_scheduled(Receiver &receiver) noexcept {
   if (schedule_stop_requested(receiver)) {
-    execution::set_stopped(std::move(receiver));
+    native_detail::set_stopped(std::move(receiver));
   } else {
-    execution::set_value(std::move(receiver));
+    native_detail::set_value(std::move(receiver));
   }
 }
 
@@ -96,7 +96,7 @@ class inline_scheduler {
 
     operation(operation &&) = delete;
 
-    void start() & noexcept { execution::set_value(std::move(receiver_)); }
+    void start() & noexcept { native_detail::set_value(std::move(receiver_)); }
 
   private:
     Receiver receiver_;
@@ -106,7 +106,7 @@ class inline_scheduler {
   public:
     using sender_concept = sender_t;
     using completion_signatures =
-        execution::completion_signatures<set_value_t()>;
+        native_detail::completion_signatures<set_value_t()>;
 
     constexpr auto get_env() const noexcept {
       return detail::schedule_attributes<inline_scheduler, false>{};
@@ -266,13 +266,13 @@ private:
       case admission::accepted:
         return;
       case admission::closed:
-        execution::set_stopped(std::move(receiver_));
+        native_detail::set_stopped(std::move(receiver_));
 
         return;
       case admission::invalid_deadline:
         if constexpr (When == timing::relative) {
-          execution::set_error(std::move(receiver_),
-                               manual_timer_error::invalid_deadline);
+          native_detail::set_error(std::move(receiver_),
+                                   manual_timer_error::invalid_deadline);
         }
 
         return;
@@ -296,8 +296,8 @@ private:
     using sender_concept = sender_t;
     using completion_signatures = std::conditional_t<
         When != timing::relative, detail::stoppable_schedule_signatures,
-        execution::completion_signatures<set_value_t(), set_stopped_t(),
-                                         set_error_t(manual_timer_error)>>;
+        native_detail::completion_signatures<set_value_t(), set_stopped_t(),
+                                             set_error_t(manual_timer_error)>>;
 
     explicit schedule_sender(manual_execution_context &context,
                              schedule_offset<When> offset = {}) noexcept
@@ -481,7 +481,7 @@ private:
     using sender_concept = sender_t;
     using completion_signatures = std::conditional_t<
         Static, detail::stoppable_schedule_signatures,
-        execution::completion_signatures<
+        native_detail::completion_signatures<
             set_value_t(), set_error_t(std::exception_ptr), set_stopped_t()>>;
 
     explicit schedule_sender(run_loop &loop) noexcept : loop_(&loop) {}
@@ -551,7 +551,7 @@ enum class pool_publication : std::uint8_t { accepted, closed, full, busy };
 template <bool Vector> class pool_scheduler;
 } // namespace detail
 
-} // namespace sched_flow::execution
+} // namespace sched_flow::native_detail
 
 namespace sched_flow::cpu {
 namespace workers {
@@ -564,11 +564,11 @@ struct capabilities;
 namespace detail {
 struct kernel_access;
 }
-using task_scheduler = execution::detail::pool_scheduler<false>;
-using vector_scheduler = execution::detail::pool_scheduler<true>;
+using task_scheduler = native_detail::detail::pool_scheduler<false>;
+using vector_scheduler = native_detail::detail::pool_scheduler<true>;
 } // namespace sched_flow::cpu
 
-namespace sched_flow::execution {
+namespace sched_flow::native_detail {
 
 namespace detail {
 // A borrowed hosted pool and a retained managed binding share scheduler types.
@@ -676,7 +676,7 @@ template <bool Vector> class pool_scheduler {
 
     void start() & noexcept {
       if (schedule_stop_requested(receiver_)) {
-        execution::set_stopped(std::move(receiver_));
+        native_detail::set_stopped(std::move(receiver_));
         return;
       }
 
@@ -689,16 +689,16 @@ template <bool Vector> class pool_scheduler {
       case pool_publication::accepted:
         return;
       case pool_publication::closed:
-        execution::set_stopped(std::move(receiver_));
+        native_detail::set_stopped(std::move(receiver_));
 
         return;
       case pool_publication::full:
-        execution::set_error(std::move(receiver_),
-                             fixed_pool_error::queue_full);
+        native_detail::set_error(std::move(receiver_),
+                                 fixed_pool_error::queue_full);
 
         return;
       case pool_publication::busy:
-        execution::set_error(std::move(receiver_), fixed_pool_error::busy);
+        native_detail::set_error(std::move(receiver_), fixed_pool_error::busy);
 
         return;
       }
@@ -708,7 +708,7 @@ template <bool Vector> class pool_scheduler {
     static void complete(fixed_pool_work &work, bool stopped) noexcept {
       auto &receiver = static_cast<operation &>(work).receiver_;
       if (stopped)
-        execution::set_stopped(std::move(receiver));
+        native_detail::set_stopped(std::move(receiver));
       else
         complete_scheduled(receiver);
     }
@@ -746,7 +746,7 @@ public:
   bool operator==(pool_scheduler const &) const noexcept = default;
 
 private:
-  friend class execution::fixed_thread_pool;
+  friend class native_detail::fixed_thread_pool;
   friend struct cpu::detail::kernel_access;
   explicit pool_scheduler(fixed_thread_pool &pool) noexcept : pool_(pool) {}
   explicit pool_scheduler(pool_link const &pool) noexcept : pool_(pool) {}
@@ -755,4 +755,4 @@ private:
 };
 } // namespace detail
 
-} // namespace sched_flow::execution
+} // namespace sched_flow::native_detail

@@ -60,7 +60,7 @@ void check(bool valid, char const *message) {
 }
 
 template <typename Result> struct receiver {
-  using receiver_concept = sf::execution::receiver_t;
+  using receiver_concept = sf::native_detail::receiver_t;
   std::optional<Result> *result;
   std::optional<io::io_error> *failure{};
 
@@ -79,8 +79,9 @@ template <typename Result = io::transfer_result>
 auto transfer(context &owner, auto sender) {
   std::optional<Result> result;
 
-  auto operation = sf::execution::connect(std::move(sender), receiver{&result});
-  sf::execution::start(operation);
+  auto operation =
+      sf::native_detail::connect(std::move(sender), receiver{&result});
+  sf::native_detail::start(operation);
   const auto timeout = std::chrono::steady_clock::now() + 2s;
   while (!result && std::chrono::steady_clock::now() < timeout)
     owner.wait_until(timeout);
@@ -107,17 +108,17 @@ struct fixed_completion {
 void check_pending_access(context &first, context &second, auto first_sender,
                           auto make_second_sender, bool conflict) {
   fixed_completion active, challenger;
-  auto first_op = sf::execution::connect(
+  auto first_op = sf::native_detail::connect(
       std::move(first_sender), receiver{&active.value, &active.error});
-  auto second_op = sf::execution::connect(
+  auto second_op = sf::native_detail::connect(
       make_second_sender(), receiver{&challenger.value, &challenger.error});
   const auto before = fixed_submissions;
-  sf::execution::start(first_op);
+  sf::native_detail::start(first_op);
   first.poll();
 
   check(fixed_submissions == before + 1 && !active.done(),
         "first fixed operation did not submit and stay pending");
-  sf::execution::start(second_op);
+  sf::native_detail::start(second_op);
   challenger.wait(second);
 
   check(!active.done(), "polling the second owner completed the first");
@@ -221,10 +222,10 @@ void fixed_consumer(char const *release, char const *build) {
     std::optional<io::transfer_result> rejected_success;
 
     std::optional<io::io_error> failure;
-    auto rejected = sf::execution::connect(
+    auto rejected = sf::native_detail::connect(
         fixed::read_fixed_some_at(a, *new_buffer, *slice, 0),
         receiver{&rejected_success, &failure});
-    sf::execution::start(rejected);
+    sf::native_detail::start(rejected);
 
     const auto deadline = std::chrono::steady_clock::now() + 2s;
     while (!failure && !rejected_success &&
@@ -352,10 +353,10 @@ void clone_consumer(char const *release, char const *build, bool source_first) {
       std::optional<io::transfer_result> success;
 
       std::optional<io::io_error> failure;
-      auto rejected = sf::execution::connect(
+      auto rejected = sf::native_detail::connect(
           fixed::read_fixed_some_at(*second_file, token, access, 0),
           receiver{&success, &failure});
-      sf::execution::start(rejected);
+      sf::native_detail::start(rejected);
       const auto deadline = std::chrono::steady_clock::now() + 2s;
       while (!failure && !success &&
              std::chrono::steady_clock::now() < deadline)
@@ -460,14 +461,14 @@ void clone_consumer(char const *release, char const *build, bool source_first) {
   {
     fixed_completion pending;
 
-    auto op = sf::execution::connect(
+    auto op = sf::native_detail::connect(
         fixed::read_fixed_some_at(*later_file, survivor_token, first_access,
                                   4096),
         receiver{&pending.value, &pending.error});
 
     const auto before = fixed_submissions;
 
-    sf::execution::start(op);
+    sf::native_detail::start(op);
 
     survivor.poll();
 

@@ -1,5 +1,11 @@
 # STATIC profile contract
 
+The native C++23 operation forms and R10 names below describe the
+existing native implementation. See the [C++26 execution reference](execution-v2.md)
+and [migration inventory](execution-v2-inventory.md#remaining-native-dependencies)
+for the current public bindings and outstanding integrations.
+
+
 The [integrated Linux qualification profile](../release-profile.md) lists the
 portable and managed STATIC tests run for a release candidate.
 

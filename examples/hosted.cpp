@@ -1,44 +1,21 @@
-#include <sched-flow/hosted.hpp>
+#include <sched-flow/execution/hosted.hpp>
 
-#include <chrono>
+#include <stop_token>
+#include <thread>
+#include <tuple>
+#include <utility>
 
-namespace ex = sched_flow::execution;
-using namespace std::chrono_literals;
-
-struct count_completion {
-  using receiver_concept = ex::receiver_t;
-
-  int &completions;
-
-  void set_value() && noexcept { ++completions; }
-  void set_stopped() && noexcept {}
-  void set_error(ex::manual_timer_error) && noexcept {}
-};
+namespace ex = flow::execution;
 
 int main() {
-  int completions = 0;
-  auto inline_work = ex::connect(ex::schedule(ex::inline_scheduler{}),
-                                 count_completion{completions});
-  ex::start(inline_work);
+  ex::hosted_run_loop loop;
+  std::jthread driver([&](std::stop_token stop) {
+    std::stop_callback finish(stop, [&] { loop.finish(); });
+    loop.run();
+  });
+  auto work = ex::schedule(loop.get_scheduler()) |
+              ex::then([]() noexcept { return 42; });
+  auto result = ex::sync_wait(std::move(work));
 
-  ex::manual_execution_context manual;
-  auto timer = ex::connect(manual.get_scheduler().schedule_after(5ms),
-                           count_completion{completions});
-  ex::start(timer);
-
-  if (manual.run_one() || completions != 1 || !manual.advance_by(5ms) ||
-      manual.run_some(1) != 1) {
-    return 1;
-  }
-
-  ex::run_loop loop;
-  // This form has no exception completion channel and works in STATIC.
-  auto loop_work = ex::connect(ex::schedule(loop.get_static_scheduler()),
-                               count_completion{completions});
-  ex::start(loop_work);
-
-  loop.finish();
-  loop.run();
-
-  return completions == 3 ? 0 : 1;
+  return result && std::get<0>(*result) == 42 ? 0 : 1;
 }

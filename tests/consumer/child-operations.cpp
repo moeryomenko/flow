@@ -1,4 +1,4 @@
-#include <sched-flow/execution.hpp>
+#include <sched-flow/detail/native-execution.hpp>
 #include <sched-flow/hosted.hpp>
 
 #include <chrono>
@@ -10,7 +10,7 @@
 
 namespace {
 
-namespace ex = sched_flow::execution;
+namespace ex = sched_flow::native_detail;
 
 [[maybe_unused]] void check(bool condition) {
   if (!condition) {

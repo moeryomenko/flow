@@ -1,4 +1,4 @@
-#include <sched-flow/execution.hpp>
+#include <sched-flow/detail/native-execution.hpp>
 
 #include <exception>
 #include <memory>
@@ -6,7 +6,7 @@
 #include <type_traits>
 #include <variant>
 
-namespace ex = sched_flow::execution;
+namespace ex = sched_flow::native_detail;
 
 struct source_tag {};
 struct intermediate_tag {};

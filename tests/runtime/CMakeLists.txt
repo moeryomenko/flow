@@ -77,7 +77,7 @@ add_test(NAME sched-flow.runtime-installed-consumer
     "-Dproducer_build=${PROJECT_BINARY_DIR}"
     "-Dproducer_libdir=${CMAKE_INSTALL_LIBDIR}"
     "-Dconsumer_source=${CMAKE_CURRENT_SOURCE_DIR}/consumer"
-    "-Dmanaged_example_source=${PROJECT_SOURCE_DIR}/examples/managed.cpp"
+    "-Dmanaged_example_source=${PROJECT_SOURCE_DIR}/tests/native-examples/managed.cpp"
     "-Dmanaged_probe_header=${PROJECT_SOURCE_DIR}/src/runtime/managed_lifecycle_probe.hpp"
     "-Dtest_root=${CMAKE_CURRENT_BINARY_DIR}"
     "-Dgenerator=${CMAKE_GENERATOR}"

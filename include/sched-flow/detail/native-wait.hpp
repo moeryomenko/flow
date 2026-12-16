@@ -1,6 +1,6 @@
 #pragma once
 
-#include <sched-flow/execution.hpp>
+#include <sched-flow/detail/native-execution.hpp>
 #include <sched-flow/hosted.hpp>
 
 #include <concepts>
@@ -12,52 +12,51 @@
 #include <utility>
 #include <variant>
 
-namespace sched_flow::this_thread {
+namespace sched_flow::wait_detail {
 
 namespace detail {
 
 struct wait_env {
-  execution::run_loop *loop;
+  native_detail::run_loop *loop;
 
-  auto query(execution::get_scheduler_t) const noexcept {
-    if constexpr (execution::detail::execution_exceptions) {
+  auto query(native_detail::get_scheduler_t) const noexcept {
+    if constexpr (native_detail::detail::execution_exceptions) {
       return loop->get_scheduler();
     } else {
       return loop->get_static_scheduler();
     }
   }
 
-  auto query(execution::get_delegation_scheduler_t) const noexcept {
-    return query(execution::get_scheduler_t{});
+  auto query(native_detail::get_delegation_scheduler_t) const noexcept {
+    return query(native_detail::get_scheduler_t{});
   }
 };
 
 template <class S>
-using wait_tuple =
-    execution::value_types_of_t<S, wait_env, execution::detail::owned_tuple,
-                                std::type_identity_t>;
+using wait_tuple = native_detail::value_types_of_t<
+    S, wait_env, native_detail::detail::owned_tuple, std::type_identity_t>;
 
 template <class S>
   requires std::constructible_from<wait_tuple<S>, wait_tuple<S>> &&
-               (execution::detail::execution_exceptions ||
+               (native_detail::detail::execution_exceptions ||
                 std::is_nothrow_move_constructible_v<wait_tuple<S>>)
 using wait_result = std::optional<wait_tuple<S>>;
 
 template <class Tuple> struct wait_state {
-  execution::run_loop loop;
+  native_detail::run_loop loop;
   std::optional<Tuple> result;
   std::exception_ptr error;
 };
 
 template <class Tuple> struct wait_receiver {
-  using receiver_concept = execution::receiver_t;
+  using receiver_concept = native_detail::receiver_t;
   wait_state<Tuple> *state;
 
   wait_env get_env() const noexcept { return {&state->loop}; }
 
   template <class... Args>
     requires std::constructible_from<Tuple, Args...> &&
-             (execution::detail::execution_exceptions ||
+             (native_detail::detail::execution_exceptions ||
               std::is_nothrow_constructible_v<Tuple, Args...>)
   void set_value(Args &&...args) && noexcept {
 #if defined(__cpp_exceptions) || defined(_CPPUNWIND)
@@ -110,18 +109,18 @@ template <class Tuple> struct wait_receiver {
 template <class S> using wait_receiver_t = wait_receiver<wait_tuple<S>>;
 
 template <class S>
-using wait_domain = decltype(execution::detail::get_domain_early(
+using wait_domain = decltype(native_detail::detail::get_domain_early(
     std::declval<const std::remove_reference_t<S> &>()));
 
 template <class S, class Tag, class Result>
 concept wait_dispatch =
     requires {
       {
-        execution::apply_sender(wait_domain<S>{}, Tag{}, std::declval<S>())
+        native_detail::apply_sender(wait_domain<S>{}, Tag{}, std::declval<S>())
       } -> std::same_as<Result>;
-    } && (execution::detail::execution_exceptions ||
-          noexcept(execution::apply_sender(wait_domain<S>{}, Tag{},
-                                           std::declval<S>())));
+    } && (native_detail::detail::execution_exceptions ||
+          noexcept(native_detail::apply_sender(wait_domain<S>{}, Tag{},
+                                               std::declval<S>())));
 
 } // namespace detail
 
@@ -129,25 +128,26 @@ struct sync_wait_t {
   template <class S>
     requires detail::wait_dispatch<S, sync_wait_t, detail::wait_result<S>>
   auto operator()(S &&source) const
-      noexcept(noexcept(execution::apply_sender(detail::wait_domain<S>{}, *this,
-                                                std::forward<S>(source))))
+      noexcept(noexcept(native_detail::apply_sender(detail::wait_domain<S>{},
+                                                    *this,
+                                                    std::forward<S>(source))))
           -> detail::wait_result<S> {
-    return execution::apply_sender(detail::wait_domain<S>{}, *this,
-                                   std::forward<S>(source));
+    return native_detail::apply_sender(detail::wait_domain<S>{}, *this,
+                                       std::forward<S>(source));
   }
 
   template <class S>
-    requires execution::sender_to<S, detail::wait_receiver_t<S>> &&
-             (execution::detail::execution_exceptions ||
-              noexcept(execution::connect(std::declval<S>(),
-                                          detail::wait_receiver_t<S>{})))
+    requires native_detail::sender_to<S, detail::wait_receiver_t<S>> &&
+             (native_detail::detail::execution_exceptions ||
+              noexcept(native_detail::connect(std::declval<S>(),
+                                              detail::wait_receiver_t<S>{})))
   static auto apply_sender(S &&source) noexcept(
-      !execution::detail::execution_exceptions) -> detail::wait_result<S> {
+      !native_detail::detail::execution_exceptions) -> detail::wait_result<S> {
     detail::wait_state<detail::wait_tuple<S>> state;
 
-    auto op = execution::connect(std::forward<S>(source),
-                                 detail::wait_receiver_t<S>{&state});
-    execution::start(op);
+    auto op = native_detail::connect(std::forward<S>(source),
+                                     detail::wait_receiver_t<S>{&state});
+    native_detail::start(op);
     state.loop.run();
 #if defined(__cpp_exceptions) || defined(_CPPUNWIND)
     if (state.error) {
@@ -163,7 +163,8 @@ inline constexpr sync_wait_t sync_wait{};
 namespace detail {
 
 template <class S>
-using normalized_sender = decltype(execution::into_variant(std::declval<S>()));
+using normalized_sender =
+    decltype(native_detail::into_variant(std::declval<S>()));
 
 template <class T> inline constexpr bool is_tuple = false;
 template <class... Args>
@@ -187,22 +188,23 @@ struct sync_wait_with_variant_t {
     requires detail::wait_dispatch<S, sync_wait_with_variant_t,
                                    detail::variant_result<S>>
   auto operator()(S &&source) const
-      noexcept(noexcept(execution::apply_sender(detail::wait_domain<S>{}, *this,
-                                                std::forward<S>(source))))
+      noexcept(noexcept(native_detail::apply_sender(detail::wait_domain<S>{},
+                                                    *this,
+                                                    std::forward<S>(source))))
           -> detail::variant_result<S> {
-    return execution::apply_sender(detail::wait_domain<S>{}, *this,
-                                   std::forward<S>(source));
+    return native_detail::apply_sender(detail::wait_domain<S>{}, *this,
+                                       std::forward<S>(source));
   }
 
   template <class S>
     requires requires(S &&source) {
-      sync_wait(execution::into_variant(std::forward<S>(source)));
+      sync_wait(native_detail::into_variant(std::forward<S>(source)));
     }
-  static auto
-  apply_sender(S &&source) noexcept(!execution::detail::execution_exceptions)
+  static auto apply_sender(S &&source) noexcept(
+      !native_detail::detail::execution_exceptions)
       -> detail::variant_result<S> {
     if (auto result =
-            sync_wait(execution::into_variant(std::forward<S>(source)))) {
+            sync_wait(native_detail::into_variant(std::forward<S>(source)))) {
       return detail::variant_result<S>(std::in_place,
                                        std::get<0>(std::move(*result)));
     }
@@ -213,4 +215,4 @@ struct sync_wait_with_variant_t {
 
 inline constexpr sync_wait_with_variant_t sync_wait_with_variant{};
 
-} // namespace sched_flow::this_thread
+} // namespace sched_flow::wait_detail

@@ -1,6 +1,6 @@
 #pragma once
 
-#include <sched-flow/execution.hpp>
+#include <sched-flow/detail/native-execution.hpp>
 #include <sched-flow/io.hpp>
 #include <sched-flow/linux_uring.hpp>
 #include <sched-flow/net.hpp>
@@ -390,27 +390,24 @@ private:
 };
 
 template <class Result, bool Stoppable> struct socket_signatures {
-  using type =
-      execution::completion_signatures<execution::set_value_t(Result),
-                                       execution::set_error_t(io::io_error),
-                                       execution::set_stopped_t()>;
+  using type = native_detail::completion_signatures<
+      native_detail::set_value_t(Result),
+      native_detail::set_error_t(io::io_error), native_detail::set_stopped_t()>;
 };
 
 template <> struct socket_signatures<void, true> {
-  using type =
-      execution::completion_signatures<execution::set_value_t(),
-                                       execution::set_error_t(io::io_error),
-                                       execution::set_stopped_t()>;
+  using type = native_detail::completion_signatures<
+      native_detail::set_value_t(), native_detail::set_error_t(io::io_error),
+      native_detail::set_stopped_t()>;
 };
 
 template <> struct socket_signatures<void, false> {
-  using type =
-      execution::completion_signatures<execution::set_value_t(),
-                                       execution::set_error_t(io::io_error)>;
+  using type = native_detail::completion_signatures<
+      native_detail::set_value_t(), native_detail::set_error_t(io::io_error)>;
 };
 
 template <class R>
-using socket_token = stop_token_of_t<execution::env_of_t<R const &>>;
+using socket_token = stop_token_of_t<native_detail::env_of_t<R const &>>;
 
 template <class R>
 concept socket_stop_receiver =
@@ -426,7 +423,7 @@ template <class Result, bool Stoppable, class R> class socket_operation {
   using callback_type = stop_callback_for_t<token_type, stop_notification>;
 
 public:
-  using operation_state_concept = execution::operation_state_t;
+  using operation_state_concept = native_detail::operation_state_t;
 
   template <class Receiver>
   socket_operation(Receiver &&receiver, socket_request request)
@@ -438,7 +435,7 @@ public:
 private:
   auto select_token() const noexcept -> token_type {
     if constexpr (Stoppable)
-      return sched_flow::get_stop_token(execution::get_env(receiver_));
+      return sched_flow::get_stop_token(native_detail::get_env(receiver_));
     else
       return {};
   }
@@ -464,22 +461,22 @@ private:
   static void complete(void *context, socket_outcome value) noexcept {
     auto &receiver = static_cast<socket_operation *>(context)->receiver_;
     if (auto *error = std::get_if<io::io_error>(&value)) {
-      execution::set_error(std::move(receiver), std::move(*error));
+      native_detail::set_error(std::move(receiver), std::move(*error));
       return;
     }
     if constexpr (Stoppable) {
       if (std::holds_alternative<stopped>(value)) {
-        execution::set_stopped(std::move(receiver));
+        native_detail::set_stopped(std::move(receiver));
         return;
       }
     }
     if constexpr (std::is_void_v<Result>) {
       if (std::holds_alternative<std::monostate>(value)) {
-        execution::set_value(std::move(receiver));
+        native_detail::set_value(std::move(receiver));
         return;
       }
     } else if (auto *result = std::get_if<Result>(&value)) {
-      execution::set_value(std::move(receiver), std::move(*result));
+      native_detail::set_value(std::move(receiver), std::move(*result));
       return;
     }
 
@@ -493,21 +490,27 @@ private:
 };
 
 template <class Result, bool Stoppable = true> class socket_sender {
+private:
+  friend struct native_detail::detail::resource_access;
+  template <class>
+  friend struct native_detail::detail::connect_transformed_sender;
+  using resource_contract = native_detail::detail::resource_contract<
+      native_detail::detail::resource_kind::consuming,
+      typename socket_signatures<Result, Stoppable>::type>;
+
 public:
-  using sender_concept = execution::sender_t;
-  using completion_signatures =
-      typename socket_signatures<Result, Stoppable>::type;
   socket_sender(socket_sender &&) noexcept = default;
   auto operator=(socket_sender &&) noexcept -> socket_sender & = default;
 
-  template <execution::receiver_of<completion_signatures> R>
+private:
+  template <
+      native_detail::receiver_of<typename resource_contract::signatures> R>
     requires(!Stoppable || socket_stop_receiver<std::remove_cvref_t<R>>)
   auto connect(R &&receiver) && {
     return socket_operation<Result, Stoppable, std::remove_cvref_t<R>>{
         std::forward<R>(receiver), std::move(request_)};
   }
 
-private:
   friend struct socket_access;
   explicit socket_sender(socket_request request) noexcept
       : request_(std::move(request)) {}

@@ -9,7 +9,7 @@
 #include <thread>
 #include <utility>
 
-namespace ex = sched_flow::execution;
+namespace ex = sched_flow::native_detail;
 
 struct retry_sender {
   using sender_concept = ex::sender_t;

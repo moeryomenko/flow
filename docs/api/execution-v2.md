@@ -10,13 +10,10 @@ find_package(sched-flow CONFIG REQUIRED COMPONENTS execution)
 target_link_libraries(app PRIVATE sched_flow::execution)
 ```
 
-Include `<sched-flow/v2/execution.hpp>`. The execution API is in
-`sched_flow::v2::execution`. The two synchronous consumers are in
-`sched_flow::v2::this_thread`. Applications can use both profiles in the
-same translation unit. Link `sched_flow::core` for the C++23 profile,
-include `<sched-flow/execution.hpp>` and `<sched-flow/sync_wait.hpp>`, and
-use `sched_flow::execution` and `sched_flow::this_thread`. The two profiles
-have distinct protocol tags.
+Include `<sched-flow/execution.hpp>`. All algorithms and synchronous consumers
+are in `flow::execution`. The library maps the two standard `std::this_thread`
+wait CPOs into this namespace. Standard execution policy objects retain their
+identity. Use the same namespace for customizations and pipelines.
 
 The [clause inventory](execution-v2-inventory.md) records the N5050 baseline,
 namespace mapping, test coverage, and open wording. The installed feature
@@ -289,7 +286,7 @@ reports `std::exception_ptr` inline. An already stopped request may stop
 inline. The normal schedule fits in its operation-owned scratch. One aligned
 allocation supplies fallback storage when the provided span is too small.
 
-The v2 `this_thread::sync_wait` drives its ordinary delegation scheduler.
+The `flow::execution::sync_wait` drives its ordinary delegation scheduler.
 Inside a default pool callback it also helps that pool on the current lane
 and checks the local wait queue between assisted tasks. When neither can
 make progress, the lane waits for a local post, terminal completion, or
@@ -299,7 +296,7 @@ consumes stack space. User-managed barriers, arbitrary dependency cycles,
 and simultaneous start of every submitted operation have no progress
 guarantee.
 
-The v2 `run_loop` layout and the private wait-assist interface changed.
+The `run_loop` layout and the private wait-assist interface changed.
 Rebuild the library and all consumer translation units together.
 
 For `par` and `par_unseq` bulk on this scheduler, the backend receives the
@@ -341,7 +338,7 @@ causes `get_parallel_scheduler()` to invoke `std::terminate`.
 
 Request the `execution_hosted` component, link
 `sched_flow::execution_hosted`, and include
-`<sched-flow/v2/execution/hosted.hpp>`. `enqueue(handle)` accepts the ordinary
+`<sched-flow/execution/hosted.hpp>`. `enqueue(handle)` accepts the ordinary
 legacy loop handle and the native task and vector handles. The returned
 senders keep the native empty value alternative and the native typed
 errors. Their operations submit once. Vector scheduling places a completion
@@ -355,25 +352,96 @@ and stopped. Keep the loop and driver available through submitted work.
 
 Pool enqueues publish on the task or vector route addressed by the handle.
 An accepted operation completes on a worker. Pre-stop, a closed resource,
-queue exhaustion, and a busy publication gate can complete inline. These
-resources use ordinary sender attributes because one completion scheduler
-cannot describe both worker delivery and inline rejection. The native
+queue exhaustion, and a busy publication gate can complete inline. The
+scheduler and its schedule sender report value placement only. The raw
+handle overload of `enqueue` makes no placement claim. The native
 stop polling points are preserved for default, in-place and shared tokens.
+
+`manual_execution_context` owns its clock and ready queue. Its scheduler
+borrows the context. Create timers with `schedule_at` or `schedule_after`,
+advance with `advance_by` or `advance_to`, then drive ready work with
+`run_one`, `run_some` or `run_until_idle`. Close with `finish` and drive all
+pending work before destruction. See [hosted resources](hosted.md) for
+threading, timer overflow and ordering rules.
+
+`fixed_thread_pool::get_vector_scheduler()` returns a `vector_scheduler`.
+Use `register_kernel(scheduler, manifest)` and, on success,
+`dispatch(scheduler, *kernel, bindings, options)`. Registration requires
+the pinned vector configuration and supported ISA. The sender retains the
+leases through dispatch and reports the [CPU errors](cpu.md) directly.
+The separate task route returns a `task_pool_scheduler`.
+
+## Resource extensions
+
+Include `<sched-flow/execution/extensions.hpp>` and request both
+`execution` and `extensions`. All functions below use `flow::execution`.
+Connect once per consumed sender. Keep the receiver's borrowed resources
+alive through completion. Connection may allocate or throw unless the
+operation explicitly requires nonthrowing preparation. Never start the
+same operation twice.
+
+- `bounded_queue<T>` retains the caller-backed and owned storage choices.
+  Use `async_push` and `async_pop` with an environment providing a scheduler.
+  A wait supplies one. Stop can withdraw a pending request. A delivery
+  error records whether the queue operation committed. Close before
+  destruction and retain the queue until all operations retire.
+- `finally(primary, cleanup)` captures the primary outcome, runs an
+  empty-value cleanup, and forwards that outcome on cleanup success.
+  `finally_always` also runs cleanup after a failed capture. Cleanup
+  failure supersedes the captured result. `with_resource(acquire, use,
+  release)` gives both factories a borrowed handle and releases after use,
+  including errors. Forwarding properties, allocator identity and stop
+  follow the child environment. Use `unstoppable` to mask stop.
+- `split(source)` shares one start and replays its saved result. Shared
+  result references borrow the state. `when_any` reports an indexed result
+  and requests loser cancellation. `timeout_after(source, scheduler, delay)`
+  also waits for losing work to retire. `repeat_n(factory, count)` creates
+  a fresh child per iteration. `deliver_on_preserving(source, scheduler)`
+  retains the original packet on delivery failure. Handle its move-only
+  error before passing it to a copying consumer.
+- `any_receiver<Signatures, Queries>` borrows the concrete receiver and
+  `any_scheduler<Signatures, Queries>` borrows an lvalue scheduler.
+  `any_sender<Signatures, Queries>` owns a bounded inline model and connects
+  as an rvalue. The default `erased_queries<>` exposes no external queries.
+  For caller storage, use `requirements<R>()` and `connect_checked` on
+  the sender lvalue. A rejected slot leaves the sender available to retry.
+- For nonthrowing connections, compute `static_connection_requirements<S,R>()`
+  or `static_split_requirements<S>()`. Bind an aligned byte span to
+  `static_operation_storage`, then call `try_prepare_static_connection` or
+  `try_prepare_static_split`. Inspect the expected result before starting.
+  Keep storage and bytes stationary until `idle()`. Busy, short,
+  misaligned and overlapping reservations fail before consuming inputs.
+  This storage covers the operation. Child algorithms retain their own
+  allocation contracts.
+- The optional [signal slot](try_schedule.md) requires its own header and
+  exact receiver. Construct and connect outside signal context. The start
+  path calls the existing audited one-credit operation. Only this narrow
+  receiver contract is supported in signal handlers.
 
 ## Managed resources
 
 When the installed package provides native runtime support, request
 `execution_runtime`, link `sched_flow::execution_runtime`, and include
-`<sched-flow/v2/execution/runtime.hpp>`. The hosted task and vector enqueue
+`<sched-flow/execution/runtime.hpp>`. The hosted task and vector enqueue
 overloads also accept handles retained by the runtime. They preserve the
 native pool's result types and placement.
+
+The existing file and socket factories return dependent senders.
+Include the respective resource headers and use the execution umbrella.
+For example, pass `sched_flow::io::read_some_at(file, buffer, 0)` directly
+to `then`. Consume the sender at connection and keep buffers valid through
+retirement. The file and NET completion types and cancellation race rules
+remain those of their resources. `transform_file(runtime, request)` consumes
+the request and shares the managed stop-source adapter. `when_quiescent(runtime)`
+observes runtime retirement without joining a thread. Both runtime member
+forms also compose directly.
 
 An I/O enqueue delivers empty success, `sched_flow::runtime_error`, or
 stopped. Success and queued stop run on the I/O owner. An invalid shard,
 busy or full publication, pre-stop, and closure can complete inline.
 The native I/O operation validates the shard before sampling pre-stop.
-Like the pool sender, this sender has empty attributes and uses one native
-publication attempt. Keep the driver available until accepted work retires.
+Each start makes one native publication attempt. The scheduler binding
+advertises only the successful completion resource. Keep the driver available until accepted work retires.
 
 `submit_flow(runtime, view)` returns a sender that connects as an rvalue.
 Its terminal alternatives are an owning `sched_flow::runtime_flow_report`,

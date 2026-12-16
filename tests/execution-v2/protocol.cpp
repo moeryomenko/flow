@@ -1,4 +1,4 @@
-#include <sched-flow/v2/execution.hpp>
+#include <sched-flow/execution.hpp>
 
 #include <concepts>
 #include <functional>
@@ -11,7 +11,7 @@
 
 namespace {
 
-namespace ex = sched_flow::v2::execution;
+namespace ex = flow::execution;
 
 struct priority_t : ex::forwarding_query_t {};
 struct private_query_t {};

@@ -10,7 +10,7 @@
 #include <utility>
 #include <variant>
 
-namespace sched_flow::v2::execution {
+namespace flow::execution {
 
 struct schedule_from_t {
   template <sender S>
@@ -486,4 +486,4 @@ public:
 
 inline constexpr on_t on{};
 
-} // namespace sched_flow::v2::execution
+} // namespace flow::execution

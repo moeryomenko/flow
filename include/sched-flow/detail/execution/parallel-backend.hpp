@@ -10,7 +10,7 @@
 #include <span>
 #include <type_traits>
 
-namespace sched_flow::v2::execution::parallel_scheduler_replacement {
+namespace flow::execution::parallel_scheduler_replacement {
 
 struct receiver_proxy {
   virtual void set_value() noexcept = 0;
@@ -52,4 +52,4 @@ struct parallel_scheduler_backend {
 
 std::shared_ptr<parallel_scheduler_backend> query_parallel_scheduler_backend();
 
-} // namespace sched_flow::v2::execution::parallel_scheduler_replacement
+} // namespace flow::execution::parallel_scheduler_replacement

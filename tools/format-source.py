@@ -70,7 +70,7 @@ def context_for(path, known, recipe):
     file = str(VIRTUAL_ROOT / path)
     if file in known:
         return [], None
-    if path == Path("include/sched-flow/execution.hpp") or (
+    if path == Path("include/sched-flow/detail/native-execution.hpp") or (
         path.parent == Path("include/sched-flow/detail")
         and path.stem in EXECUTION_HEADERS
     ):
@@ -89,12 +89,17 @@ def context_for(path, known, recipe):
     std = "-std=c++23"
     execution_headers = (
         Path("include/sched-flow/detail/execution"),
-        Path("include/sched-flow/v2"),
+        Path("include/sched-flow/execution"),
     )
     if (
         path
         in {
+            Path("include/sched-flow/execution.hpp"),
             Path("examples/execution.cpp"),
+            Path("examples/pipe.cpp"),
+            Path("examples/scheduling.cpp"),
+            Path("examples/managed.cpp"),
+            Path("examples/hosted.cpp"),
             Path("src/execution/constexpr.cpp"),
         }
         or any(path.is_relative_to(directory) for directory in execution_headers)
@@ -119,6 +124,8 @@ def context_for(path, known, recipe):
         Path("benchmarks/perf-obs-02/observer_test.cpp"),
     }:
         flags.append("-DPERF_OBS_02_RUNTIME_COUNTERS")
+    if path == Path("benchmarks/cpu-workloads/scheduler_reference.cpp"):
+        flags.append('-DSCHED_FLOW_REFERENCE_VERSION="installed-package"')
     if path.as_posix().startswith("tests/static/") or path in {
         Path("tests/consumer/static-child-operations.cpp"),
         Path("tests/consumer/static-queue.cpp"),

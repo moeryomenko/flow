@@ -1,4 +1,4 @@
-#include <sched-flow/execution.hpp>
+#include <sched-flow/detail/native-execution.hpp>
 #include <sched-flow/hosted.hpp>
 #include <sched-flow/static-connect.hpp>
 
@@ -10,7 +10,7 @@
 
 namespace {
 
-namespace ex = sched_flow::execution;
+namespace ex = sched_flow::native_detail;
 namespace sf = sched_flow;
 
 struct value_tag : ex::receiver_t {};

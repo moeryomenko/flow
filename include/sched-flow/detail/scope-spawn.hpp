@@ -43,8 +43,8 @@ struct scope_prepare_error {
 };
 
 struct scope_spawn_layout {
-  execution::static_storage_requirements operation;
-  execution::static_storage_requirements result;
+  native_detail::static_storage_requirements operation;
+  native_detail::static_storage_requirements result;
 };
 
 namespace scope_detail {
@@ -161,7 +161,7 @@ private:
 };
 
 template <scope_detail::concrete_scope Scope>
-[[nodiscard]] constexpr execution::static_storage_requirements
+[[nodiscard]] constexpr native_detail::static_storage_requirements
 scope_requirements() noexcept {
   return scope_detail::core::own_storage<scope_detail::bound_scope<Scope>>();
 }
@@ -506,20 +506,20 @@ spawn_layout() noexcept {
 inline constexpr scope_prepare_error closed_error{scope_prepare_errc::closed,
                                                   scope_region::scope};
 
-template <class S, class Env = execution::empty_env, bool Counting = true>
+template <class S, class Env = native_detail::empty_env, bool Counting = true>
   requires scope_detail::detached_source<S, true, Counting, Env>
 [[nodiscard]] constexpr auto spawn_requirements() noexcept {
   return spawn_layout<eager_producer<true, Counting, S, Env, no_result>>();
 }
 
-template <class S, class Env = execution::empty_env, bool Counting = true>
+template <class S, class Env = native_detail::empty_env, bool Counting = true>
   requires scope_detail::future_source<S, true, Counting, Env>
 [[nodiscard]] constexpr auto spawn_future_requirements() noexcept {
   using Cache = cache_t<S, true, Counting, Env>;
   return spawn_layout<eager_producer<true, Counting, S, Env, Cache>, Cache>();
 }
 
-template <bool Counting, class S, class Env = execution::empty_env>
+template <bool Counting, class S, class Env = native_detail::empty_env>
   requires scope_detail::detached_source<S, true, Counting,
                                          std::decay_t<Env>> &&
            std::is_nothrow_constructible_v<std::decay_t<Env>, Env>
@@ -557,7 +557,7 @@ template <bool Counting, class S, class Env = execution::empty_env>
   return {};
 }
 
-template <bool Counting, class S, class Env = execution::empty_env>
+template <bool Counting, class S, class Env = native_detail::empty_env>
   requires scope_detail::future_source<S, true, Counting, std::decay_t<Env>> &&
            std::is_nothrow_constructible_v<std::decay_t<Env>, Env>
 [[nodiscard]] auto try_spawn_future(scope_storage &storage,
@@ -623,7 +623,7 @@ template <bool Counting, class S, class Env = execution::empty_env>
   return future_sender<Cache>(std::move(cache));
 }
 
-template <bool Counting, class S, class Env = execution::empty_env>
+template <bool Counting, class S, class Env = native_detail::empty_env>
   requires scope_detail::core::execution_exceptions &&
            scope_detail::detached_source<S, false, Counting,
                                          std::decay_t<Env>> &&
@@ -648,7 +648,7 @@ template <bool Counting, class S, class Env = execution::empty_env>
   return {};
 }
 
-template <bool Counting, class S, class Env = execution::empty_env>
+template <bool Counting, class S, class Env = native_detail::empty_env>
   requires scope_detail::core::execution_exceptions &&
            scope_detail::future_source<S, false, Counting, std::decay_t<Env>> &&
            std::constructible_from<std::decay_t<Env>, Env>

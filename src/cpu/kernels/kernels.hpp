@@ -24,13 +24,14 @@ struct kernel_access {
     return handle.manifest_;
   }
   template <bool Vector>
-  static auto bind(execution::detail::pool_backend &backend) noexcept {
-    return execution::detail::pool_scheduler<Vector>{
-        execution::detail::pool_link{backend}};
+  static auto bind(native_detail::detail::pool_backend &backend) noexcept {
+    return native_detail::detail::pool_scheduler<Vector>{
+        native_detail::detail::pool_link{backend}};
   }
-  static auto hosted_domain(execution::fixed_thread_pool const &pool) noexcept
+  static auto
+  hosted_domain(native_detail::fixed_thread_pool const &pool) noexcept
       -> kernels::capabilities;
-  static auto hosted_publish(execution::fixed_thread_pool &pool,
+  static auto hosted_publish(native_detail::fixed_thread_pool &pool,
                              workers::work const &work) noexcept
       -> workers::publication;
 

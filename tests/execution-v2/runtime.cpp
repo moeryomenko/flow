@@ -1,7 +1,7 @@
 #include "../runtime/consumer/provider/runtime-fixture.hpp"
 #include "native-gates.hpp"
 
-#include <sched-flow/v2/execution/runtime.hpp>
+#include <sched-flow/execution/runtime.hpp>
 
 #include "custom-stop.hpp"
 #include <array>
@@ -16,6 +16,7 @@
 #include <stop_token>
 #include <sys/mman.h>
 #include <thread>
+#include <tuple>
 #include <type_traits>
 #include <unistd.h>
 #include <utility>
@@ -50,7 +51,7 @@ namespace {
 
 namespace sf = sched_flow;
 namespace fl = sf::flow;
-namespace ex = sf::v2::execution;
+namespace ex = flow::execution;
 
 using provider_test::check;
 using namespace std::chrono_literals;
@@ -71,7 +72,10 @@ static_assert(!ex::sender<runtime_source &>);
 static_assert(!std::copy_constructible<runtime_source>);
 static_assert(!ex::sender_in<runtime_source, invalid_token_env>);
 static_assert(!ex::sender_in<io_source, invalid_token_env>);
-static_assert(!adapted_scheduler<sf::io::scheduler>);
+static_assert(adapted_scheduler<sf::io::scheduler>);
+using io_scheduler =
+    decltype(ex::as_scheduler(std::declval<sf::io::scheduler>()));
+static_assert(ex::scheduler<io_scheduler>);
 static_assert(!ex::scheduler<ex::env_of_t<io_source>>);
 static_assert(
     std::same_as<ex::completion_signatures_of_t<io_source>,
@@ -109,7 +113,7 @@ struct delivery {
   bool value = false;
   bool stopped = false;
   std::optional<sf::runtime_error> io_error;
-  std::optional<sf::execution::fixed_pool_error> cpu_error;
+  std::optional<ex::fixed_pool_error> cpu_error;
   std::thread::id agent;
 
   void finish() noexcept {
@@ -138,7 +142,7 @@ template <class Token = ex::never_stop_token> struct schedule_receiver {
     result->io_error = error;
     result->finish();
   }
-  void set_error(sf::execution::fixed_pool_error error) && noexcept {
+  void set_error(ex::fixed_pool_error error) && noexcept {
     result->cpu_error = error;
     result->finish();
   }
@@ -186,14 +190,14 @@ void retained_cpu(sf::runtime &runtime, const Sch &handle) {
     caller.join();
     check(busy.calls == 1 && busy.agent == agent && rejected.attempts == 1 &&
           rejected.fabric == observed.fabric &&
-          busy.cpu_error == sf::execution::fixed_pool_error::busy);
+          busy.cpu_error == ex::fixed_pool_error::busy);
   }
 
   delivery overflow;
   auto full = ex::connect(ex::enqueue(handle), schedule_receiver<>{&overflow});
   const auto overflow_submitter = start_from_submitter(full);
   check(overflow.calls == 1 && overflow.agent == overflow_submitter &&
-        overflow.cpu_error == sf::execution::fixed_pool_error::queue_full);
+        overflow.cpu_error == ex::fixed_pool_error::queue_full);
 
   stop.request_stop();
   delivery pre;
@@ -214,6 +218,30 @@ void retained_cpu(sf::runtime &runtime, const Sch &handle) {
     check(records[i].calls == 1 && records[i].agent != caller &&
           records[i].agent == std::this_thread::get_id() &&
           (i == 0 ? records[i].stopped : records[i].value));
+  }
+}
+
+void io_pipeline(sf::runtime &runtime) {
+  const auto driver = std::this_thread::get_id();
+  std::atomic<bool> done = false;
+  std::jthread consumer([&] {
+    auto io = ex::as_scheduler(runtime.io_scheduler());
+    auto started = ex::starts_on(io, ex::just()) | ex::then([]() noexcept {
+                     return std::this_thread::get_id();
+                   });
+    auto result = ex::sync_wait(std::move(started));
+    check(result && std::get<0>(*result) == driver);
+    done.store(true, std::memory_order_release);
+  });
+  drive_until(runtime, [&] { return done.load(std::memory_order_acquire); });
+  consumer.join();
+
+  auto invalid = ex::as_scheduler(runtime.io_scheduler(1));
+  try {
+    ex::sync_wait(invalid.schedule_after(0ns));
+    check(false);
+  } catch (sf::runtime_error error) {
+    check(error == sf::runtime_error::invalid_shard);
   }
 }
 
@@ -629,6 +657,7 @@ int main() {
         retained_cpu(runtime, runtime.vector_scheduler());
         auto *native_state = managed_flows(runtime, saved);
         check(native_state != nullptr);
+        io_pipeline(runtime);
         io_scheduling(runtime, native_state);
         closure(runtime);
       },

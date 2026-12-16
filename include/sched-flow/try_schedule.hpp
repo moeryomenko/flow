@@ -5,9 +5,9 @@
 #include <type_traits>
 #include <utility>
 
-#include <sched-flow/execution.hpp>
+#include <sched-flow/detail/native-execution.hpp>
 
-namespace sched_flow::execution {
+namespace sched_flow::native_detail {
 
 struct try_scheduler_t {};
 struct would_block_t {};
@@ -139,9 +139,9 @@ public:
   using sender_concept = sender_t;
   using completion_signatures =
       std::conditional_t<Bounded,
-                         execution::completion_signatures<
+                         native_detail::completion_signatures<
                              set_value_t(), set_error_t(would_block_t)>,
-                         execution::completion_signatures<set_value_t()>>;
+                         native_detail::completion_signatures<set_value_t()>>;
 
   attributes get_env() const noexcept { return {scheduler_}; }
 
@@ -153,7 +153,7 @@ public:
   }
 
 private:
-  friend class execution::signal_scheduler;
+  friend class native_detail::signal_scheduler;
 
   signal_schedule_sender(signal_scheduler scheduler,
                          std::atomic<bool> *credit) noexcept
@@ -178,4 +178,4 @@ inline auto signal_scheduler::try_schedule() const noexcept
   return {*this, &slot_->credit_};
 }
 
-} // namespace sched_flow::execution
+} // namespace sched_flow::native_detail

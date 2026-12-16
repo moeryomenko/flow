@@ -164,13 +164,14 @@ set(execution_capabilities [=[{"enabled": false}]=])
 if(TARGET sched-flow-execution)
   list(APPEND install_targets sched-flow-execution sched-flow-execution-hosted)
   set(execution_targets [=[, "sched_flow::execution", "sched_flow::execution_hosted"]=])
-  set(execution_headers [=[, "sched-flow/v2/execution.hpp", "sched-flow/v2/execution/hosted.hpp"]=])
+  set(execution_headers [=[, "sched-flow/execution.hpp", "sched-flow/execution/hosted.hpp", "sched-flow/execution/memory.hpp", "sched-flow/execution/extensions.hpp"]=])
   set(execution_capabilities [=[{
     "enabled": true,
+    "namespace": "flow::execution",
     "profile_basis": "WG21 N5050",
     "status": "partial",
     "components": ["execution", "execution_hosted"],
-    "hosted_resources": ["borrowed_run_loop", "fixed_pool_task", "fixed_pool_vector"],
+    "hosted_resources": ["borrowed_run_loop", "fixed_pool_task", "fixed_pool_vector", "manual_execution_context", "kernel_dispatch"],
     "facilities": ["sender_receiver", "environment_queries", "completion_signatures",
                    "domain_transforms", "sender_adaptor_closure",
                    "just", "just_error", "just_stopped", "read_env", "write_env",
@@ -184,15 +185,19 @@ if(TARGET sched-flow-execution)
                    "associate", "spawn", "spawn_future", "awaitable_connect",
                    "get_await_completion_adaptor", "as_awaitable", "with_awaitable_senders",
                    "affine", "task_scheduler", "with_error", "task", "parallel_scheduler",
-                   "get_parallel_scheduler", "parallel_scheduler_replacement"]
+                   "get_parallel_scheduler", "parallel_scheduler_replacement",
+                   "with_memory_resource", "schedule_with_resource", "bounded_queue",
+                   "finally", "finally_always", "with_resource", "split", "when_any",
+                   "repeat_n", "schedule_at", "schedule_after", "timeout_after",
+                   "deliver_on_preserving", "any_sender", "static_connection"]
   }]=])
   if(TARGET sched-flow-execution-runtime)
     string(APPEND execution_targets [=[, "sched_flow::execution_runtime"]=])
-    string(APPEND execution_headers [=[, "sched-flow/v2/execution/runtime.hpp"]=])
+    string(APPEND execution_headers [=[, "sched-flow/execution/runtime.hpp"]=])
     string(JSON execution_capabilities SET "${execution_capabilities}"
       components 2 [=["execution_runtime"]=])
     string(JSON execution_capabilities SET "${execution_capabilities}"
-      runtime_resources [=[["task", "vector", "io", "managed_flow"]]=])
+      runtime_resources [=[["task", "vector", "io", "managed_flow", "transform_file", "when_quiescent", "files", "sockets"]]=])
   endif()
 endif()
 set(try_schedule_profile "")
@@ -210,6 +215,9 @@ if(SCHED_FLOW_ENABLE_TRY_SCHEDULE)
   set(try_schedule_provider "\"linux_x86_64_signal_slot\"")
   set(try_schedule_target [=[, "sched_flow::try_schedule"]=])
   set(try_schedule_header [=[, "sched-flow/try_schedule.hpp"]=])
+  if(TARGET sched-flow-execution)
+    string(APPEND execution_headers [=[, "sched-flow/execution/try_schedule.hpp"]=])
+  endif()
   set(try_schedule_details [=[,
     "TRY-SCHEDULE": {
       "scheduler": "signal_scheduler",

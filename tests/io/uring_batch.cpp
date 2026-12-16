@@ -30,6 +30,7 @@ using namespace sched_flow;
 using namespace sched_flow::io;
 using namespace sched_flow::io::linux_uring;
 using namespace std::chrono_literals;
+namespace execution = sched_flow::native_detail;
 using time = sched_flow::io::uring::clock;
 using sched_flow::io::uring::stopped;
 using sched_flow_test::test_latch;

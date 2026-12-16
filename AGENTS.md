@@ -106,8 +106,9 @@ force pushes, or `git commit --no-verify`.
 - `include/sched-flow/` is the API. Anything a consumer can name is part of
   the contract, including macros, inline functions, default arguments, and
   template specializations.
-- Use `#pragma once` in headers and the `sched_flow` namespace for public
-  declarations. Prefix public macros with `SCHED_FLOW_`.
+- Use `#pragma once` in headers. The opt-in execution API uses
+  `flow::execution`. Resource and graph APIs retain their existing
+  `sched_flow` namespaces. Prefix public macros with `SCHED_FLOW_`.
 - Do not expose third-party types, build-specific switches, or standard
   library implementation details in public headers. Wrap a dependency in a
   first-party type before it becomes part of the API.

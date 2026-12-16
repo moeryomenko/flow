@@ -1,8 +1,8 @@
-#include <sched-flow/execution.hpp>
+#include <sched-flow/detail/native-execution.hpp>
 
 #include <memory>
 
-namespace ex = sched_flow::execution;
+namespace ex = sched_flow::native_detail;
 
 struct domain {};
 

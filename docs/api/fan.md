@@ -1,5 +1,11 @@
 # Fan-in, shared results and indexed work
 
+The native C++23 operation forms and R10 names below describe the
+existing native implementation. See the [C++26 execution reference](execution-v2.md)
+and [migration inventory](execution-v2-inventory.md#remaining-native-dependencies)
+for the current public bindings and outstanding integrations.
+
+
 Include `<sched-flow/execution.hpp>` and link `sched_flow::core`. These
 facilities are in `sched_flow::execution`. A sender domain can customize
 the core expressions.

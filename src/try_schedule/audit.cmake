@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 4.4)
 
-set(start_symbol _ZN10sched_flow9execution6detail25signal_schedule_operation5startEv)
+set(start_symbol _ZN10sched_flow13native_detail6detail25signal_schedule_operation5startEv)
 execute_process(
   COMMAND "${objdump}" -dr --insn-width=16 "--disassemble=${start_symbol}" "${artifact}"
   OUTPUT_VARIABLE disassembly COMMAND_ERROR_IS_FATAL ANY

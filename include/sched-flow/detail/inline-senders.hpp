@@ -1,11 +1,11 @@
 #pragma once
 
-#include <sched-flow/execution.hpp>
+#include <sched-flow/detail/native-execution.hpp>
 
 #include <exception>
 #include <functional>
 
-namespace sched_flow::execution {
+namespace sched_flow::native_detail {
 
 namespace detail {
 
@@ -384,7 +384,7 @@ template <class Selected, class F, class R> struct mapped_receiver {
   R *receiver;
 
   constexpr auto get_env() const noexcept {
-    return forwarding_env<env_of_t<R>>{execution::get_env(*receiver)};
+    return forwarding_env<env_of_t<R>>{native_detail::get_env(*receiver)};
   }
 
   template <class Channel, class... Args>
@@ -399,11 +399,12 @@ template <class Selected, class F, class R> struct mapped_receiver {
           *receiver, [&]() noexcept(std::is_nothrow_invocable_v<F, Args...>) {
             if constexpr (std::is_void_v<std::invoke_result_t<F, Args...>>) {
               std::invoke(std::move(*callable), std::forward<Args>(args)...);
-              execution::set_value(std::move(*receiver));
+              native_detail::set_value(std::move(*receiver));
             } else {
-              execution::set_value(std::move(*receiver),
-                                   std::invoke(std::move(*callable),
-                                               std::forward<Args>(args)...));
+              native_detail::set_value(
+                  std::move(*receiver),
+                  std::invoke(std::move(*callable),
+                              std::forward<Args>(args)...));
             }
           });
     } else {
@@ -441,15 +442,17 @@ struct mapped_operation {
       Receiver &&
           receiver) noexcept(std::is_nothrow_constructible_v<F, Data> &&
                              std::is_nothrow_constructible_v<R, Receiver> &&
-                             noexcept(execution::connect(
+                             noexcept(native_detail::connect(
                                  std::forward<Child>(child), ChildReceiver{})))
       : callable(std::forward<Data>(data)),
         receiver(std::forward<Receiver>(receiver)),
-        child(execution::connect(std::forward<Child>(child),
-                                 ChildReceiver{&callable, &this->receiver})) {}
+        child(
+            native_detail::connect(std::forward<Child>(child),
+                                   ChildReceiver{&callable, &this->receiver})) {
+  }
   mapped_operation(mapped_operation &&) = delete;
 
-  constexpr void start() & noexcept { execution::start(child); }
+  constexpr void start() & noexcept { native_detail::start(child); }
 
   [[no_unique_address]] F callable;
   [[no_unique_address]] R receiver;
@@ -576,6 +579,6 @@ template <> inline constexpr bool inline_sender_tag<upon_stopped_t> = true;
 
 } // namespace detail
 
-} // namespace sched_flow::execution
+} // namespace sched_flow::native_detail
 
 #include <sched-flow/detail/normalization.hpp>

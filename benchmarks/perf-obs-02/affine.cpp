@@ -1,7 +1,7 @@
 #include <sched-flow/cpu.hpp>
 #include <sched-flow/hosted.hpp>
 #include <sched-flow/runtime.hpp>
-#include <sched-flow/sync_wait.hpp>
+#include <sched-flow/detail/native-wait.hpp>
 
 #include <algorithm>
 #include <array>
@@ -42,7 +42,7 @@ void affine_avx2(std::span<std::byte const>, std::span<std::byte>,
 
 namespace {
 namespace sf = sched_flow;
-namespace ex = sf::execution;
+namespace ex = sf::native_detail;
 using clock_type = std::chrono::steady_clock;
 
 #if defined(PERF_OBS_02_RUNTIME_COUNTERS)
@@ -829,7 +829,7 @@ int run(std::string_view arm, std::uint32_t count, std::uint32_t elements,
     measure([&](std::uint32_t turn) {
       auto sender = ex::then(ex::schedule(ex::inline_scheduler{}),
                              [&, turn]() noexcept { body(turn); });
-      sf::this_thread::sync_wait(std::move(sender)).value();
+      sf::wait_detail::sync_wait(std::move(sender)).value();
     });
   } else {
     with_runtime([&](sf::runtime &runtime) {
@@ -841,7 +841,7 @@ int run(std::string_view arm, std::uint32_t count, std::uint32_t elements,
             try {
               auto sender = ex::then(ex::schedule(runtime.task_scheduler()),
                                      [&, turn]() noexcept { body(turn); });
-              sf::this_thread::sync_wait(std::move(sender)).value();
+              sf::wait_detail::sync_wait(std::move(sender)).value();
 
               return;
             } catch (ex::fixed_pool_error error) {
@@ -905,7 +905,7 @@ int run(std::string_view arm, std::uint32_t count, std::uint32_t elements,
             auto sender =
                 sf::cpu::dispatch(scheduler, *handle, bindings[turn % 2],
                                   {.scale = 1.0F, .bias = 1.0F});
-            sf::this_thread::sync_wait(std::move(sender)).value();
+            sf::wait_detail::sync_wait(std::move(sender)).value();
 
             return;
           } catch (sf::cpu::dispatch_error error) {

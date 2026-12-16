@@ -2,6 +2,21 @@
 
 ## Unreleased
 
+- Breaking change. Rebuild all components and consumers in a clean prefix.
+  Use `<sched-flow/execution.hpp>` with `sched_flow::execution` (C++26).
+  Replace both execution namespaces and both wait namespaces with
+  `flow::execution`. Remove the `v2/` segment from hosted and runtime includes.
+  Custom leaves must use `sender_tag`, `receiver_tag`, `operation_state_tag`
+  and static consteval completion discovery. The C++23 protocol and wait
+  implementation are private. Their headers and symbols have no stability
+  guarantee. Native scheduler handles enter pipelines via `enqueue`.
+  File and socket senders now compose directly with unified algorithms.
+  Use the hosted binding for timed contexts and vector dispatch and
+  `<sched-flow/execution/extensions.hpp>` for cleanup, split, queue, time,
+  handoff, erasure and checked storage. Use `just()` for empty success
+  instead of zero-child fan-in. Invalid wait results are hard errors.
+  See [the migration guide](docs/api/execution.md).
+
 ### Upgrade from 0.x to 1.0
 
 - Rebuild the library and every consumer translation unit against the same

@@ -1,6 +1,6 @@
 #pragma once
 
-#include <sched-flow/execution.hpp>
+#include <sched-flow/detail/native-execution.hpp>
 
 #include <algorithm>
 #include <concepts>
@@ -21,9 +21,9 @@ namespace erased_detail {
 
 template <class... Ts>
 concept distinct =
-    std::same_as<execution::detail::type_list<Ts...>,
-                 typename execution::detail::unique_types<
-                     execution::detail::type_list<>, Ts...>::type>;
+    std::same_as<native_detail::detail::type_list<Ts...>,
+                 typename native_detail::detail::unique_types<
+                     native_detail::detail::type_list<>, Ts...>::type>;
 
 template <class Query, class Result>
 inline constexpr bool valid_query_result = std::destructible<Result>;
@@ -37,18 +37,19 @@ inline constexpr bool valid_query_result<get_stop_token_t, Result> =
     stoppable_token<Result>;
 
 template <class Result>
-inline constexpr bool valid_query_result<execution::get_scheduler_t, Result> =
-    execution::scheduler<Result>;
+inline constexpr bool
+    valid_query_result<native_detail::get_scheduler_t, Result> =
+        native_detail::scheduler<Result>;
 
 template <class Result>
 inline constexpr bool
-    valid_query_result<execution::get_delegation_scheduler_t, Result> =
-        execution::scheduler<Result>;
+    valid_query_result<native_detail::get_delegation_scheduler_t, Result> =
+        native_detail::scheduler<Result>;
 
 template <class Tag, class Result>
 inline constexpr bool
-    valid_query_result<execution::get_completion_scheduler_t<Tag>, Result> =
-        execution::scheduler<Result>;
+    valid_query_result<native_detail::get_completion_scheduler_t<Tag>, Result> =
+        native_detail::scheduler<Result>;
 
 template <class> struct query_entry;
 
@@ -64,8 +65,8 @@ struct query_entry<Result(Query)> {
   template <class R>
   static constexpr bool supported =
       (!std::is_reference_v<Result> ||
-       std::is_lvalue_reference_v<execution::env_of_t<R>>) &&
-      requires(const std::remove_reference_t<execution::env_of_t<R>> &env,
+       std::is_lvalue_reference_v<native_detail::env_of_t<R>>) &&
+      requires(const std::remove_reference_t<native_detail::env_of_t<R>> &env,
                const Query &key) {
         { env.query(key) } noexcept -> std::same_as<Result>;
       };
@@ -74,7 +75,9 @@ struct query_entry<Result(Query)> {
   explicit query_entry(R &receiver) noexcept
       : target(std::addressof(receiver)),
         invoke([](const void *object, const Query &key) noexcept -> Result {
-          const auto &env = execution::get_env(*static_cast<const R *>(object));
+          const auto &env =
+              native_detail::get_env(*static_cast<const R *>(object));
+
           return env.query(key);
         }) {}
 
@@ -97,6 +100,7 @@ template <class Contract> struct environment;
 template <class... Entries>
 struct environment<erased_queries<Entries...>>
     : private query_entry<Entries>... {
+  using erased_environment = void;
   using query_entry<Entries>::query...;
 
   template <class Query>
@@ -140,18 +144,18 @@ class any_receiver;
 template <class... Sigs, class... Queries>
   requires erased_detail::distinct<
       typename erased_detail::completion_entry<Sigs>::dispatch_signature...>
-class any_receiver<execution::completion_signatures<Sigs...>,
+class any_receiver<native_detail::completion_signatures<Sigs...>,
                    erased_queries<Queries...>> {
   using environment = erased_detail::environment<erased_queries<Queries...>>;
 
 public:
-  using receiver_concept = execution::receiver_t;
+  using receiver_concept = native_detail::receiver_t;
 
   template <class R>
     requires(!std::same_as<R, any_receiver>) &&
                 std::same_as<R, std::remove_cv_t<R>> &&
-                execution::receiver_of<
-                    R, execution::completion_signatures<Sigs...>> &&
+                native_detail::receiver_of<
+                    R, native_detail::completion_signatures<Sigs...>> &&
                 environment::template
   supported<R> explicit any_receiver(R &receiver) noexcept
       : target_(std::addressof(receiver)), env_(receiver),
@@ -164,28 +168,28 @@ public:
 
   template <class... Args>
     requires erased_detail::declares_dispatch<
-        execution::set_value_t(Args &&...), Sigs...>
+        native_detail::set_value_t(Args &&...), Sigs...>
   void set_value(Args &&...args) && noexcept {
-    std::get<
-        erased_detail::completion_entry<execution::set_value_t(Args && ...)>>(
-        completions_)
+    std::get<erased_detail::completion_entry<native_detail::set_value_t(
+        Args && ...)>>(completions_)
         .invoke(target_, std::forward<Args>(args)...);
   }
 
   template <class Error>
-    requires erased_detail::declares_dispatch<execution::set_error_t(Error &&),
-                                              Sigs...>
+    requires erased_detail::declares_dispatch<
+        native_detail::set_error_t(Error &&), Sigs...>
   void set_error(Error &&error) && noexcept {
-    std::get<erased_detail::completion_entry<execution::set_error_t(Error &&)>>(
+    std::get<
+        erased_detail::completion_entry<native_detail::set_error_t(Error &&)>>(
         completions_)
         .invoke(target_, std::forward<Error>(error));
   }
 
   void set_stopped() && noexcept
-    requires erased_detail::declares_dispatch<execution::set_stopped_t(),
+    requires erased_detail::declares_dispatch<native_detail::set_stopped_t(),
                                               Sigs...>
   {
-    std::get<erased_detail::completion_entry<execution::set_stopped_t()>>(
+    std::get<erased_detail::completion_entry<native_detail::set_stopped_t()>>(
         completions_)
         .invoke(target_);
   }
@@ -215,7 +219,7 @@ class any_sender;
 
 class erased_operation {
 public:
-  using operation_state_concept = execution::operation_state_t;
+  using operation_state_concept = native_detail::operation_state_t;
 
   erased_operation(const erased_operation &) = delete;
   erased_operation &operator=(const erased_operation &) = delete;
@@ -274,8 +278,8 @@ inline constexpr bool contains_signature =
 
 template <class... Source, class... Target>
 inline constexpr bool
-    signature_subset<execution::completion_signatures<Source...>,
-                     execution::completion_signatures<Target...>> =
+    signature_subset<native_detail::completion_signatures<Source...>,
+                     native_detail::completion_signatures<Target...>> =
         (contains_signature<Source, Target...> && ...);
 
 struct layout {
@@ -319,7 +323,7 @@ template <class Signatures, class EnvContract> class any_sender {
       std::is_constructible_v<receiver_view, std::decay_t<R> &>;
 
 public:
-  using sender_concept = execution::sender_t;
+  using sender_concept = native_detail::sender_t;
   using completion_signatures = Signatures;
   static constexpr std::size_t inline_capacity = 128;
   static constexpr std::size_t inline_alignment = alignof(std::max_align_t);
@@ -330,14 +334,14 @@ public:
             (alignof(Model) <= inline_alignment) &&
             std::is_nothrow_constructible_v<Model, S> &&
             std::is_nothrow_move_constructible_v<Model> &&
-            execution::sender_to<Model, receiver_view> &&
+            native_detail::sender_to<Model, receiver_view> &&
             erased_detail::signature_subset<
-                execution::completion_signatures_of_t<
-                    Model, execution::env_of_t<receiver_view>>,
+                native_detail::completion_signatures_of_t<
+                    Model, native_detail::env_of_t<receiver_view>>,
                 Signatures> &&
             requires(Model &&source, receiver_view &&receiver) {
               {
-                execution::connect(std::move(source), std::move(receiver))
+                native_detail::connect(std::move(source), std::move(receiver))
               } noexcept -> std::destructible;
             }
   explicit any_sender(S &&source) noexcept : model_(&model_for<Model>) {
@@ -375,7 +379,19 @@ public:
     requires compatible_receiver<R>
   [[nodiscard]] std::expected<erased_operation, erased_storage_error>
   connect_checked(std::span<std::byte> backing, R &&receiver) & noexcept {
-    const auto layout = storage_for<std::decay_t<R>>();
+    return connect_checked_as<std::decay_t<R>>(
+        backing, [&]() noexcept -> R && { return std::forward<R>(receiver); });
+  }
+
+  template <class R, class Factory>
+    requires compatible_receiver<R> && std::is_nothrow_invocable_v<Factory &> &&
+             std::same_as<std::remove_cvref_t<std::invoke_result_t<Factory &>>,
+                          R> &&
+             std::is_nothrow_constructible_v<R, std::invoke_result_t<Factory &>>
+  [[nodiscard]] std::expected<erased_operation, erased_storage_error>
+  connect_checked_as(std::span<std::byte> backing,
+                     Factory make_receiver) & noexcept {
+    const auto layout = storage_for<R>();
     if (!layout)
       return std::unexpected(layout.error());
 
@@ -389,7 +405,7 @@ public:
     if (address % alignment != 0)
       return std::unexpected(erased_storage_error::misaligned_backing);
 
-    return bind(backing.data(), *layout, std::forward<R>(receiver), 0);
+    return bind(backing.data(), *layout, make_receiver(), 0);
   }
 
 #if defined(__cpp_exceptions) || defined(_CPPUNWIND)
@@ -422,7 +438,7 @@ private:
   const model *model_;
 
   template <class S>
-  using state_of = execution::connect_result_t<S, receiver_view>;
+  using state_of = native_detail::connect_result_t<S, receiver_view>;
 
   template <class S>
   static constexpr model model_for{
@@ -438,11 +454,11 @@ private:
       [](any_sender &source, void *state, receiver_view receiver) noexcept {
         auto &object = *std::launder(reinterpret_cast<S *>(source.storage_));
         ::new (state) state_of<S>(
-            execution::connect(std::move(object), std::move(receiver)));
+            native_detail::connect(std::move(object), std::move(receiver)));
       },
       {sizeof(state_of<S>), alignof(state_of<S>)},
       {[](void *state) noexcept {
-         execution::start(*static_cast<state_of<S> *>(state));
+         native_detail::start(*static_cast<state_of<S> *>(state));
        },
        [](void *state) noexcept {
          std::destroy_at(static_cast<state_of<S> *>(state));
@@ -472,39 +488,40 @@ private:
   }
 };
 
-template <class Signatures =
-              execution::completion_signatures<execution::set_value_t()>,
+template <class Signatures = native_detail::completion_signatures<
+              native_detail::set_value_t()>,
           class EnvContract = erased_queries<>>
 class any_scheduler {
   using sender_type = any_sender<Signatures, EnvContract>;
   class scheduled_sender;
 
 public:
-  using scheduler_concept = execution::scheduler_t;
+  using scheduler_concept = native_detail::scheduler_t;
 
   template <class Sch, class Model = std::remove_cv_t<Sch>>
     requires(!std::same_as<Model, any_scheduler>) &&
                 (!std::is_volatile_v<Sch>) &&
-                execution::scheduler<const Model &> &&
+                native_detail::scheduler<const Model &> &&
                 requires(const Model &scheduler) {
-                  { sender_type{execution::schedule(scheduler)} } noexcept;
+                  { sender_type{native_detail::schedule(scheduler)} } noexcept;
                   { static_cast<bool>(scheduler == scheduler) } noexcept;
                 } &&
                 (!sched_flow::detail::has_query<
-                     execution::get_forward_progress_guarantee_t, Model> ||
+                     native_detail::get_forward_progress_guarantee_t, Model> ||
                  requires(const Model &scheduler) {
                    {
-                     scheduler.query(execution::get_forward_progress_guarantee)
-                   } noexcept
-                       -> std::same_as<execution::forward_progress_guarantee>;
+                     scheduler.query(
+                         native_detail::get_forward_progress_guarantee)
+                   } noexcept -> std::same_as<
+                       native_detail::forward_progress_guarantee>;
                  })
   explicit any_scheduler(Sch &scheduler) noexcept
       : target_(std::addressof(scheduler)), model_(&model_for<Model>) {}
 
   [[nodiscard]] scheduled_sender schedule() const noexcept;
 
-  [[nodiscard]] execution::forward_progress_guarantee
-  query(execution::get_forward_progress_guarantee_t) const noexcept {
+  [[nodiscard]] native_detail::forward_progress_guarantee
+  query(native_detail::get_forward_progress_guarantee_t) const noexcept {
     return model_->progress(target_);
   }
 
@@ -515,7 +532,8 @@ public:
 private:
   struct model {
     sender_type (*schedule)(const void *) noexcept;
-    execution::forward_progress_guarantee (*progress)(const void *) noexcept;
+    native_detail::forward_progress_guarantee (*progress)(
+        const void *) noexcept;
     bool (*equal)(const any_scheduler &, const void *) noexcept;
   };
 
@@ -526,10 +544,10 @@ private:
   static constexpr model model_for{
       [](const void *object) noexcept {
         return sender_type{
-            execution::schedule(*static_cast<const Sch *>(object))};
+            native_detail::schedule(*static_cast<const Sch *>(object))};
       },
       [](const void *object) noexcept {
-        return execution::get_forward_progress_guarantee(
+        return native_detail::get_forward_progress_guarantee(
             *static_cast<const Sch *>(object));
       },
       [](const any_scheduler &left, const void *right) noexcept {
@@ -545,7 +563,7 @@ class any_scheduler<Signatures, EnvContract>::scheduled_sender {
   struct attributes {
     any_scheduler scheduler;
     [[nodiscard]] any_scheduler
-    query(execution::get_completion_scheduler_t<execution::set_value_t>)
+    query(native_detail::get_completion_scheduler_t<native_detail::set_value_t>)
         const noexcept {
       return scheduler;
     }
@@ -555,7 +573,7 @@ class any_scheduler<Signatures, EnvContract>::scheduled_sender {
       : scheduler_(scheduler), source_(std::move(source)) {}
 
 public:
-  using sender_concept = execution::sender_t;
+  using sender_concept = native_detail::sender_t;
   using completion_signatures = Signatures;
 
   [[nodiscard]] attributes get_env() const noexcept { return {scheduler_}; }

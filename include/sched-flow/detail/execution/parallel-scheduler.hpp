@@ -7,7 +7,7 @@
 #include <type_traits>
 #include <utility>
 
-namespace sched_flow::v2::execution {
+namespace flow::execution {
 
 namespace detail {
 
@@ -198,4 +198,4 @@ parallel_scheduler::query(get_completion_domain_t<set_value_t>,
   return {};
 }
 
-} // namespace sched_flow::v2::execution
+} // namespace flow::execution

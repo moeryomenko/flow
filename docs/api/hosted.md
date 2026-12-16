@@ -1,10 +1,20 @@
 # Hosted execution resources
 
-Include `<sched-flow/hosted.hpp>` and link `sched_flow::core` for the
-caller-driven resources in `sched_flow::execution`. The fixed thread pool
-below also uses the [execution protocol](execution.md).
-The installed manifest lists these facilities under `partial_modules.HOSTED`.
-See the [buildable example](../../examples/hosted.cpp).
+Include `<sched-flow/execution/hosted.hpp>` and link
+`sched_flow::execution_hosted` for the C++26 hosted bindings. This header
+also exposes the execution umbrella. See the [buildable example](../../examples/hosted.cpp).
+
+- `flow::execution::inline_scheduler` and `flow::execution::run_loop` use the
+  [execution protocol](execution-v2.md#execution-contexts).
+- `flow::execution::hosted_run_loop` owns the hosted driver and returns a
+  scheduler that borrows it. Pass a borrowed C++23 loop handle to
+  `as_scheduler` or `enqueue` when adapting an existing native resource.
+- `flow::execution::fixed_thread_pool` returns execution schedulers directly.
+  Use `schedule` or `starts_on` on either pool handle.
+
+The driver and placement notes below also describe the underlying C++23
+resource implementation. The C++23 operation forms appear in the internal
+regression fixtures.
 
 ## Scheduling and lifetime
 
@@ -119,29 +129,29 @@ terminates.
 
 ## Fixed thread pool
 
-Include `<sched-flow/hosted.hpp>` and link `sched_flow::hosted` for
-`execution::fixed_thread_pool(workers, capacity)`. Construction starts exactly
-`workers` threads and allocates backing for `capacity` outstanding entries.
-The limits are 1–256 threads and 1–1024 entries; invalid sizes throw
-`std::invalid_argument`. Setup can throw allocation or thread-start errors;
-partially started threads are joined before construction fails.
+Construction of `flow::execution::fixed_thread_pool(workers, capacity)`
+starts exactly `workers` threads and allocates backing for `capacity`
+outstanding entries. The limits are 1–256 threads and 1–1024 entries.
+Invalid sizes throw `std::invalid_argument`. Setup can throw allocation
+or thread-start errors. Partially started threads are joined before
+construction fails.
 
-`get_scheduler()` returns `cpu::task_scheduler`, and
-`get_vector_scheduler()` returns `cpu::vector_scheduler`. Both use the same
-threads and entry capacity, model `execution::scheduler`, and advertise
-weakly parallel progress. The handles are nonthrowing copy, equality, swap
-and destruction values that borrow the pool. Sender attributes report the
-originating handle for successful completion. The vector view selects a
-placement route; its `schedule()` does not register a kernel, execute ISA
-specific instructions, or classify a receiver chain.
+`get_scheduler()` and `get_vector_scheduler()` return distinct scheduler
+types. Both use the same threads and entry capacity, model
+`flow::execution::scheduler`, and report weakly parallel progress. The
+handles are nonthrowing copy, equality, swap and destruction values that
+borrow the pool. Work can be rejected on the submitting thread. The
+scheduling senders leave completion placement unadvertised. The vector
+view selects a placement route. Its `schedule()` does not register a
+kernel, execute ISA-specific instructions, or classify a receiver chain.
 The three-argument `fixed_thread_pool` constructor accepts
 `fixed_pool_placement::portable` (the two-argument default) or the opt-in
 Linux x86-64 `fixed_pool_placement::pinned_vector`; see
 [registered vector dispatch](cpu.md) for placement and setup errors.
 
 Both `schedule()` factories copy a borrowing handle. Connection prepares
-caller-owned immovable state with nonthrowing receiver capture. The leaf
-uses the backing allocated by pool construction. `start()` makes one
+caller-owned immovable state. Receiver capture can throw before native
+connection. Native admission uses the backing allocated by pool construction. `start()` makes one
 nonblocking publication attempt. Start each connected operation once. A
 caller that retries a `busy` result connects a new operation.
 
@@ -158,7 +168,9 @@ after the last observation can race with value. The hosted sender does not
 register a stop callback or wake a worker solely on a stop request. An
 accepted operation may be destroyed from its terminal invocation; its queue
 entry and permit are retired before invoking the receiver, outside internal
-locks. The pool remains independently alive through the call. A receiver can
+locks. The pool remains independently alive through the call. A portable pool
+without worker-specific memory resources can assist nested execution waits
+from its own worker, using the same placement and admission rules. A receiver can
 reenter the pool and must synchronize concurrent calls on different workers.
 See [dependent operations and transitions](execution.md#dependent-operations-and-execution-transitions)
 for the storage and placement rules of composed HOSTED and STATIC operations.

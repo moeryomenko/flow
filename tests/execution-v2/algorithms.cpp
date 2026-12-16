@@ -1,4 +1,4 @@
-#include <sched-flow/v2/execution.hpp>
+#include <sched-flow/execution.hpp>
 
 #include <array>
 #include <concepts>
@@ -16,8 +16,8 @@
 
 namespace {
 
-namespace ex = sched_flow::v2::execution;
-namespace self = sched_flow::v2::this_thread;
+namespace ex = flow::execution;
+namespace self = flow::execution;
 
 struct number_query : ex::forwarding_query_t {
   template <class E>
@@ -112,9 +112,9 @@ concept accepts_let_stopped = requires(F &&function) {
   ex::let_stopped(ex::just(2), std::forward<F>(function));
 };
 
+// Invalid value counts and domain results are hard errors, checked by the
+// installed wait-mandates compiler probes.
 static_assert(accepts_wait<choice>);
-static_assert(!accepts_wait<alternatives>);
-static_assert(!accepts_wait<decltype(ex::just_stopped())>);
 static_assert(
     accepts_let_stopped<decltype([]() noexcept { return ex::just(); })>);
 static_assert(
@@ -128,25 +128,56 @@ struct custom_wait_domain {
   std::optional<std::tuple<int>> apply_sender(self::sync_wait_t, S &&) const {
     return std::tuple{42};
   }
+
+  template <class S>
+  std::optional<std::variant<std::tuple<int>>>
+  apply_sender(self::sync_wait_with_variant_t, S &&) const {
+    return std::variant<std::tuple<int>>{std::in_place_index<0>, 43};
+  }
 };
 
-struct wait_attributes {
-  custom_wait_domain
+struct wrong_wait_domain {
+  template <class Tag, class S> int apply_sender(Tag, S &&) const noexcept {
+    return 0;
+  }
+};
+
+template <class Domain> struct wait_attributes {
+  wrong_wait_domain
   query(ex::get_completion_domain_t<ex::set_value_t>) const noexcept {
+    return {};
+  }
+
+  template <class E>
+    requires requires(const E &environment) {
+      ex::get_delegation_scheduler(environment);
+    }
+  Domain query(ex::get_completion_domain_t<ex::set_value_t>,
+               const E &) const noexcept {
     return {};
   }
 };
 
-struct wait_customized {
+template <class Domain> struct wait_customized {
   using sender_concept = ex::sender_tag;
 
-  wait_attributes get_env() const noexcept { return {}; }
+  wait_attributes<Domain> get_env() const noexcept { return {}; }
 
   template <class Self, class... E>
   static consteval auto get_completion_signatures() {
     return ex::completion_signatures<ex::set_value_t(int)>{};
   }
 };
+
+template <class S>
+concept accepts_variant_wait = requires(S &&source) {
+  self::sync_wait_with_variant(std::forward<S>(source));
+};
+
+static_assert(accepts_wait<wait_customized<custom_wait_domain>>);
+static_assert(accepts_variant_wait<wait_customized<custom_wait_domain>>);
+static_assert(accepts_wait<decltype(ex::just(42))>);
+static_assert(accepts_variant_wait<decltype(ex::just(42))>);
 
 struct destruction_receiver {
   using receiver_concept = ex::receiver_tag;
@@ -407,7 +438,13 @@ bool values_and_environments() {
   auto env_value = self::sync_wait(ex::read_env(number_query{}) |
                                    ex::write_env(ex::prop{number_query{}, 42}) |
                                    ex::write_env(ex::prop{number_query{}, 27}));
-  auto via_domain = self::sync_wait(wait_customized{});
+  auto via_domain = self::sync_wait(wait_customized<custom_wait_domain>{});
+
+  auto variant_domain =
+      self::sync_wait_with_variant(wait_customized<custom_wait_domain>{});
+  auto variant_stopped =
+      self::sync_wait_with_variant(choice{disposition::stopped});
+
   auto current_scheduler =
       self::sync_wait(ex::read_env(ex::get_start_scheduler) |
                       ex::then([](auto scheduler) noexcept {
@@ -428,8 +465,9 @@ bool values_and_environments() {
          std::get<0>(*single) == std::tuple{42} && empty_tuple &&
          std::holds_alternative<std::tuple<>>(*empty_tuple) && env_value &&
          std::get<0>(*env_value) == 42 && via_domain &&
-         std::get<0>(*via_domain) == 42 && current_scheduler &&
-         std::get<0>(*current_scheduler) && allocated &&
+         std::get<0>(*via_domain) == 42 && variant_domain &&
+         std::get<0>(*variant_domain) == std::tuple{43} && !variant_stopped &&
+         current_scheduler && std::get<0>(*current_scheduler) && allocated &&
          std::get<0>(*allocated).get_allocator().resource() == &resource &&
          reads_borrowed_value();
 }

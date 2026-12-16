@@ -9,7 +9,7 @@
 #include <type_traits>
 #include <utility>
 
-namespace sched_flow::v2::execution {
+namespace flow::execution {
 
 namespace detail {
 
@@ -186,4 +186,4 @@ constexpr auto operator|(L &&left, R &&right) noexcept(
       std::forward<L>(left), std::forward<R>(right)};
 }
 
-} // namespace sched_flow::v2::execution
+} // namespace flow::execution

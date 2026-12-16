@@ -2,7 +2,7 @@
 #include <sched-flow/hosted.hpp>
 #include <sched-flow/memory/adaptive.hpp>
 #include <sched-flow/memory/execution.hpp>
-#include <sched-flow/sync_wait.hpp>
+#include <sched-flow/detail/native-wait.hpp>
 
 #include <atomic>
 #include <charconv>
@@ -15,7 +15,7 @@
 #include <thread>
 #include <vector>
 
-namespace ex = sched_flow::execution;
+namespace ex = sched_flow::native_detail;
 namespace ext = sched_flow::ext;
 namespace mem = sched_flow::memory;
 
@@ -356,7 +356,7 @@ int main(int argc, char **argv) {
           auto future = ext::spawn_future(scope.get_token(), std::move(sender),
                                           mem::resource_environment{resource});
           accepted = future.has_value() &&
-                     sched_flow::this_thread::sync_wait(std::move(*future))
+                     sched_flow::wait_detail::sync_wait(std::move(*future))
                          .has_value();
         } else {
           auto sender = mem::schedule_with_resource(pool.get_vector_scheduler(),
@@ -364,7 +364,7 @@ int main(int argc, char **argv) {
           auto future = ext::spawn_future(scope.get_token(), std::move(sender),
                                           mem::resource_environment{resource});
           accepted = future.has_value() &&
-                     sched_flow::this_thread::sync_wait(std::move(*future))
+                     sched_flow::wait_detail::sync_wait(std::move(*future))
                          .has_value();
         }
       } catch (ex::fixed_pool_error error) {

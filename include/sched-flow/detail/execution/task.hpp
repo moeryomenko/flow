@@ -17,7 +17,7 @@
 #include <type_traits>
 #include <utility>
 
-namespace sched_flow::v2::execution {
+namespace flow::execution {
 
 template <class E> struct with_error {
   E error;
@@ -529,4 +529,4 @@ private:
   Handle handle_;
 };
 
-} // namespace sched_flow::v2::execution
+} // namespace flow::execution

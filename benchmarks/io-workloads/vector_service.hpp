@@ -3,7 +3,7 @@
 #include "replay.hpp"
 
 #include <sched-flow/runtime.hpp>
-#include <sched-flow/sync_wait.hpp>
+#include <sched-flow/detail/native-wait.hpp>
 
 #include <array>
 #include <cstdlib>
@@ -96,7 +96,7 @@ public:
         auto operation =
             sched_flow::cpu::dispatch((**owner_).vector_scheduler(), *kernel_,
                                       bindings, {.scale = 2.0F, .bias = 1.0F});
-        require(sched_flow::this_thread::sync_wait(std::move(operation))
+        require(sched_flow::wait_detail::sync_wait(std::move(operation))
                     .has_value(),
                 "vector service dispatch stopped");
 

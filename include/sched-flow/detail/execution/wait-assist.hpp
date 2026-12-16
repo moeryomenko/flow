@@ -2,7 +2,7 @@
 
 #include <atomic>
 
-namespace sched_flow::v2::execution::detail {
+namespace flow::execution::detail {
 
 struct wait_assist {
   void *agent;
@@ -11,6 +11,9 @@ struct wait_assist {
   bool (*help_or_arm)(void *, std::atomic<unsigned> &) noexcept;
   void (*disarm)(void *, std::atomic<unsigned> &) noexcept;
 };
+
+// A portable hosted worker is helpable after its current entry is retired.
+wait_assist hosted_wait_assist() noexcept;
 
 inline thread_local const wait_assist *current_wait_assist;
 
@@ -30,4 +33,4 @@ private:
   const wait_assist *previous_;
 };
 
-} // namespace sched_flow::v2::execution::detail
+} // namespace flow::execution::detail

@@ -26,7 +26,7 @@
 #include <utility>
 
 namespace sf = sched_flow;
-namespace ex = sf::execution;
+namespace ex = sf::native_detail;
 using namespace std::chrono_literals;
 
 namespace {

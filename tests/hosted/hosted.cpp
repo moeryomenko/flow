@@ -11,7 +11,7 @@
 #include <type_traits>
 #include <utility>
 
-namespace ex = sched_flow::execution;
+namespace ex = sched_flow::native_detail;
 using namespace std::chrono_literals;
 
 namespace {

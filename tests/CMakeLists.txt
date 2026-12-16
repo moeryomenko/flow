@@ -84,7 +84,7 @@ add_test(NAME sched-flow.installed-consumer
     "-Dproducer_libdir=${CMAKE_INSTALL_LIBDIR}"
     "-Dconsumer_source=${CMAKE_CURRENT_SOURCE_DIR}/consumer"
     "-Dhosted_test_source=${CMAKE_CURRENT_SOURCE_DIR}/hosted/hosted.cpp"
-    "-Dhosted_example_source=${PROJECT_SOURCE_DIR}/examples/hosted.cpp"
+    "-Dhosted_example_source=${PROJECT_SOURCE_DIR}/tests/native-examples/hosted.cpp"
     "-Dtry_schedule_test_source=${CMAKE_CURRENT_SOURCE_DIR}/try_schedule"
     "-Dtry_schedule_audit_script=${try_schedule_audit_script}"
     "-Dexpect_try_schedule=${SCHED_FLOW_ENABLE_TRY_SCHEDULE}"

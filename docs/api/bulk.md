@@ -1,5 +1,11 @@
 # Policy-bearing bulk
 
+The native C++23 operation forms and R10 names below describe the
+existing native implementation. See the [C++26 execution reference](execution-v2.md)
+and [migration inventory](execution-v2-inventory.md#remaining-native-dependencies)
+for the current public bindings and outstanding integrations.
+
+
 Include `<sched-flow/ext/bulk.hpp>` and link `sched_flow::extensions` from
 `find_package(sched-flow CONFIG REQUIRED COMPONENTS bulk)`. The optional
 BULK module is enabled by default; configure the producer with

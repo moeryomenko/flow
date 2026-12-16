@@ -209,7 +209,7 @@ int main() {
         selected.probe_hops == manual.probe_hops &&
         selected.probe_rounds_per_segment == manual.probe_rounds_per_segment &&
         selected.prefetch_next == manual.prefetch_next);
-  sched_flow::execution::fixed_thread_pool pool{1, 2};
+  sched_flow::native_detail::fixed_thread_pool pool{1, 2};
   auto const scheduler = pool.get_vector_scheduler();
   auto const manual_handle = cpu::register_kernel(scheduler, manual);
   auto const generated_handle = cpu::register_kernel(scheduler, selected);

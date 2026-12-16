@@ -1,4 +1,4 @@
-#include <sched-flow/v2/execution.hpp>
+#include <sched-flow/execution.hpp>
 
 #include "custom-stop.hpp"
 
@@ -16,8 +16,8 @@
 
 namespace {
 
-namespace ex = sched_flow::v2::execution;
-namespace th = sched_flow::v2::this_thread;
+namespace ex = flow::execution;
+namespace th = flow::execution;
 
 struct await_int {
   int value;
@@ -881,6 +881,11 @@ static_assert(
     !await_connects<lvalue_connection_awaitable &, retiring_receiver>);
 static_assert(
     await_connects<lvalue_connection_awaitable, exact_await_receiver<int>>);
+
+struct await_promise {};
+
+static_assert(std::invocable<ex::as_awaitable_t, int, await_promise &>);
+static_assert(!std::invocable<ex::as_awaitable_t, int, await_promise>);
 
 struct promise_category_awaitable {
   template <class P>

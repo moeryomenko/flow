@@ -8,7 +8,7 @@
 #include <type_traits>
 #include <utility>
 
-namespace sched_flow::v2::execution {
+namespace flow::execution {
 
 namespace detail {
 
@@ -259,4 +259,4 @@ struct bulk_t : detail::bulk_adaptor<bulk_t, detail::bulk_form::indexed> {
 
 inline constexpr bulk_t bulk{};
 
-} // namespace sched_flow::v2::execution
+} // namespace flow::execution

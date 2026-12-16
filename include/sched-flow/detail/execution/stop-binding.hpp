@@ -6,7 +6,7 @@
 #include <optional>
 #include <utility>
 
-namespace sched_flow::v2::execution::detail {
+namespace flow::execution::detail {
 
 template <class Source> struct task_stop_request {
   std::shared_ptr<Source> source;
@@ -174,4 +174,4 @@ private:
   std::optional<Callback> callback_;
 };
 
-} // namespace sched_flow::v2::execution::detail
+} // namespace flow::execution::detail

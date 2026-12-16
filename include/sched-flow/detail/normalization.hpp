@@ -5,7 +5,7 @@
 
 #include <optional>
 
-namespace sched_flow::execution {
+namespace sched_flow::native_detail {
 
 namespace detail {
 
@@ -38,12 +38,12 @@ struct passthrough_normalization {
 
   template <class R, class Data, class... Args>
   static constexpr void value(R &receiver, Data &, Args &&...args) noexcept {
-    execution::set_value(std::move(receiver), std::forward<Args>(args)...);
+    native_detail::set_value(std::move(receiver), std::forward<Args>(args)...);
   }
 
   template <class R, class Data>
   static constexpr void stopped(R &receiver, Data &) noexcept {
-    execution::set_stopped(std::move(receiver));
+    native_detail::set_stopped(std::move(receiver));
   }
 };
 
@@ -65,7 +65,7 @@ struct variant_normalization : passthrough_normalization {
     try_inline_completion(
         receiver,
         [&]() noexcept(std::is_nothrow_constructible_v<Tuple, Args...>) {
-          execution::set_value(
+          native_detail::set_value(
               std::move(receiver),
               Variant(std::in_place_type<Tuple>, std::forward<Args>(args)...));
         });
@@ -88,7 +88,7 @@ struct optional_normalization : passthrough_normalization {
     try_inline_completion(
         receiver,
         [&]() noexcept(std::is_nothrow_constructible_v<Value, Args...>) {
-          execution::set_value(
+          native_detail::set_value(
               std::move(receiver),
               Result(std::in_place, std::forward<Args>(args)...));
         });
@@ -96,7 +96,7 @@ struct optional_normalization : passthrough_normalization {
 
   template <class R, class Data>
   static constexpr void stopped(R &receiver, Data &) noexcept {
-    execution::set_value(std::move(receiver), Result{});
+    native_detail::set_value(std::move(receiver), Result{});
   }
 };
 
@@ -110,7 +110,8 @@ template <class Error> struct error_normalization : passthrough_normalization {
   static constexpr void stopped(R &receiver, Error &error) noexcept {
     try_inline_completion(
         receiver, [&]() noexcept(std::is_nothrow_move_constructible_v<Error>) {
-          execution::set_error(std::move(receiver), Error(std::move(error)));
+          native_detail::set_error(std::move(receiver),
+                                   Error(std::move(error)));
         });
   }
 };
@@ -132,14 +133,15 @@ struct bulk_policy : passthrough_normalization {
   static constexpr void value(R &receiver, std::tuple<Shape, F> &data,
                               Args &&...args) noexcept {
     auto &[shape, f] = data;
-    try_inline_completion(receiver, [&]() noexcept(
-                                        noexcept(f(Shape{}, args...))) {
-      for (Shape i{}; i < shape; i = static_cast<Shape>(i + 1)) {
-        f(Shape(i), args...);
-      }
+    try_inline_completion(
+        receiver, [&]() noexcept(noexcept(f(Shape{}, args...))) {
+          for (Shape i{}; i < shape; i = static_cast<Shape>(i + 1)) {
+            f(Shape(i), args...);
+          }
 
-      execution::set_value(std::move(receiver), std::forward<Args>(args)...);
-    });
+          native_detail::set_value(std::move(receiver),
+                                   std::forward<Args>(args)...);
+        });
   }
 };
 
@@ -177,7 +179,7 @@ template <class Policy, class Data, class R> struct normalization_receiver {
   R *receiver;
 
   constexpr auto get_env() const noexcept {
-    return forwarding_env<env_of_t<R>>{execution::get_env(*receiver)};
+    return forwarding_env<env_of_t<R>>{native_detail::get_env(*receiver)};
   }
 
   template <class... Args>
@@ -189,7 +191,7 @@ template <class Policy, class Data, class R> struct normalization_receiver {
   template <class E>
     requires std::invocable<set_error_t, R, E>
   constexpr void set_error(E &&error) && noexcept {
-    execution::set_error(std::move(*receiver), std::forward<E>(error));
+    native_detail::set_error(std::move(*receiver), std::forward<E>(error));
   }
 
   constexpr void set_stopped() && noexcept
@@ -210,16 +212,16 @@ struct normalization_operation {
       Receiver &&
           receiver) noexcept(std::is_nothrow_constructible_v<Data, D> &&
                              std::is_nothrow_constructible_v<R, Receiver> &&
-                             noexcept(execution::connect(
+                             noexcept(native_detail::connect(
                                  std::forward<Child>(child), ChildReceiver{})))
       : data(std::forward<D>(data)), receiver(std::forward<Receiver>(receiver)),
-        child(execution::connect(std::forward<Child>(child),
-                                 ChildReceiver{&this->data, &this->receiver})) {
-  }
+        child(native_detail::connect(
+            std::forward<Child>(child),
+            ChildReceiver{&this->data, &this->receiver})) {}
 
   normalization_operation(normalization_operation &&) = delete;
 
-  constexpr void start() & noexcept { execution::start(child); }
+  constexpr void start() & noexcept { native_detail::start(child); }
 
   [[no_unique_address]] Data data;
   [[no_unique_address]] R receiver;
@@ -383,4 +385,4 @@ struct bulk_t : detail::normalization_adaptor<bulk_t> {
 
 inline constexpr bulk_t bulk{};
 
-} // namespace sched_flow::execution
+} // namespace sched_flow::native_detail

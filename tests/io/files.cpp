@@ -157,7 +157,7 @@ template <typename T> struct observation {
 };
 
 template <typename T> struct receiver {
-  using receiver_concept = execution::receiver_t;
+  using receiver_concept = native_detail::receiver_t;
   observation<T> *status;
   struct environment {
     inplace_stop_token token;
@@ -204,8 +204,9 @@ template <typename T = transfer_result>
 auto run(ring_owner &ring, auto sender) {
   observation<T> status;
 
-  auto operation = execution::connect(std::move(sender), receiver<T>{&status});
-  execution::start(operation);
+  auto operation =
+      native_detail::connect(std::move(sender), receiver<T>{&status});
+  native_detail::start(operation);
   drive(ring, [&] { return status.result.index() != 0; });
   return status.result;
 }
@@ -376,7 +377,7 @@ bool polling_live(std::string_view mode, std::optional<baseline_pin> pin = {}) {
 
   observation<bool> initial_sync;
   auto prepare =
-      execution::connect(sync_all(file), receiver<bool>{&initial_sync});
+      native_detail::connect(sync_all(file), receiver<bool>{&initial_sync});
 
   std::latch parked{1};
   park_entered = &parked;
@@ -387,7 +388,7 @@ bool polling_live(std::string_view mode, std::optional<baseline_pin> pin = {}) {
 
     offered = io::uring::clock::now();
 
-    execution::start(prepare);
+    native_detail::start(prepare);
   }};
 
   const auto cutoff = io::uring::clock::now() + 2s;
@@ -420,12 +421,12 @@ bool polling_live(std::string_view mode, std::optional<baseline_pin> pin = {}) {
 
   observation<bool> fenced;
 
-  auto write = execution::connect(write_all_at(file, bytes.first(chunk), 0),
-                                  receiver<transfer_result>{&written});
-  auto fence = execution::connect(sync_data(file), receiver<bool>{&fenced});
+  auto write = native_detail::connect(write_all_at(file, bytes.first(chunk), 0),
+                                      receiver<transfer_result>{&written});
+  auto fence = native_detail::connect(sync_data(file), receiver<bool>{&fenced});
 
-  execution::start(write);
-  execution::start(fence);
+  native_detail::start(write);
+  native_detail::start(fence);
 
   drive_context(
       [&] { return written.result.index() && fenced.result.index(); });
@@ -441,9 +442,10 @@ bool polling_live(std::string_view mode, std::optional<baseline_pin> pin = {}) {
   std::ranges::fill(bytes, std::byte{0});
 
   observation<transfer_result> readback;
-  auto read = execution::connect(read_exactly_at(file, bytes.first(chunk), 0),
-                                 receiver<transfer_result>{&readback});
-  execution::start(read);
+  auto read =
+      native_detail::connect(read_exactly_at(file, bytes.first(chunk), 0),
+                             receiver<transfer_result>{&readback});
+  native_detail::start(read);
 
   drive_context([&] { return readback.result.index() != 0; });
 
@@ -471,18 +473,18 @@ bool polling_live(std::string_view mode, std::optional<baseline_pin> pin = {}) {
 
   observation<bool> closed;
 
-  auto pending = execution::connect(
+  auto pending = native_detail::connect(
       write_all_at(file, bytes, chunk),
       receiver<transfer_result>{&interrupted, stop.get_token()});
-  auto closing = execution::connect(close(file), receiver<bool>{&closed});
+  auto closing = native_detail::connect(close(file), receiver<bool>{&closed});
 
-  execution::start(pending);
+  native_detail::start(pending);
 
   drive_context([&] { return writes == 2; });
 
   check(stop.request_stop(), "could not request postcommit stop");
 
-  execution::start(closing);
+  native_detail::start(closing);
   check(::fcntl(fd, F_GETFD) != -1, "close preceded native retirement");
   drive_context([&] { return closed.result.index() != 0; });
 
@@ -498,10 +500,10 @@ bool polling_live(std::string_view mode, std::optional<baseline_pin> pin = {}) {
     auto second = context.adopt_file(second_fd).value();
 
     observation<transfer_result> interrupted_by_close;
-    auto active =
-        execution::connect(write_all_at(second, bytes, 0),
-                           receiver<transfer_result>{&interrupted_by_close});
-    execution::start(active);
+    auto active = native_detail::connect(
+        write_all_at(second, bytes, 0),
+        receiver<transfer_result>{&interrupted_by_close});
+    native_detail::start(active);
 
     drive_context([&] { return writes == 3; });
 
@@ -633,10 +635,10 @@ void positional(ring_owner &ring, native_service &service) {
   check(stop.request_stop(), "could not set precommit stop");
 
   observation<transfer_result> stopped_read;
-  auto stopped_op = execution::connect(
+  auto stopped_op = native_detail::connect(
       read_some_at(file, {}, 0),
       receiver<transfer_result>{&stopped_read, stop.get_token()});
-  execution::start(stopped_op);
+  native_detail::start(stopped_op);
 
   drive(ring, [&] { return stopped_read.result.index() != 0; });
 
@@ -685,26 +687,26 @@ void ordering_and_close(ring_owner &ring, native_service &service) {
   observation<transfer_result> second{.sequence = &sequence};
   observation<transfer_result> readback{.sequence = &sequence};
 
-  auto a = execution::connect(write_all_at(file, older, 0),
-                              receiver<transfer_result>{&first});
+  auto a = native_detail::connect(write_all_at(file, older, 0),
+                                  receiver<transfer_result>{&first});
 
   const auto first_suffix = writes + 1;
 
-  execution::start(a);
+  native_detail::start(a);
 
   drive(ring, [&] { return writes == first_suffix; });
 
   check(first.result.index() == 0, "write-all completed after only one suffix");
 
-  auto b =
-      execution::connect(write_some_at(file, younger, chunk, {.priority = 255}),
-                         receiver<transfer_result>{&second});
-  auto read =
-      execution::connect(read_exactly_at(file, bytes, chunk, {.priority = 255}),
-                         receiver<transfer_result>{&readback});
+  auto b = native_detail::connect(
+      write_some_at(file, younger, chunk, {.priority = 255}),
+      receiver<transfer_result>{&second});
+  auto read = native_detail::connect(
+      read_exactly_at(file, bytes, chunk, {.priority = 255}),
+      receiver<transfer_result>{&readback});
 
-  execution::start(b);
-  execution::start(read);
+  native_detail::start(b);
+  native_detail::start(read);
 
   drive(ring, [&] { return readback.delivered != 0; });
 
@@ -723,17 +725,17 @@ void ordering_and_close(ring_owner &ring, native_service &service) {
   observation<transfer_result> interrupted{.sequence = &sequence};
   observation<bool> resolved{.sequence = &sequence};
 
-  auto pending = execution::connect(write_all_at(file, older, 0),
-                                    receiver<transfer_result>{&interrupted});
-  auto closing = execution::connect(close(file), receiver<bool>{&resolved});
+  auto pending = native_detail::connect(
+      write_all_at(file, older, 0), receiver<transfer_result>{&interrupted});
+  auto closing = native_detail::connect(close(file), receiver<bool>{&resolved});
 
   const auto next_write = writes + 1;
 
-  execution::start(pending);
+  native_detail::start(pending);
 
   drive(ring, [&] { return writes == next_write; });
 
-  execution::start(closing);
+  native_detail::start(closing);
   check(::fcntl(fd, F_GETFD) != -1,
         "close released the descriptor before driving native retirement");
   drive(ring, [&] { return resolved.delivered != 0; });
@@ -853,18 +855,18 @@ void durability(ring_owner &ring, native_service &service) {
   observation<bool> fenced{.sequence = &sequence};
   observation<transfer_result> later{.sequence = &sequence};
 
-  auto first = execution::connect(write_some_at(file, input, 0),
-                                  receiver<transfer_result>{&written});
-  auto fence = execution::connect(sync_data(file), receiver<bool>{&fenced});
+  auto first = native_detail::connect(write_some_at(file, input, 0),
+                                      receiver<transfer_result>{&written});
+  auto fence = native_detail::connect(sync_data(file), receiver<bool>{&fenced});
   auto second =
-      execution::connect(write_all_at(file, input, 32, {.priority = 255}),
-                         receiver<transfer_result>{&later});
+      native_detail::connect(write_all_at(file, input, 32, {.priority = 255}),
+                             receiver<transfer_result>{&later});
 
   short_write = before_write + 1;
 
-  execution::start(first);
-  execution::start(fence);
-  execution::start(second);
+  native_detail::start(first);
+  native_detail::start(fence);
+  native_detail::start(second);
 
   drive(ring, [&] {
     return written.delivered && fenced.delivered && later.delivered;
@@ -884,9 +886,9 @@ void durability(ring_owner &ring, native_service &service) {
   check(stop.request_stop(), "could not set sync precommit stop");
 
   observation<bool> stopped_result;
-  auto canceled = execution::connect(
+  auto canceled = native_detail::connect(
       sync_data(file), receiver<bool>{&stopped_result, stop.get_token()});
-  execution::start(canceled);
+  native_detail::start(canceled);
 
   drive(ring, [&] { return stopped_result.result.index() != 0; });
 

@@ -89,7 +89,22 @@ elseif(evidence_suite STREQUAL "transport")
   set(required_tests transport-consumer)
 elseif(evidence_suite STREQUAL "execution")
   set(required_tests execution.consumer.external execution.consumer.example execution.consumer.parallel
-    execution.consumer.parallel-replacement execution.consumer.mixed)
+    execution.consumer.parallel-replacement execution.consumer.mixed
+    execution.consumer.hosted-pool execution.consumer.memory-resource
+    execution.consumer.example-pipe execution.consumer.example-scheduling
+    execution.consumer.example-hosted execution.consumer.extensions)
+  if(execution_signal)
+    list(APPEND required_tests execution.consumer.signal)
+  endif()
+  if(expect_runtime)
+    list(APPEND required_tests execution.consumer.resources)
+    if(consumer_named_uring)
+      list(APPEND required_tests execution.consumer.example-managed)
+    else()
+      list(APPEND allowed_skip_args --allow-skip execution.consumer.example-managed
+        "The named Linux 7.3 io_uring profile was not selected")
+    endif()
+  endif()
 else()
   message(FATAL_ERROR "Unknown installed consumer evidence suite: ${evidence_suite}")
 endif()

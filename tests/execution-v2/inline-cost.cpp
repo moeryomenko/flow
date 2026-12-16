@@ -1,4 +1,4 @@
-#include <sched-flow/v2/execution.hpp>
+#include <sched-flow/execution.hpp>
 
 #include <cstddef>
 #include <cstdio>
@@ -11,7 +11,7 @@ namespace {
 std::size_t allocations;
 
 struct receiver {
-  using receiver_concept = sched_flow::v2::execution::receiver_tag;
+  using receiver_concept = flow::execution::receiver_tag;
 
   int *value;
 
@@ -19,15 +19,14 @@ struct receiver {
 };
 
 auto make_work(int input) noexcept {
-  namespace ex = sched_flow::v2::execution;
+  namespace ex = flow::execution;
 
   return ex::just(input) |
          ex::then([](int value) noexcept { return value + 1; });
 }
 
 using state =
-    sched_flow::v2::execution::connect_result_t<decltype(make_work(0)),
-                                                receiver>;
+    flow::execution::connect_result_t<decltype(make_work(0)), receiver>;
 
 } // namespace
 
@@ -56,7 +55,7 @@ void operator delete[](void *storage, std::size_t) noexcept {
 }
 
 extern "C" int execution_inline_path(int input) noexcept {
-  namespace ex = sched_flow::v2::execution;
+  namespace ex = flow::execution;
 
   int output = 0;
   auto operation = ex::connect(make_work(input), receiver{&output});

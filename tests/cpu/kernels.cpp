@@ -23,7 +23,7 @@
 
 namespace {
 namespace cpu = sched_flow::cpu;
-namespace ex = sched_flow::execution;
+namespace ex = sched_flow::native_detail;
 namespace memory = sched_flow::memory;
 
 void check(bool value,

@@ -15,7 +15,7 @@
 #include <utility>
 #include <variant>
 
-namespace sched_flow::v2::execution {
+namespace flow::execution {
 
 struct spawn_future_t;
 
@@ -536,4 +536,4 @@ struct spawn_future_t {
 inline constexpr spawn_t spawn{};
 inline constexpr spawn_future_t spawn_future{};
 
-} // namespace sched_flow::v2::execution
+} // namespace flow::execution

@@ -1,4 +1,4 @@
-#include <sched-flow/execution.hpp>
+#include <sched-flow/detail/native-execution.hpp>
 #include <sched-flow/static-connect.hpp>
 
 #include <array>
@@ -7,7 +7,7 @@
 #include <exception>
 #include <thread>
 
-namespace ex = sched_flow::execution;
+namespace ex = sched_flow::native_detail;
 
 namespace erased_test {
 extern bool fail_ordinary_allocation;

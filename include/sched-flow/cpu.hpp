@@ -95,18 +95,18 @@ struct kernel_work {
     -> kernel_publication;
 
 class kernel_sender {
-  using signatures =
-      execution::completion_signatures<execution::set_value_t(),
-                                       execution::set_stopped_t(),
-                                       execution::set_error_t(dispatch_error)>;
+  using signatures = native_detail::completion_signatures<
+      native_detail::set_value_t(), native_detail::set_stopped_t(),
+      native_detail::set_error_t(dispatch_error)>;
 
   template <class Receiver> class operation : private kernel_work {
-    using token_type = stop_token_of_t<execution::env_of_t<Receiver const &>>;
+    using token_type =
+        stop_token_of_t<native_detail::env_of_t<Receiver const &>>;
     static constexpr bool inplace =
         std::same_as<token_type, inplace_stop_token>;
 
   public:
-    using operation_state_concept = execution::operation_state_t;
+    using operation_state_concept = native_detail::operation_state_t;
 
     template <class R>
     operation(kernel_sender const &sender, R &&receiver) noexcept
@@ -118,7 +118,8 @@ class kernel_sender {
 
     void start() & noexcept {
       if constexpr (inplace)
-        stop_ = get_stop_token(execution::get_env(std::as_const(receiver_)));
+        stop_ =
+            get_stop_token(native_detail::get_env(std::as_const(receiver_)));
       if (stop_requested && stopping(*this)) {
         deliver(*this, true);
         return;
@@ -156,21 +157,21 @@ class kernel_sender {
       if constexpr (inplace)
         return self.stop_.stop_requested();
       else
-        return execution::detail::schedule_stop_requested(self.receiver_);
+        return native_detail::detail::schedule_stop_requested(self.receiver_);
     }
 
     static void deliver(kernel_work &work, bool stopped) noexcept {
       auto &self = static_cast<operation &>(work);
       self.bindings = {};
       if (stopped)
-        execution::set_stopped(std::move(self.receiver_));
+        native_detail::set_stopped(std::move(self.receiver_));
       else
-        execution::set_value(std::move(self.receiver_));
+        native_detail::set_value(std::move(self.receiver_));
     }
 
     void fail(dispatch_error error) noexcept {
       this->bindings = {};
-      execution::set_error(std::move(receiver_), std::move(error));
+      native_detail::set_error(std::move(receiver_), std::move(error));
     }
 
     vector_scheduler scheduler_;
@@ -179,27 +180,31 @@ class kernel_sender {
     std::conditional_t<inplace, inplace_stop_token, never_stop_token> stop_{};
   };
 
-public:
-  using sender_concept = execution::sender_t;
-  using completion_signatures = signatures;
+private:
+  friend struct native_detail::detail::resource_access;
+  template <class>
+  friend struct native_detail::detail::connect_transformed_sender;
+  using resource_contract = native_detail::detail::resource_contract<
+      native_detail::detail::resource_kind::reusable, signatures>;
 
+public:
   kernel_sender(vector_scheduler scheduler, kernel_handle handle,
                 kernel_bindings bindings, dispatch_options options) noexcept
       : scheduler_(std::move(scheduler)), handle_(std::move(handle)),
         bindings_(std::move(bindings)), options_(options) {}
 
-  auto get_env() const noexcept {
-    return execution::detail::schedule_attributes<vector_scheduler, false>{
+private:
+  auto resource_attributes() const noexcept {
+    return native_detail::detail::schedule_attributes<vector_scheduler, false>{
         scheduler_};
   }
 
-  template <execution::receiver_of<signatures> R>
+  template <native_detail::receiver_of<signatures> R>
     requires std::is_nothrow_constructible_v<std::remove_cvref_t<R>, R>
   auto connect(R &&receiver) const noexcept {
     return operation<std::remove_cvref_t<R>>(*this, std::forward<R>(receiver));
   }
 
-private:
   vector_scheduler scheduler_;
   kernel_handle handle_;
   kernel_bindings bindings_;

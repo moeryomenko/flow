@@ -24,10 +24,10 @@ target_sources(sched-flow
       "${PROJECT_SOURCE_DIR}/include/sched-flow/detail/hosted-work.hpp"
       "${PROJECT_SOURCE_DIR}/include/sched-flow/detail/split.hpp"
       "${PROJECT_SOURCE_DIR}/include/sched-flow/detail/static-operation-storage.hpp"
-      "${PROJECT_SOURCE_DIR}/include/sched-flow/execution.hpp"
+      "${PROJECT_SOURCE_DIR}/include/sched-flow/detail/native-execution.hpp"
       "${PROJECT_SOURCE_DIR}/include/sched-flow/static-connect.hpp"
       "${PROJECT_SOURCE_DIR}/include/sched-flow/ext/erased.hpp"
       "${PROJECT_SOURCE_DIR}/include/sched-flow/hosted.hpp"
       "${PROJECT_SOURCE_DIR}/include/sched-flow/stop_token.hpp"
-      "${PROJECT_SOURCE_DIR}/include/sched-flow/sync_wait.hpp"
+      "${PROJECT_SOURCE_DIR}/include/sched-flow/detail/native-wait.hpp"
 )

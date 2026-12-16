@@ -4,7 +4,7 @@ project(SchedFlowExecutionConsumer LANGUAGES CXX)
 set(CMAKE_FIND_USE_PACKAGE_REGISTRY OFF)
 set(CMAKE_FIND_USE_SYSTEM_PACKAGE_REGISTRY OFF)
 find_package(sched-flow CONFIG REQUIRED COMPONENTS execution execution_hosted
-  OPTIONAL_COMPONENTS execution_runtime)
+  OPTIONAL_COMPONENTS execution_runtime try_schedule)
 
 cmake_path(IS_PREFIX CMAKE_PREFIX_PATH "${sched-flow_DIR}" NORMALIZE relocated_package)
 set(expected_manifest "${CMAKE_PREFIX_PATH}/${producer_libdir}/cmake/sched-flow/features.json")
@@ -13,6 +13,10 @@ if(NOT relocated_package OR NOT EXISTS "${expected_manifest}")
 endif()
 
 file(READ "${expected_manifest}" features)
+string(JSON execution_namespace GET "${features}" execution namespace)
+if(NOT execution_namespace STREQUAL "flow::execution")
+  message(FATAL_ERROR "Unexpected execution namespace")
+endif()
 string(JSON execution_enabled GET "${features}" execution enabled)
 string(JSON component_count LENGTH "${features}" execution components)
 set(components)
@@ -47,7 +51,56 @@ if(NOT core_features STREQUAL "cxx_std_23" OR NOT new_features STREQUAL "cxx_std
   message(FATAL_ERROR "Unexpected profile usage requirements")
 endif()
 
+include(CheckCXXSourceCompiles)
+set(CMAKE_CXX_STANDARD 26)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
+set(CMAKE_REQUIRED_LIBRARIES sched_flow::execution_hosted)
+check_cxx_source_compiles([=[
+  #include <sched-flow/execution/hosted.hpp>
+  static_assert(flow::execution::sender<decltype(flow::execution::just(42))>);
+  int main() {}
+]=] unified_header_available)
+if(NOT unified_header_available)
+  message(FATAL_ERROR "The installed unified execution header failed its positive control")
+endif()
+
+function(require_retired probe source)
+  check_cxx_source_compiles("${source}" "${probe}")
+  if(${probe})
+    message(FATAL_ERROR "Retired execution API remains available: ${probe}")
+  endif()
+endfunction()
+require_retired(old_execution_header [=[
+  #include <sched-flow/v2/execution.hpp>
+  int main() {}
+]=])
+require_retired(old_wait_header [=[
+  #include <sched-flow/sync_wait.hpp>
+  int main() {}
+]=])
+require_retired(old_execution_namespace [=[
+  #include <sched-flow/execution/hosted.hpp>
+  int main() { (void)sched_flow::execution::just(42); }
+]=])
+require_retired(old_v2_namespace [=[
+  #include <sched-flow/execution/hosted.hpp>
+  int main() { (void)sched_flow::v2::execution::just(42); }
+]=])
+require_retired(old_wait_namespace [=[
+  #include <sched-flow/execution/hosted.hpp>
+  int main() { (void)sched_flow::this_thread::sync_wait; }
+]=])
+unset(CMAKE_REQUIRED_LIBRARIES)
+
 enable_testing()
+foreach(example IN ITEMS pipe scheduling hosted)
+  add_executable("example-${example}" "examples/${example}.cpp")
+  target_link_libraries("example-${example}" PRIVATE sched_flow::execution_hosted)
+  set_target_properties("example-${example}" PROPERTIES CXX_EXTENSIONS OFF)
+  add_test(NAME "execution.consumer.example-${example}" COMMAND "example-${example}")
+  set_tests_properties("execution.consumer.example-${example}" PROPERTIES TIMEOUT 20)
+endforeach()
 foreach(case IN ITEMS external example parallel parallel-replacement)
   add_executable("${case}" "${case}.cpp")
   target_link_libraries("${case}" PRIVATE sched_flow::execution)
@@ -55,6 +108,18 @@ foreach(case IN ITEMS external example parallel parallel-replacement)
   add_test(NAME "execution.consumer.${case}" COMMAND "${case}")
   set_tests_properties("execution.consumer.${case}" PROPERTIES TIMEOUT 10)
 endforeach()
+
+add_executable(hosted-pool hosted-pool.cpp)
+target_link_libraries(hosted-pool PRIVATE sched_flow::execution_hosted)
+set_target_properties(hosted-pool PROPERTIES CXX_EXTENSIONS OFF)
+add_test(NAME execution.consumer.hosted-pool COMMAND hosted-pool)
+set_tests_properties(execution.consumer.hosted-pool PROPERTIES TIMEOUT 10)
+
+add_executable(memory-resource memory-resource.cpp)
+target_link_libraries(memory-resource PRIVATE sched_flow::execution sched_flow::memory)
+set_target_properties(memory-resource PROPERTIES CXX_EXTENSIONS OFF)
+add_test(NAME execution.consumer.memory-resource COMMAND memory-resource)
+set_tests_properties(execution.consumer.memory-resource PROPERTIES TIMEOUT 10)
 
 add_library(legacy OBJECT legacy.cpp)
 target_link_libraries(legacy PRIVATE sched_flow::memory)
@@ -67,6 +132,11 @@ add_test(NAME execution.consumer.mixed COMMAND mixed)
 set_tests_properties(execution.consumer.mixed PROPERTIES TIMEOUT 10)
 
 if(sched-flow_execution_runtime_FOUND)
+  add_executable(example-managed examples/managed.cpp)
+  target_link_libraries(example-managed PRIVATE sched_flow::execution_runtime)
+  set_target_properties(example-managed PROPERTIES CXX_EXTENSIONS OFF)
+  add_test(NAME execution.consumer.example-managed COMMAND example-managed)
+  set_tests_properties(execution.consumer.example-managed PROPERTIES TIMEOUT 20 SKIP_RETURN_CODE 77)
   get_target_property(runtime_links sched_flow::execution_runtime INTERFACE_LINK_LIBRARIES)
   if(NOT runtime_links STREQUAL "sched_flow::execution_hosted;sched_flow::runtime")
     message(FATAL_ERROR "Unexpected runtime link interface: ${runtime_links}")
@@ -80,4 +150,49 @@ else()
   if(sched-flow_FOUND OR TARGET sched_flow::execution_runtime)
     message(FATAL_ERROR "A required missing execution_runtime component was accepted")
   endif()
+endif()
+
+find_package(sched-flow CONFIG REQUIRED COMPONENTS extensions)
+add_executable(extensions extensions.cpp)
+target_link_libraries(extensions PRIVATE sched_flow::execution_hosted sched_flow::extensions)
+add_test(NAME execution.consumer.extensions COMMAND extensions)
+set_tests_properties(execution.consumer.extensions PROPERTIES TIMEOUT 10)
+if(sched-flow_execution_runtime_FOUND)
+  add_executable(resources resources.cpp)
+  target_link_libraries(resources PRIVATE sched_flow::execution_runtime)
+  add_test(NAME execution.consumer.resources COMMAND resources)
+  set_tests_properties(execution.consumer.resources PROPERTIES TIMEOUT 10)
+endif()
+
+function(check_wait_mandate variant diagnostic)
+  try_compile(accepted
+    SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/wait-mandates.cpp"
+    COMPILE_DEFINITIONS "-D${variant}"
+    LINK_LIBRARIES sched_flow::execution
+    CXX_STANDARD 26
+    CXX_STANDARD_REQUIRED ON
+    CXX_EXTENSIONS OFF
+    NO_CACHE
+    OUTPUT_VARIABLE report)
+  if(diagnostic STREQUAL "")
+    if(NOT accepted)
+      message(FATAL_ERROR "Wait probe positive control failed\n${report}")
+    endif()
+  elseif(accepted OR NOT report MATCHES "${diagnostic}" OR
+      report MATCHES "internal compiler error|PLEASE submit a bug report|Stack dump")
+    message(FATAL_ERROR "Missing wait mandate diagnostic for ${variant}\n${report}")
+  endif()
+endfunction()
+
+check_wait_mandate(CONTROL "")
+check_wait_mandate(NO_VALUE "sync_wait_t invalid value alternatives")
+check_wait_mandate(MULTIPLE "sync_wait_t invalid value alternatives")
+check_wait_mandate(BAD_RESULT "sync_wait_t requires the exact apply_sender result")
+check_wait_mandate(BAD_VARIANT "sync_wait_with_variant_t requires the exact apply_sender result")
+
+if(TARGET sched_flow::try_schedule)
+  add_executable(signal signal.cpp)
+  target_link_libraries(signal PRIVATE sched_flow::execution sched_flow::try_schedule)
+  add_test(NAME execution.consumer.signal COMMAND signal)
+  set_tests_properties(execution.consumer.signal PROPERTIES TIMEOUT 10)
 endif()

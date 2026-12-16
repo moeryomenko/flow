@@ -2,7 +2,7 @@
 #include "../../src/execution/parallel-pool.hpp"
 #include "custom-stop.hpp"
 
-#include <sched-flow/v2/execution.hpp>
+#include <sched-flow/execution.hpp>
 
 #include <array>
 #include <atomic>
@@ -30,14 +30,14 @@
 #include <utility>
 #include <vector>
 
-namespace ex = sched_flow::v2::execution;
-namespace th = sched_flow::v2::this_thread;
+namespace ex = flow::execution;
+namespace th = flow::execution;
 namespace repl = ex::parallel_scheduler_replacement;
 using namespace std::chrono_literals;
 
 namespace {
 std::shared_ptr<ex::detail::parallel_pool> resource;
-namespace native = sched_flow::execution;
+namespace native = sched_flow::native_detail;
 using publication = native::detail::pool_publication;
 
 #if defined(TEST_PARALLEL_FAULTS)
@@ -1163,7 +1163,7 @@ void erased_scheduler() {
 } // namespace
 
 #if defined(TEST_PARALLEL_FAULTS)
-#define HOSTED_PUBLISH_SYMBOL "_ZN10sched_flow9execution22hosted_parallel_access7publishERNS0_17fixed_thread_poolERNS0_20hosted_parallel_workE"
+#define HOSTED_PUBLISH_SYMBOL "_ZN10sched_flow13native_detail22hosted_parallel_access7publishERNS0_17fixed_thread_poolERNS0_20hosted_parallel_workE"
 extern "C" auto real_publish(native::fixed_thread_pool &,
                              native::hosted_parallel_work &) noexcept
     -> publication asm("__real_" HOSTED_PUBLISH_SYMBOL);
@@ -1184,7 +1184,7 @@ auto wrap_publish(native::fixed_thread_pool &pool,
   return result;
 }
 
-#define HOSTED_ARM_SYMBOL "_ZN10sched_flow9execution22hosted_parallel_access11help_or_armEPvRSt6atomicIjE"
+#define HOSTED_ARM_SYMBOL "_ZN10sched_flow13native_detail22hosted_parallel_access11help_or_armEPvRSt6atomicIjE"
 extern "C" bool real_arm(void *, std::atomic<unsigned> &) noexcept
     asm("__real_" HOSTED_ARM_SYMBOL);
 extern "C" bool wrap_arm(void *, std::atomic<unsigned> &) noexcept

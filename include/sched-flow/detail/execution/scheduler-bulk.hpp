@@ -19,7 +19,7 @@
 #include <utility>
 #include <variant>
 
-namespace sched_flow::v2::execution::detail {
+namespace flow::execution::detail {
 
 using parallel_scheduler_replacement::bulk_item_receiver_proxy;
 using parallel_scheduler_replacement::receiver_proxy;
@@ -346,4 +346,4 @@ concept owns_parallel_values =
         completion_signatures_of_t<expression_child_t<S>,
                                    forwarded_environment<const E &>>{});
 
-} // namespace sched_flow::v2::execution::detail
+} // namespace flow::execution::detail

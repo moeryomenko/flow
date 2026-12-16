@@ -1,41 +1,30 @@
 # Sched-Flow
 
-Sched-Flow is a C++23 scheduling library in development. The core package
-provides the version header, build manifests, [stop-token support], the
-[sender/receiver leaf protocol], and [caller-driven execution resources].
-The full R10-NC23, HOSTED, and STATIC profiles are not implemented yet.
-The [integrated Linux qualification profile](docs/release-profile.md) lists
-the intended release surface, the tests required for it, and its limits.
-
-Compose lazy work with pipes. This example uses `sched_flow::core` and
-waits on the calling thread.
+Sched-Flow provides C++23 scheduling resources and a C++26 sender/receiver
+API. Configure with `-DSCHED_FLOW_ENABLE_EXECUTION=ON` and link
+`sched_flow::execution` to use the following pipeline.
 
 ```cpp
-#include <sched-flow/sync_wait.hpp>
+#include <sched-flow/execution.hpp>
 #include <tuple>
 
-namespace ex = sched_flow::execution;
+namespace ex = flow::execution;
 
 int main() {
-  auto answer = sched_flow::this_thread::sync_wait(
+  auto answer = ex::sync_wait(
       ex::just(21) | ex::then([](int n) noexcept { return 2 * n; }));
   return answer && std::get<0>(*answer) == 42 ? 0 : 1;
 }
 ```
 
-See [execution and pipes](docs/api/execution.md) and
-[managed flow composition](docs/api/runtime.md#composing-managed-flows).
-The compiled examples show [reusable closures](examples/pipe.cpp),
-[scheduled branches](examples/scheduling.cpp) and
-[sequential native submissions](examples/managed.cpp). The last requires
-the runtime provider and returns 77 for unsupported native I/O.
+See [execution and migration](docs/api/execution.md) and the
+[qualification limits](docs/api/execution-v2-inventory.md).
 
 ## Build, test, and install
 
 Use CMake 4.4 or newer (the verified 4.4 patch release is 4.4.5), Ninja, and
 a GCC or Clang toolchain with C++23 `std::expected`, exceptions, and RTTI.
-The configure probe also checks the actual C++23 headers and the example
-above. First-party tests use Python 3.10 or newer for CTest evidence checks.
+The configure probe also checks the C++23 headers and internal wait probe. First-party tests use Python 3.10 or newer for CTest evidence checks.
 
 ```sh
 cmake --preset gcc
@@ -223,8 +212,13 @@ Threads target. It has no compiled objects. You can also request it with
 
 For [first-party C++26 execution](docs/api/execution-v2.md), configure with
 `-DSCHED_FLOW_ENABLE_EXECUTION=ON`, request the `execution` component,
-and link `sched_flow::execution`. Include `<sched-flow/v2/execution.hpp>`
-for `sched_flow::v2::execution` and `sched_flow::v2::this_thread`.
+and link `sched_flow::execution`. Include `<sched-flow/execution.hpp>`
+for `flow::execution`.
+Request `execution_hosted` and link `sched_flow::execution_hosted` for the
+C++26 hosted pool and caller-driven loop. For managed flow submission and
+the runtime scheduler bindings, request `execution_runtime` and link
+`sched_flow::execution_runtime`. A package built without the execution
+option provides the C++23 resource components.
 
 For caller-backed root storage, request the `memory` component and link
 `sched_flow::memory`. For [bounded managed flow frontiers], request the `flow`
@@ -244,16 +238,16 @@ the FILE → vector → FILE pipeline, and coordinated shutdown.
 For [authenticated transport services](docs/api/transport.md), build with
 `-DSCHED_FLOW_ENABLE_TRANSPORT=ON` and installed OpenSSL and c-ares. Request
 the `transport` component and link `sched_flow::transport`.
-For the [hosted fixed thread pool], request the `hosted` component and link
-`sched_flow::hosted`.
+The [hosted fixed thread pool] uses the native `hosted` component as its
+worker backend.
 For [registered vector dispatch](docs/api/cpu.md), request the `cpu`
 component and link `sched_flow::cpu`, which uses the same hosted backend.
-For [bounded queues], [environment and cleanup adaptors], and
-[timers, races, and repetition], request the
-`extensions` component and link `sched_flow::extensions`.
-For [policy-bearing bulk], request the `bulk` component and link the same
-target. Configure with `-DSCHED_FLOW_ENABLE_BULK=OFF` to omit the optional
-BULK component.
+The `extensions` component contains the existing C++23 forms for
+[bounded queues], [environment and cleanup adaptors], and [timers, races, and repetition]. The
+optional `bulk` component contains the native [policy-bearing bulk]
+extension. Its build option is `SCHED_FLOW_ENABLE_BULK`. See the migration
+inventory for execution-facing extensions that still depend on the native
+protocol.
 
 `<sched-flow/version.hpp>` defines `SCHED_FLOW_VERSION` as a string and
 `SCHED_FLOW_VERSION_MAJOR`, `SCHED_FLOW_VERSION_MINOR`, and

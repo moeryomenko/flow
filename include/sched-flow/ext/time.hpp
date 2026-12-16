@@ -21,12 +21,12 @@ namespace sched_flow::ext {
 using monotonic_clock = std::chrono::steady_clock;
 
 struct schedule_at_t {
-  template <execution::scheduler Scheduler, class Deadline>
+  template <native_detail::scheduler Scheduler, class Deadline>
     requires std::same_as<Deadline, monotonic_clock::time_point> &&
              requires(const Scheduler &scheduler, Deadline deadline) {
-               { scheduler.schedule_at(deadline) } -> execution::sender;
+               { scheduler.schedule_at(deadline) } -> native_detail::sender;
              } &&
-             (execution::detail::execution_exceptions ||
+             (native_detail::detail::execution_exceptions ||
               noexcept(std::declval<const Scheduler &>().schedule_at(
                   std::declval<Deadline &>())))
   constexpr auto operator()(const Scheduler &scheduler, Deadline deadline) const
@@ -36,11 +36,11 @@ struct schedule_at_t {
 };
 
 struct schedule_after_t {
-  template <execution::scheduler Scheduler, class Rep, class Period>
+  template <native_detail::scheduler Scheduler, class Rep, class Period>
     requires requires(const Scheduler &scheduler,
                       std::chrono::duration<Rep, Period> delay) {
-      { scheduler.schedule_after(delay) } -> execution::sender;
-    } && (execution::detail::execution_exceptions ||
+      { scheduler.schedule_after(delay) } -> native_detail::sender;
+    } && (native_detail::detail::execution_exceptions ||
           noexcept(std::declval<const Scheduler &>().schedule_after(
               std::declval<std::chrono::duration<Rep, Period> &>())))
   constexpr auto operator()(const Scheduler &scheduler,
@@ -64,8 +64,8 @@ enum class timeout_error : std::uint8_t { expired, timer_unavailable };
 
 namespace time_detail {
 
-namespace ex = execution;
-namespace core = execution::detail;
+namespace ex = native_detail;
+namespace core = native_detail::detail;
 
 template <class Scheduler, class Duration>
 using relative_sender_t = decltype(schedule_after(
@@ -488,37 +488,38 @@ template <bool Timeout> struct race_adaptor {
 } // namespace time_detail
 
 struct when_any_t : time_detail::race_adaptor<false> {
-  template <execution::sender... Children>
+  template <native_detail::sender... Children>
     requires(sizeof...(Children) != 0) &&
             (std::constructible_from<std::decay_t<Children>, Children> &&
              ...) &&
-            (execution::detail::execution_exceptions ||
+            (native_detail::detail::execution_exceptions ||
              (std::is_nothrow_constructible_v<std::decay_t<Children>,
                                               Children> &&
               ...))
   constexpr auto operator()(Children &&...children) const noexcept(
       (std::is_nothrow_constructible_v<std::decay_t<Children>, Children> &&
        ...)) {
-    return execution::detail::make_sender(*this, execution::empty_env{},
-                                          std::forward<Children>(children)...);
+    return native_detail::detail::make_sender(
+        *this, native_detail::empty_env{}, std::forward<Children>(children)...);
   }
 };
 
 struct timeout_after_t : time_detail::race_adaptor<true> {
-  template <execution::sender Child, class Scheduler, class Rep, class Period>
+  template <native_detail::sender Child, class Scheduler, class Rep,
+            class Period>
     requires time_detail::capturable_timer<
                  Scheduler, std::chrono::duration<Rep, Period>> &&
              std::constructible_from<std::decay_t<Child>, Child> &&
-             (execution::detail::execution_exceptions ||
+             (native_detail::detail::execution_exceptions ||
               std::is_nothrow_constructible_v<std::decay_t<Child>, Child>)
   constexpr auto operator()(Child &&child, const Scheduler &scheduler,
                             std::chrono::duration<Rep, Period> delay) const
-      noexcept(noexcept(execution::detail::make_sender(
-          *this, execution::empty_env{}, std::forward<Child>(child),
+      noexcept(noexcept(native_detail::detail::make_sender(
+          *this, native_detail::empty_env{}, std::forward<Child>(child),
           schedule_after(scheduler, delay)))) {
-    return execution::detail::make_sender(*this, execution::empty_env{},
-                                          std::forward<Child>(child),
-                                          schedule_after(scheduler, delay));
+    return native_detail::detail::make_sender(*this, native_detail::empty_env{},
+                                              std::forward<Child>(child),
+                                              schedule_after(scheduler, delay));
   }
 };
 
@@ -681,7 +682,7 @@ struct repeat_n_t {
 
   template <class F>
     requires std::constructible_from<std::decay_t<F>, F> &&
-             execution::sender<std::invoke_result_t<std::decay_t<F> &>> &&
+             native_detail::sender<std::invoke_result_t<std::decay_t<F> &>> &&
              (time_detail::core::execution_exceptions ||
               (std::is_nothrow_constructible_v<std::decay_t<F>, F> &&
                std::is_nothrow_move_constructible_v<std::decay_t<F>>))
@@ -698,18 +699,19 @@ struct repeat_n_t {
       typename time_detail::repeat_plan_t<S, Env>::signatures;
 
   template <class S, class R>
-    requires execution::receiver_of<
-                 R, signatures_for_env<S, execution::env_of_t<R>>> &&
+    requires native_detail::receiver_of<
+                 R, signatures_for_env<S, native_detail::env_of_t<R>>> &&
              std::constructible_from<
                  time_detail::repeat_factory_t<S>,
                  decltype((std::declval<S>().template get<1>().factory))> &&
-             (!time_detail::core::static_storage_env<execution::env_of_t<R>> ||
+             (!time_detail::core::static_storage_env<
+                  native_detail::env_of_t<R>> ||
               (std::is_nothrow_constructible_v<std::remove_cvref_t<R>, R> &&
                std::is_nothrow_constructible_v<
                    time_detail::repeat_factory_t<S>,
                    decltype((std::declval<S>().template get<1>().factory))>))
   static auto connect(S &&source, R &&receiver) noexcept(
-      time_detail::core::static_storage_env<execution::env_of_t<R>>) {
+      time_detail::core::static_storage_env<native_detail::env_of_t<R>>) {
     using Data = time_detail::core::sender_part_t<S, 1>;
 
     using Control =

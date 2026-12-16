@@ -1,4 +1,4 @@
-#include <sched-flow/execution.hpp>
+#include <sched-flow/detail/native-execution.hpp>
 
 #include <cstdlib>
 #include <memory>
@@ -11,7 +11,7 @@
 
 namespace {
 
-namespace ex = sched_flow::execution;
+namespace ex = sched_flow::native_detail;
 
 struct failure {
   int code;

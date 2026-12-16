@@ -1,7 +1,49 @@
+# Migrating to flow::execution
+
+Use a fresh install prefix. Reconfigure with `SCHED_FLOW_ENABLE_EXECUTION=ON`
+and link `sched_flow::execution`. The CMake target name is unchanged.
+The core-only build supplies native implementation dependencies and does
+not install the public execution umbrella.
+
+| Previous use | Replacement |
+| --- | --- |
+| `sched_flow::execution` or `sched_flow::v2::execution` | `flow::execution` |
+| Either `this_thread::sync_wait*` family | `flow::execution::sync_wait` and `flow::execution::sync_wait_with_variant` |
+| `<sched-flow/sync_wait.hpp>` or `<sched-flow/v2/execution.hpp>` | `<sched-flow/execution.hpp>` |
+| `sender_t`, `receiver_t`, `operation_state_t` as markers | `sender_tag`, `receiver_tag`, `operation_state_tag` |
+| Old typed signature queries | Static consteval `get_completion_signatures<Self, Env...>()` |
+| Hosted loop | Use `hosted_run_loop::get_scheduler()` directly. Use `as_scheduler` when borrowing an existing native loop handle. |
+| Hosted pool handles | Include `<sched-flow/execution/hosted.hpp>` and use `schedule` or `starts_on` with either handle |
+| Runtime task, vector and I/O handles | Use `as_scheduler` to obtain a scheduler or `enqueue` for a scheduling sender |
+| Memory resource properties | Include `<sched-flow/execution/memory.hpp>` and use the unified resource helpers |
+| File and socket operations | Keep resource factories in `sched_flow::io` and `sched_flow::net`. Move the resulting sender directly into a public algorithm. |
+| Registered vector kernels | Use `register_kernel` and `dispatch` with the unified vector scheduler. The kernel manifest and leases retain their resource types. |
+| Manual clock | Use `manual_execution_context` from the hosted binding. |
+| Queue, cleanup, erasure, time, split, handoff and checked storage | Include `<sched-flow/execution/extensions.hpp>` and link both `sched_flow::execution` and `sched_flow::extensions`. See [extension contracts](execution-v2.md#resource-extensions). |
+| Legacy nest and spawn | Use `associate`, `spawn`, `spawn_future` and a public counting scope. The native checked self-join and retirement hooks have no public C++26 equivalent. |
+| Empty `when_all()` | Use `just()` for an empty success. Both fan-in adaptors require at least one child. |
+| Signal slot | Enable both components and use `<sched-flow/execution/try_schedule.hpp>` with `sched_flow::execution` and `sched_flow::try_schedule`. |
+| Managed submission | Include `<sched-flow/execution/runtime.hpp>` and use `flow::execution::submit_flow` |
+
+For new code use `flow::execution::run_loop` directly. Update specializations
+and customization signatures together. Rename any global namespace alias
+called `flow` before including the public API. Execution requires exceptions and RTTI.
+Exception-disabled resource code can continue to use the C++23 build.
+The C++23 implementation is internal to existing components.
+
+See the [C++26 reference](execution-v2.md) and [coverage inventory](execution-v2-inventory.md).
+
+## Historical C++23 implementation notes
+
+The following material records the retired API to aid porting. All spellings
+in this section refer to the earlier distribution.
+
 # Execution protocol and domains
 
-Include `<sched-flow/execution.hpp>` and link `sched_flow::core`. The
-declarations below are in `sched_flow::execution` unless stated otherwise.
+The remainder of this page records the R10-NC23 interface before the
+migration. Header paths, namespaces and usage in this section describe the
+historical interface. The retained C++23 machinery supports native backends
+and regression fixtures.
 They implement the leaf and domain subset of [P2300R10] selected by
 [Sched-Flow revision 1.1] §§1–4, 6, A. The installed manifest lists
 `leaf_protocol`, `domains`, `environment_queries`, and

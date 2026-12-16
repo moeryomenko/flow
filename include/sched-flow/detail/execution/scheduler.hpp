@@ -8,7 +8,7 @@
 #include <type_traits>
 #include <utility>
 
-namespace sched_flow::v2::execution {
+namespace flow::execution {
 
 struct sender_tag {};
 struct scheduler_tag {};
@@ -297,6 +297,10 @@ constexpr auto resolve_completion_scheduler(S &&resource,
   }
 }
 
+// A bounded binding may reject or stop inline before a worker can run.
+// Never infer worker placement for those completions (LWG 4657).
+template <class S> inline constexpr bool inline_rejection = false;
+
 template <class Q, class Tag, class... Es>
 concept queries_completion =
     requires(const Q &attributes, Es &&...environments) {
@@ -334,7 +338,9 @@ template <class Tag> struct get_completion_scheduler_t : forwarding_query_t {
   template <class Q, class... Es>
     requires detail::completion_tag<Tag> &&
              (detail::queries_completion<Q, Tag, Es...> ||
-              (scheduler<Q> && sizeof...(Es) != 0))
+              (scheduler<Q> && sizeof...(Es) != 0 &&
+               (std::same_as<Tag, set_value_t> ||
+                !detail::inline_rejection<std::remove_cvref_t<Q>>)))
   constexpr decltype(auto) operator()(Q &&attributes,
                                       Es &&...environments) const
       noexcept(detail::queries_completion<Q, Tag, Es...> ||
@@ -532,4 +538,4 @@ constexpr auto get_domain_t::operator()(const E &) const noexcept {
   }
 }
 
-} // namespace sched_flow::v2::execution
+} // namespace flow::execution

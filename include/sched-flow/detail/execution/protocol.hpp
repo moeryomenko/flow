@@ -11,7 +11,7 @@
 #include <utility>
 #include <variant>
 
-namespace sched_flow::v2::execution {
+namespace flow::execution {
 
 namespace detail {
 
@@ -451,4 +451,4 @@ inline constexpr bool sends_stopped =
     detail::count_signatures<set_stopped_t, completion_signatures_of_t<S, E>> !=
     0;
 
-} // namespace sched_flow::v2::execution
+} // namespace flow::execution

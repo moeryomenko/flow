@@ -3,6 +3,7 @@
 #include "hosted-parallel.hpp"
 #include "kernels.hpp"
 
+#include <sched-flow/detail/execution/wait-assist.hpp>
 #include <sched-flow/hosted.hpp>
 
 #include <algorithm>
@@ -21,7 +22,7 @@
 #include <sched.h>
 #endif
 
-namespace sched_flow::execution {
+namespace sched_flow::native_detail {
 namespace {
 namespace admission = cpu::admission;
 namespace workers = cpu::workers;
@@ -370,17 +371,30 @@ void hosted_parallel_access::disarm(void *context,
   agent.fabric.disarm_assist(agent.lane, event);
 }
 
-} // namespace sched_flow::execution
+} // namespace sched_flow::native_detail
+
+namespace flow::execution::detail {
+
+wait_assist hosted_wait_assist() noexcept {
+  using ::sched_flow::native_detail::current_agent;
+
+  using ::sched_flow::native_detail::hosted_parallel_access;
+
+  return {current_agent, hosted_parallel_access::help_or_arm,
+          hosted_parallel_access::disarm};
+}
+
+} // namespace flow::execution::detail
 
 namespace sched_flow::cpu::detail {
 
 auto kernel_access::hosted_domain(
-    execution::fixed_thread_pool const &pool) noexcept
+    native_detail::fixed_thread_pool const &pool) noexcept
     -> kernels::capabilities {
   return pool.impl_->domain;
 }
 
-auto kernel_access::hosted_publish(execution::fixed_thread_pool &pool,
+auto kernel_access::hosted_publish(native_detail::fixed_thread_pool &pool,
                                    workers::work const &work) noexcept
     -> workers::publication {
   return pool.impl_->fabric.publish(work, true);

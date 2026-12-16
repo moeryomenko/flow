@@ -22,7 +22,7 @@ using contention_fixture::clock_type;
 using contention_fixture::number;
 using cpu_fixture::unsupported;
 using sched_flow::queue_status;
-namespace ex = sched_flow::execution;
+namespace ex = sched_flow::native_detail;
 
 struct static_receiver {
   using receiver_concept = ex::receiver_t;

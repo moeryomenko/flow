@@ -1,4 +1,4 @@
-#include <sched-flow/v2/execution.hpp>
+#include <sched-flow/execution.hpp>
 
 #if defined(SCHED_FLOW_BENCH_POOL_SETTINGS)
 #include "../../src/execution/parallel-pool.hpp"
@@ -33,8 +33,8 @@
 
 namespace {
 
-namespace ex = sched_flow::v2::execution;
-namespace th = sched_flow::v2::this_thread;
+namespace ex = flow::execution;
+namespace th = flow::execution;
 using clock_type = std::chrono::steady_clock;
 
 #if defined(SCHED_FLOW_BENCH_POOL_SETTINGS)

@@ -20,7 +20,7 @@
 #error "The installed STATIC TIME test must compile without exceptions"
 #endif
 
-namespace ex = sched_flow::execution;
+namespace ex = sched_flow::native_detail;
 using namespace std::chrono_literals;
 
 namespace erased_test {

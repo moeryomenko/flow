@@ -1,5 +1,18 @@
-add_executable(sched-flow-hosted-example hosted.cpp)
-target_link_libraries(sched-flow-hosted-example PRIVATE sched_flow::core)
+# Preserve the C++23 native regression executables in resource-only builds.
+if(TARGET sched_flow::execution)
+  set(example_dir "${CMAKE_CURRENT_SOURCE_DIR}")
+  set(example_api sched_flow::execution)
+  set(example_hosted sched_flow::execution_hosted)
+  set(example_runtime sched_flow::execution_runtime)
+else()
+  set(example_dir "${PROJECT_SOURCE_DIR}/tests/native-examples")
+  set(example_api sched_flow::core sched_flow::hosted)
+  set(example_hosted sched_flow::core)
+  set(example_runtime sched_flow::runtime)
+endif()
+
+add_executable(sched-flow-hosted-example "${example_dir}/hosted.cpp")
+target_link_libraries(sched-flow-hosted-example PRIVATE ${example_hosted})
 set_target_properties(sched-flow-hosted-example PROPERTIES
   CXX_EXTENSIONS OFF
   CXX_SCAN_FOR_MODULES OFF
@@ -11,16 +24,16 @@ target_compile_options(sched-flow-hosted-example PRIVATE
 )
 
 foreach(example IN ITEMS pipe scheduling managed)
-  if(example STREQUAL "managed" AND NOT TARGET sched_flow::runtime)
+  if(example STREQUAL "managed" AND NOT TARGET ${example_runtime})
     continue()
   endif()
   set(target "sched-flow-${example}-example")
-  add_executable("${target}" "${example}.cpp")
+  add_executable("${target}" "${example_dir}/${example}.cpp")
   set_target_properties("${target}" PROPERTIES CXX_EXTENSIONS OFF CXX_SCAN_FOR_MODULES OFF)
   if(example STREQUAL "managed")
-    target_link_libraries("${target}" PRIVATE sched_flow::runtime)
+    target_link_libraries("${target}" PRIVATE ${example_runtime})
   else()
-    target_link_libraries("${target}" PRIVATE sched_flow::core sched_flow::hosted)
+    target_link_libraries("${target}" PRIVATE ${example_api})
   endif()
   if(BUILD_TESTING)
     add_test(NAME "${target}" COMMAND "${target}")

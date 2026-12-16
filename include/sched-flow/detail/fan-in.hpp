@@ -6,7 +6,7 @@
 #include <cassert>
 #include <cstdint>
 
-namespace sched_flow::execution {
+namespace sched_flow::native_detail {
 
 namespace detail {
 
@@ -150,7 +150,7 @@ struct fan_control<S, R, std::index_sequence<I...>>
   template <std::size_t J>
   using Operation = connect_result_t<Child<J>, Input<J>>;
   using Token =
-      decltype(get_stop_token(execution::get_env(std::declval<R &>())));
+      decltype(get_stop_token(native_detail::get_env(std::declval<R &>())));
   using Callback = stop_callback_for_t<Token, request_child_stop>;
 
   static constexpr auto nested_storage = [] {
@@ -169,7 +169,7 @@ struct fan_control<S, R, std::index_sequence<I...>>
         routes{fan_route<fan_control, I>{this}...} {
     (std::get<I>(children).emplace(
          fan_initializer{[&]() noexcept(nothrow_routed_sender<Child<I>, Env>) {
-           return execution::connect(
+           return native_detail::connect(
                std::forward<S>(source).template get<I + 2>(),
                Input<I>{
                    &std::get<I>(routes),
@@ -177,19 +177,19 @@ struct fan_control<S, R, std::index_sequence<I...>>
                                                   true>});
          }}),
      ...);
-    this->register_retirement(execution::get_env(this->receiver));
+    this->register_retirement(native_detail::get_env(this->receiver));
   }
 
   Env input_env() const noexcept {
     return with_held_scopes(
         scope_retirement, [&]() noexcept -> fan_stop_env<env_of_t<R>> {
-          return {{stop.get_token()}, execution::get_env(receiver)};
+          return {{stop.get_token()}, native_detail::get_env(receiver)};
         });
   }
 
   void start() noexcept {
     callback.emplace(
-        get_stop_token(execution::get_env(receiver)),
+        get_stop_token(native_detail::get_env(receiver)),
         request_child_stop{this, [](void *state) noexcept {
                              auto &control = *static_cast<fan_control *>(state);
                              [[maybe_unused]] auto active = control.pin();
@@ -197,12 +197,12 @@ struct fan_control<S, R, std::index_sequence<I...>>
                            }});
     if (stop.stop_requested()) {
       callback.reset();
-      execution::set_stopped(std::move(receiver));
+      native_detail::set_stopped(std::move(receiver));
 
       return;
     }
 
-    (execution::start(engaged_fan_slot(std::get<I>(children))), ...);
+    (native_detail::start(engaged_fan_slot(std::get<I>(children))), ...);
     arrive(); // Retire the separate start obligation after every start returns.
   }
 
@@ -275,21 +275,21 @@ struct fan_control<S, R, std::index_sequence<I...>>
           [&](auto &error) noexcept {
             if constexpr (!std::same_as<std::remove_cvref_t<decltype(error)>,
                                         no_fan_error>) {
-              execution::set_error(std::move(receiver), std::move(error));
+              native_detail::set_error(std::move(receiver), std::move(error));
             }
           },
           errors);
 
       return;
     case Outcome::stopped:
-      execution::set_stopped(std::move(receiver));
+      native_detail::set_stopped(std::move(receiver));
 
       return;
     case Outcome::value:
       if constexpr (Plan::has_value) {
         std::apply(
             [&](auto &...args) noexcept {
-              execution::set_value(std::move(receiver), std::move(args)...);
+              native_detail::set_value(std::move(receiver), std::move(args)...);
             },
             std::tuple_cat(std::apply(
                 [](auto &...args) noexcept { return std::tie(args...); },
@@ -366,12 +366,12 @@ template <class R>
 concept nothrow_fan_callback =
     std::is_nothrow_constructible_v<
         stop_callback_for_t<decltype(get_stop_token(
-                                execution::get_env(std::declval<R &>()))),
+                                native_detail::get_env(std::declval<R &>()))),
                             request_child_stop>,
-        decltype(get_stop_token(execution::get_env(std::declval<R &>()))),
+        decltype(get_stop_token(native_detail::get_env(std::declval<R &>()))),
         request_child_stop> &&
     std::destructible<stop_callback_for_t<
-        decltype(get_stop_token(execution::get_env(std::declval<R &>()))),
+        decltype(get_stop_token(native_detail::get_env(std::declval<R &>()))),
         request_child_stop>>;
 
 template <class Policy, class Child, class Data, class R>
@@ -402,7 +402,8 @@ struct when_all_t : detail::fan_factory<when_all_t> {
     using Control =
         detail::fan_control<S, std::remove_cvref_t<R>, detail::fan_indices<S>>;
     if constexpr (detail::static_storage_env<env_of_t<R>>) {
-      auto &storage = detail::get_static_storage(execution::get_env(receiver));
+      auto &storage =
+          detail::get_static_storage(native_detail::get_env(receiver));
 
       return detail::static_state_operation<Control>(
           storage.template construct<Control>(false, std::forward<S>(source),
@@ -443,4 +444,4 @@ public:
 
 inline constexpr when_all_with_variant_t when_all_with_variant{};
 
-} // namespace sched_flow::execution
+} // namespace sched_flow::native_detail

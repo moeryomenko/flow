@@ -1,4 +1,4 @@
-#include <sched-flow/sync_wait.hpp>
+#include <sched-flow/detail/native-wait.hpp>
 
 #include <cstdlib>
 #include <exception>
@@ -11,8 +11,8 @@
 #include <utility>
 #include <variant>
 
-namespace ex = sched_flow::execution;
-namespace wait = sched_flow::this_thread;
+namespace ex = sched_flow::native_detail;
+namespace wait = sched_flow::wait_detail;
 
 namespace {
 

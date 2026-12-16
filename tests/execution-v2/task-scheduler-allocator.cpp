@@ -1,4 +1,4 @@
-#include <sched-flow/v2/execution.hpp>
+#include <sched-flow/execution.hpp>
 
 #include "custom-stop.hpp"
 
@@ -23,7 +23,7 @@
 
 namespace {
 
-namespace ex = sched_flow::v2::execution;
+namespace ex = flow::execution;
 namespace fixture = execution_test;
 
 using schedule_sender =

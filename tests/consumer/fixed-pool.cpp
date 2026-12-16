@@ -10,7 +10,7 @@
 #include <utility>
 
 namespace {
-namespace ex = sched_flow::execution;
+namespace ex = sched_flow::native_detail;
 using sched_flow::inplace_stop_source;
 using sched_flow::inplace_stop_token;
 

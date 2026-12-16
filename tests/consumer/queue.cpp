@@ -12,7 +12,7 @@
 
 namespace {
 
-namespace ex = sched_flow::execution;
+namespace ex = sched_flow::native_detail;
 using sched_flow::bounded_queue;
 using sched_flow::queue_delivery_cause;
 using sched_flow::queue_delivery_error;

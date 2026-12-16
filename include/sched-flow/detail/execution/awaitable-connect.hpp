@@ -9,7 +9,7 @@
 #include <type_traits>
 #include <utility>
 
-namespace sched_flow::v2::execution::detail {
+namespace flow::execution::detail {
 
 template <class S, class R> struct awaitable_operation {
   using operation_state_concept = operation_state_tag;
@@ -86,4 +86,4 @@ awaitable_operation<S, R> connect_awaitable(S source, R receiver) {
                                 std::move(error));
 }
 
-} // namespace sched_flow::v2::execution::detail
+} // namespace flow::execution::detail

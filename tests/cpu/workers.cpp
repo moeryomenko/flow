@@ -3651,7 +3651,7 @@ struct allocation_probe {
 };
 
 struct allocation_receiver {
-  using receiver_concept = sched_flow::execution::receiver_t;
+  using receiver_concept = sched_flow::native_detail::receiver_t;
   allocation_probe *probe;
   bool *busy;
   void set_value() && noexcept {
@@ -3661,8 +3661,9 @@ struct allocation_receiver {
     probe->done.release();
   }
   void set_stopped() && noexcept { std::abort(); }
-  void set_error(sched_flow::execution::fixed_pool_error error) && noexcept {
-    check(error == sched_flow::execution::fixed_pool_error::busy);
+  void
+  set_error(sched_flow::native_detail::fixed_pool_error error) && noexcept {
+    check(error == sched_flow::native_detail::fixed_pool_error::busy);
 
     *busy = true;
   }
@@ -3672,7 +3673,7 @@ void idle_hosted_remote_collection() {
 #if defined(__linux__)
   namespace mem = sched_flow::memory;
 
-  namespace ex = sched_flow::execution;
+  namespace ex = sched_flow::native_detail;
 
   check(mem::current_worker_resource() == nullptr);
 
@@ -3817,8 +3818,9 @@ void hosted_resource_lifetime() {
 #if defined(__linux__)
   auto resource = std::make_shared<sched_flow::memory::worker_resource>();
   std::array resources{resource};
-  sched_flow::execution::fixed_thread_pool pool{
-      1, 1, sched_flow::execution::fixed_pool_placement::portable, resources};
+  sched_flow::native_detail::fixed_thread_pool pool{
+      1, 1, sched_flow::native_detail::fixed_pool_placement::portable,
+      resources};
 
   check(!resource->bind());
 

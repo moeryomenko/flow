@@ -13,7 +13,7 @@
 #include <oneapi/tbb/version.h>
 #else
 #include <sched-flow/hosted.hpp>
-#include <sched-flow/sync_wait.hpp>
+#include <sched-flow/detail/native-wait.hpp>
 #endif
 
 namespace {
@@ -78,13 +78,13 @@ public:
   explicit executor(unsigned workers) : pool_{workers, workers} {}
   template <typename Body>
   result execute(Body body, cf::clock_type::time_point deadline) {
-    namespace ex = sched_flow::execution;
+    namespace ex = sched_flow::native_detail;
 
     for (;;) {
       try {
         auto source = ex::then(ex::schedule(pool_.get_scheduler()), body);
 
-        auto completed = sched_flow::this_thread::sync_wait(std::move(source));
+        auto completed = sched_flow::wait_detail::sync_wait(std::move(source));
         if (!completed)
           throw std::runtime_error("hosted schedule stopped");
 
@@ -106,7 +106,7 @@ public:
   static void write_library() {}
 
 private:
-  sched_flow::execution::fixed_thread_pool pool_;
+  sched_flow::native_detail::fixed_thread_pool pool_;
 };
 #endif
 

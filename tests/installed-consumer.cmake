@@ -39,6 +39,14 @@ endif()
 if(DEFINED execution_example_source)
   file(COPY_FILE "${execution_example_source}"
     "${work_dir}/${consumer_directory}/example.cpp")
+  cmake_path(GET execution_example_source PARENT_PATH public_example_dir)
+  file(COPY "${public_example_dir}/pipe.cpp" "${public_example_dir}/scheduling.cpp"
+    "${public_example_dir}/hosted.cpp"
+    DESTINATION "${work_dir}/${consumer_directory}/examples")
+  if(expect_runtime)
+    file(COPY "${public_example_dir}/managed.cpp"
+      DESTINATION "${work_dir}/${consumer_directory}/examples")
+  endif()
 endif()
 if(DEFINED execution_replacement_source)
   file(COPY_FILE "${execution_replacement_source}"

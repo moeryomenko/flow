@@ -10,7 +10,7 @@
 #include <type_traits>
 #include <utility>
 
-namespace sched_flow::v2::execution {
+namespace flow::execution {
 
 namespace detail {
 
@@ -597,4 +597,4 @@ struct unstoppable_adaptor : sender_adaptor_closure<unstoppable_adaptor> {
 
 inline constexpr detail::unstoppable_adaptor unstoppable{};
 
-} // namespace sched_flow::v2::execution
+} // namespace flow::execution

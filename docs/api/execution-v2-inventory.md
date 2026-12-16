@@ -1,20 +1,18 @@
 # C++26 execution clause inventory
 
-This inventory uses the N5050 `[execution.syn]` together with the clauses that
-define the behavior of each declaration. The reviewed source revision is
-`49faf5b4905267d00804621832a60bdf8a441ef5`. Implemented rows have scoped coverage in the execution CTest fixtures.
-The listed checks also describe acceptance criteria, including negative
-cases that remain open. A test ID in a planned row identifies coverage to
-add. Full clause qualification is a separate milestone.
+The C++26 baseline is WG21 N5050, the June 2026 text used for the C++26
+DIS. The source pin is `8ab1a9b574d97fea3809a2885c7f41f5d60b93f6`
+(`n5050`). This inventory concerns the unified migration against Sched-Flow
+`81851890b0ed93e469f07634f4d9dcba06c753b6`. Existing P-series IDs identify
+the original clause checks. Test names and open requirements below describe
+the migration evidence. [Pinned source](https://github.com/cplusplus/draft/blob/8ab1a9b574d97fea3809a2885c7f41f5d60b93f6/source/exec.tex) · [Editors’ report](https://www.open-std.org/jtc1/sc22/wg21/docs/papers/2026/n5051.html)
 
-- Standard `std::execution` names use `sched_flow::v2::execution`.
-- The synchronous consumers use `sched_flow::v2::this_thread`.
-- The execution query, environment and stop vocabulary from `std` uses
-  `sched_flow::v2::execution`. Platform execution policies keep their standard spelling.
-- Header locations are relative to `include/sched-flow/`. Source paths are relative to the repository.
-
-[Pinned source](https://github.com/cplusplus/draft/blob/n5050/source/exec.tex)
-· [Editor's report](https://open-std.org/JTC1/SC22/WG21/docs/papers/2026/n5051.html)
+- Standard execution, environment and stop vocabulary uses `flow::execution`.
+- Both `std::this_thread` wait CPOs map to `flow::execution`.
+- Standard execution policies and policy traits are imported by identity.
+  No vendor sender or receiver type identity is claimed.
+- Header locations are relative to `include/sched-flow/`. Source paths are
+  relative to the repository.
 
 | Clause | Spelling | Implementation | Compile checks | Behavior checks | Status | Deviation |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -94,8 +92,9 @@ add. Full clause qualification is a separate milestone.
 | exec.par.scheduler | `parallel_scheduler`, `get_parallel_scheduler` | detail/execution/parallel-scheduler.hpp | P16-M8 scheduler and queries | P16-M8 concurrent submission | Partial | The default resource uses bounded hosted workers. Empty shapes and borrowed lvalues follow the portable adaptor rules in the API reference. See LWG 4657 for inline error delivery and the one-environment fallback. |
 | exec.parschedrepl | `parallel_scheduler_replacement::{receiver_proxy, bulk_item_receiver_proxy, parallel_scheduler_backend, query_parallel_scheduler_backend}` | detail/execution/parallel-backend.hpp, src/execution/parallel-scheduler.cpp, src/execution/parallel-pool.cpp | P16-M8 backend and proxy requirements | P16-M8 replacement lifetime | Implemented | Verified static linking and independent replacement process on Linux. |
 | stoptoken | `never_stop_token`, `inplace_stop_source`, `inplace_stop_token`, `inplace_stop_callback`, `stoppable_token`, `unstoppable_token`, `stop_callback_for_t` | detail/execution/queries.hpp | P02 native and shared token requirements, P03 invalid token | P11 callbacks and retirement | Implemented | — |
-| Sched-Flow resources | `enqueue`, `as_scheduler` | `execution/hosted.hpp`, `execution/runtime.hpp` | P03 unsupported resources and P06 query pairs | P07–P09 native outcomes | Implemented | The ordinary loop qualifies. Pool and I/O expose ordinary senders. Linux fixtures hold the actual publication gates and check one native call, its exact busy enum and its inline delivery agent. |
-| Sched-Flow resources | `submit_flow` | `execution/runtime.hpp` | P03 consuming connect only | P10 effects, cancellation and report lifetime | Partial | On a supported native host. General user-defined stop callback implementations are outside the race evidence. |
+| Sched-Flow resources | `fixed_thread_pool`, `enqueue`, `as_scheduler` | `execution/hosted.hpp`, `execution/runtime.hpp` | `execution.consumer.hosted-pool`: task and vector are schedulers with unified senders and no claimed error or stopped completion scheduler | `execution.consumer.hosted-pool`: direct schedule, starts_on, then, wait and one-worker nested waits. `sched-flow.execution.hosted` and `sched-flow.execution.runtime`: inline rejection, typed errors, cancellation, concurrent delivery and terminal-entry destruction. | Partial | Explicit adapters share the existing resource storage. Read the completion-scheduler consistency issue and native dependencies below. |
+| Sched-Flow resources | `submit_flow` | `execution/runtime.hpp` | `sched-flow.execution.runtime`: consuming connect, invalid stop query, conditional noexcept | `sched-flow.execution.runtime`: lazy admission, rejection, report and lease ownership, cancellation and early terminal delivery. The installed managed example uses an actual public pipeline. | Partial | Custom stop implementations require the documented callback contract. The source holds submission views until the native start call returns. |
+| Sched-Flow resources | `get_memory_resource`, `with_memory_resource`, `schedule_with_resource` | `execution/memory.hpp` | `execution.consumer.memory-resource`: unified environment queries and typed schedule | `execution.consumer.memory-resource`: allocator identity, nested environment lookup and completion-scheduler forwarding. | Implemented for the listed bindings | Native C++23 memory helpers are still used by legacy consumers and fixtures. |
 
 ## Awaitable discovery
 
@@ -120,13 +119,31 @@ of the library contract.
 
 ## Subsequent corrections and open wording
 
+P3826R5 and the Croydon execution changes are incorporated in N5050.
+The June Brno wording delta was checked against `n5054`
+(`45b03900ecb77e8964ba0c8e5ae1063387c2b7de`). The editor identifies N5054
+as the C++29 working draft. Brno applied P4258R0 to that working draft.
+Its two execution corrections are covered here. The other changes in
+`exec.tex` between these pins fix the two-argument `let-env`, use the
+receiver environment in the `when_all` example, supply the missing
+`set_value` transform argument for `stopped_as_optional`, and remove
+unrelated exception text from the run-loop scheduler identity requirement.
+[Croydon report](https://www.open-std.org/jtc1/sc22/wg21/docs/papers/2026/n5047.html) · [Brno report](https://www.open-std.org/jtc1/sc22/wg21/docs/papers/2026/n5055.html) · [Brno motions](https://www.open-std.org/jtc1/sc22/wg21/docs/papers/2026/p4258r0.html)
+
+| Brno correction | Requirement | Evidence |
+| --- | --- | --- |
+| [LWG 4359](https://cplusplus.github.io/LWG/issue4359) | A promise supplied to `as_awaitable` must be an lvalue. | `sched-flow.execution.coroutine` checks that an lvalue is accepted and a prvalue is rejected. The implementation uses a promise lvalue parameter. |
+| [LWG 4568](https://cplusplus.github.io/LWG/issue4568) | Query the spawned child in `env<>` so dependent children can bind their environment. | `sched-flow.execution.scope` checks a child that needs a query, rejects it in isolation, supplies the query to `spawn_future` and verifies the result and join. |
+
 | Item | Scope | Disposition |
 | --- | --- | --- |
-| [LWG 4657](https://cplusplus.github.io/LWG/issue4657) | Completion scheduler fallback and schedule-sender attributes | Open. The ordinary loop adapter uses its scheduler as attributes. The value and stopped queries agree with or without an environment. The error query is absent with zero environments. With any one environment it falls back to the same loop scheduler on both sides. The legacy leaf declares its error alternative, and that outcome is unreachable. The pool leaves expose empty attributes because native rejection can complete inline. |
+| [LWG 4657](https://cplusplus.github.io/LWG/issue4657) | Completion scheduler fallback and schedule-sender attributes | Open. The ordinary loop adapter uses its scheduler as attributes. The value and stopped queries agree with or without an environment. The error query is absent with zero environments. With any one environment it falls back to the same loop scheduler on both sides. The legacy leaf declares its error alternative, and that outcome is unreachable. The public pool and I/O schedulers and their schedule senders agree on successful placement. Both suppress fallback for error and stopped because rejection may be inline. This safety choice differs from the literal nonempty-pack fallback. The installed hosted-pool consumer checks both sides. |
 | N5050 `[exec.run.loop.types]` | Conditional stopped signature and stopped scheduler attribute | With an unstoppable environment the named loop advertises value only. Its explicit stopped scheduler query is unavailable with that environment. The general nonempty-pack fallback can still return the scheduler. |
 | N5050 `[exec.run.loop.types]/6, /10.2` | Stop lookup on the receiver itself versus its environment | The signature rule uses `stop_token_of_t<E>`. The execution example calls `get_stop_token(REC(o))`. The project calls `get_stop_token(get_env(REC(o)))` so receivers that publish stop through their environment get the behavior described by their signatures. |
-| N5050 `[exec.sync.wait]` and `[exec.sync.wait.var]` | Domain lookup on a sender with empty attributes | The pinned dispatch expression refers directly to the result type of a completion-domain query. For `get_completion_domain<set_value_t>(get_env(just(42)), wait_environment{})`, the query is unavailable. The project selects `default_domain` in this case so that the installed `just` pipeline can use both waits. |
-| N5050 `[exec.when.all]/2` | Zero children | The pinned overload rejects a zero-length pack. The project supports empty success as required by the execution project contract. |
+| N5050 `[exec.sync.wait]` and `[exec.sync.wait.var]` | Domain lookup on a sender with empty attributes | The pinned dispatch expression refers directly to the result type of a completion-domain query. For `get_completion_domain<set_value_t>(get_env(just(42)), wait_environment{})`, the query is unavailable. The project selects `default_domain` when the query expression is unavailable. This is a documented extension for ordinary unattributed senders, including `just` and third-party leaves. When the query is available, both CPOs dispatch the original sender using its domain type and the wait environment. `sched-flow.execution.algorithms` checks both domain overrides, environment-aware precedence, wrong result types, absent queries, stopped and multiple value alternatives. |
+| N5050 `[exec.sync.wait.var]/1–4` | Variant result wording | The alias applied to `decltype(into_variant(sndr))` in the literal wording introduces an extra variant and tuple layer. This implementation computes the result from the original sender alternatives, matching the result description in paragraph 4. Tests check the actual tuple alternatives. An accepted wording resolution was not identified. |
+| N5050 `[exec.sync.wait]/5`, `[exec.sync.wait.var]/2` | Mandates versus constraints | The selected wait overload diagnoses invalid results. Installed probes CONTROL, NO_VALUE, MULTIPLE, BAD_RESULT and BAD_VARIANT check success and the specific mandate diagnostics. The algorithms test exercises both valid overrides. |
+| N5050 `[exec.when.all]/2` | Zero children | Both adaptors reject an empty pack. The fan-in test checks both negative expressions and the replacement empty success via `just()` with receiver destruction. |
 | N5050 `[exec.bulk]/5, /9.1.1.3` | Empty chunk | The default action constructs the range [0, shape). The explicit range rule requires that each invocation have begin less than end. The project skips the call at zero. |
 | N5050 `[exec.spawn.future]/12` | State destruction during early observer cancellation | The pinned wording calls destroy while the child can still run. The project retires the observer and retains child storage until its terminal signal. |
 | N5050 `[exec.scope.concepts]/5.3.3` and `[exec.scope.counting]/7` | Completion signatures of `counting_scope::token::wrap` | Wrapping `run_loop::schedule()` in `env<>` adds stopped because the counting scope supplies a stoppable token. The project follows the counting-scope requirement to implement stop-when. |
@@ -135,3 +152,18 @@ of the library contract.
 
 Exposition-only names such as `receiver-of`, `sender-to`, `type-list`,
 `queryable`, and `single-sender` describe internal constraints and behavior.
+
+
+## Remaining native dependencies
+
+| Surface | Disposition and reproducer |
+| --- | --- |
+| Native hosted and managed scheduling, wait assistance and replacement backend | The bindings reuse the C++23 worker fabric and run-loop queue. The bounded portable host pool can assist nested waits using its existing worker. The assistance used by the default parallel backend is exercised by `sched-flow.execution.parallel-backend.nested*`, with the exact native symbols wrapped for fault injection. |
+| Files, sockets and runtime | Private resource contracts opt into `enable_sender` and lower in the completion domain. The installed resources test checks consuming connection, absent native signature aliases, stop and exactly one terminal signal on invalid handles. Runtime transform and quiescence have compile checks. The provider continues to own I/O storage, submission and retirement. |
+| Vector dispatch | The installed hosted-pool test checks typed registration rejection and dispatch discovery. Native kernel tests exercise supported hardware. |
+| Queue, cleanup, time, handoff, split, STATIC and erasure | The installed extensions test covers scheduled push/pop, pre-stop, allocator forwarding, typed failure cleanup, timer advancement, replay, erasure, busy storage and short storage. Native state machines remain shared. The public counting scopes replace native nesting. Checked self-join remains a native facility. |
+| Signal scheduling and transport | The optional signal consumer uses the exact receiver and checks credit exhaustion, rearm and rejection of arbitrary receivers. The compiled signal start remains native. Transport retains its resource contract. |
+
+The extension header is a project binding outside the C++26 synopsis.
+The native machinery also remains available to C++23 regression fixtures.
+The legacy names in the historical API notes are not migration targets.

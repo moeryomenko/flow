@@ -7,7 +7,7 @@
 #include <optional>
 #include <variant>
 
-namespace sched_flow::execution {
+namespace sched_flow::native_detail {
 
 namespace detail {
 
@@ -31,25 +31,25 @@ template <class Domain> struct domain_environment {
 
 template <class Channel, class Child>
 concept let_has_scheduler = requires(const Child &child) {
-  get_completion_scheduler<Channel>(execution::get_env(child));
+  get_completion_scheduler<Channel>(native_detail::get_env(child));
 };
 
 template <class Child>
 concept let_has_domain =
-    requires(const Child &child) { get_domain(execution::get_env(child)); };
+    requires(const Child &child) { get_domain(native_detail::get_env(child)); };
 
 template <class Channel, class Child>
   requires let_has_scheduler<Channel, Child>
 constexpr auto let_environment(const Child &child) noexcept {
   return scheduler_environment{
-      get_completion_scheduler<Channel>(execution::get_env(child))};
+      get_completion_scheduler<Channel>(native_detail::get_env(child))};
 }
 
 template <class Channel, class Child>
   requires(!let_has_scheduler<Channel, Child> && let_has_domain<Child>)
 constexpr auto let_environment(const Child &child) noexcept(
-    noexcept(domain_environment{get_domain(execution::get_env(child))})) {
-  return domain_environment{get_domain(execution::get_env(child))};
+    noexcept(domain_environment{get_domain(native_detail::get_env(child))})) {
+  return domain_environment{get_domain(native_detail::get_env(child))};
 }
 
 template <class Channel, class Child>
@@ -139,27 +139,30 @@ struct child_output_receiver<Env, completion_signatures<Sigs...>> {
 
   Env get_env() const noexcept { return table->environment(state); }
 
+  template <class Signature>
+  static constexpr bool accepts = (std::same_as<Signature, Sigs> || ...);
+
   template <class Channel, class... Args>
-    requires(std::same_as<Channel(Args &&...), Sigs> || ...)
+    requires accepts<Channel(Args &&...)>
   void complete(Args &&...args) noexcept {
     static_cast<const completion_route<Channel(Args && ...)> &>(*table).deliver(
         state, std::forward<Args>(args)...);
   }
 
   template <class... Args>
-    requires(std::same_as<set_value_t(Args &&...), Sigs> || ...)
+    requires accepts<set_value_t(Args &&...)>
   void set_value(Args &&...args) && noexcept {
     complete<set_value_t>(std::forward<Args>(args)...);
   }
 
   template <class Error>
-    requires(std::same_as<set_error_t(Error &&), Sigs> || ...)
+    requires accepts<set_error_t(Error &&)>
   void set_error(Error &&error) && noexcept {
     complete<set_error_t>(std::forward<Error>(error));
   }
 
   void set_stopped() && noexcept
-    requires(std::same_as<set_stopped_t(), Sigs> || ...)
+    requires accepts<set_stopped_t()>
   {
     complete<set_stopped_t>();
   }
@@ -185,8 +188,8 @@ concept routed_sender = requires {
 template <class Child, class Env>
 concept nothrow_routed_sender = requires {
   {
-    execution::connect(std::declval<Child>(),
-                       std::declval<input_receiver_t<Child, Env>>())
+    native_detail::connect(std::declval<Child>(),
+                           std::declval<input_receiver_t<Child, Env>>())
   } noexcept;
 };
 
@@ -210,15 +213,15 @@ template <class F, class Env, class... Args> struct let_branch {
   using Operation = connect_result_t<let_sender_t<F, Args...>, Receiver>;
   static constexpr bool nothrow =
       std::is_nothrow_constructible_v<Arguments, Args...> &&
-      noexcept(execution::connect(
+      noexcept(native_detail::connect(
           std::invoke(std::declval<F>(),
                       std::declval<std::decay_t<Args> &>()...),
           std::declval<Receiver>()));
 
   let_branch(F &callable, Receiver receiver, Args... args) noexcept(nothrow)
       : arguments(std::forward<Args>(args)...),
-        operation(execution::connect(std::apply(std::move(callable), arguments),
-                                     std::move(receiver))) {}
+        operation(native_detail::connect(
+            std::apply(std::move(callable), arguments), std::move(receiver))) {}
 
   Arguments arguments;
   Operation operation;
@@ -334,10 +337,10 @@ struct let_control : child_control_lifetime<let_control<Selected, Child, F, R>,
         receiver(std::forward<Receiver>(downstream)),
         callable(std::forward<Data>(function)),
         local(let_environment<Selected>(source)),
-        predecessor(execution::connect(
+        predecessor(native_detail::connect(
             std::forward<Child>(source),
             Input{this, &Input::template routes_for<let_control, true>})) {
-    this->register_retirement(execution::get_env(receiver));
+    this->register_retirement(native_detail::get_env(receiver));
   }
 
   auto input_env() const noexcept -> InputEnv {
@@ -365,14 +368,14 @@ struct let_control : child_control_lifetime<let_control<Selected, Child, F, R>,
             std::in_place_type<Branch>, callable,
             Output{this, &Output::template routes_for<let_control>},
             std::forward<Args>(args)...);
-        execution::start(std::get_if<Branch>(&branches)->operation);
+        native_detail::start(std::get_if<Branch>(&branches)->operation);
       });
     } else {
       finish<Channel>(std::forward<Args>(args)...);
     }
   }
 
-  void start() noexcept { execution::start(predecessor); }
+  void start() noexcept { native_detail::start(predecessor); }
 
   [[no_unique_address]] child_retirement_t<env_of_t<R>> retirement;
   R receiver;
@@ -393,7 +396,7 @@ public:
   template <class F, class Child>
   static constexpr auto get_attrs(const F &, const Child &child) noexcept {
     // The replacement is connected in the eventual receiver environment.
-    return completion_attrs<env_of_t<Child>>{{execution::get_env(child)}};
+    return completion_attrs<env_of_t<Child>>{{native_detail::get_env(child)}};
   }
 
   template <sender S, sender_capture F>
@@ -455,7 +458,7 @@ public:
                                 std::remove_cvref_t<sender_part_t<S, 1>>,
                                 std::remove_cvref_t<R>>;
     if constexpr (static_storage_env<env_of_t<R>>) {
-      auto &storage = get_static_storage(execution::get_env(receiver));
+      auto &storage = get_static_storage(native_detail::get_env(receiver));
 
       return static_state_operation<Control>(
           storage.template construct<Control>(
@@ -487,4 +490,4 @@ inline constexpr let_value_t let_value{};
 inline constexpr let_error_t let_error{};
 inline constexpr let_stopped_t let_stopped{};
 
-} // namespace sched_flow::execution
+} // namespace sched_flow::native_detail

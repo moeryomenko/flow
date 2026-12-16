@@ -69,14 +69,14 @@ class ContextTests(Fixture):
                 self.assertIn(f"-std={standard}", flags)
 
     def test_execution_headers_use_the_public_dialect(self):
-        legacy = Path("include/sched-flow/execution.hpp")
+        legacy = Path("include/sched-flow/detail/native-execution.hpp")
         legacy_tu = "/src/tests/execution/execution.cpp"
         options, flags = DRIVER["context_for"](legacy, {legacy_tu}, None)
         self.assertEqual(options, ["--tu", legacy_tu])
         self.assertIsNone(flags)
         for header in (
-            "v2/execution.hpp",
-            "v2/execution/hosted.hpp",
+            "execution.hpp",
+            "execution/hosted.hpp",
             "detail/execution/scheduler.hpp",
         ):
             with self.subTest(header=header):
@@ -84,6 +84,12 @@ class ContextTests(Fixture):
                     Path("include/sched-flow") / header, set(), None
                 )
                 self.assertIn("-std=c++26", flags)
+
+    def test_scheduler_reference_uses_installed_package_context(self):
+        _, flags = DRIVER["context_for"](
+            Path("benchmarks/cpu-workloads/scheduler_reference.cpp"), set(), None
+        )
+        self.assertIn('-DSCHED_FLOW_REFERENCE_VERSION="installed-package"', flags)
 
     def test_duplicates_and_order(self):
         other = self.root / "other"

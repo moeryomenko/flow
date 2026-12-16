@@ -1,4 +1,4 @@
-#include <sched-flow/v2/execution.hpp>
+#include <sched-flow/execution.hpp>
 
 #include <concepts>
 #include <stop_token>
@@ -9,7 +9,7 @@
 
 namespace {
 
-namespace ex = sched_flow::v2::execution;
+namespace ex = flow::execution;
 using loop_scheduler = decltype(std::declval<ex::run_loop &>().get_scheduler());
 
 enum class error_reason { rejected };

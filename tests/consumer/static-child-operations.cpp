@@ -16,7 +16,7 @@ extern bool fail_ordinary_allocation;
 
 namespace {
 
-namespace ex = sched_flow::execution;
+namespace ex = sched_flow::native_detail;
 
 void check(bool condition) {
   if (!condition) {

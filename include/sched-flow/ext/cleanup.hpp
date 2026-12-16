@@ -1,6 +1,6 @@
 #pragma once
 
-#include <sched-flow/execution.hpp>
+#include <sched-flow/detail/native-execution.hpp>
 
 #include <atomic>
 #include <exception>
@@ -15,8 +15,8 @@ namespace sched_flow::ext {
 
 namespace detail {
 
-namespace ex = execution;
-namespace core = execution::detail;
+namespace ex = native_detail;
+namespace core = native_detail::detail;
 
 struct stop_override {
   constexpr never_stop_token query(get_stop_token_t) const noexcept {
@@ -577,7 +577,7 @@ struct resource_control
 struct write_env_t {
   using nonthrowing_connection = void;
 
-  template <execution::sender S, detail::core::sender_capture Env>
+  template <native_detail::sender S, detail::core::sender_capture Env>
     requires detail::core::sender_capture<S>
   constexpr auto operator()(S &&source, Env &&env) const
       noexcept(noexcept(detail::core::make_sender(*this, std::forward<Env>(env),
@@ -592,20 +592,20 @@ struct write_env_t {
                 detail::cleanup_input<detail::part_t<S, 2>,
                                       detail::overridden_env<S, Env>>
   using signatures_for_env =
-      execution::completion_signatures_of_t<detail::part_t<S, 2>,
-                                            detail::overridden_env<S, Env>>;
+      native_detail::completion_signatures_of_t<detail::part_t<S, 2>,
+                                                detail::overridden_env<S, Env>>;
 
   template <class S, class R>
-    requires execution::receiver_of<
-                 R, signatures_for_env<S, execution::env_of_t<R>>> &&
+    requires native_detail::receiver_of<
+                 R, signatures_for_env<S, native_detail::env_of_t<R>>> &&
              detail::core::sender_capture<detail::part_t<S, 1>> &&
-             (!detail::core::static_storage_env<execution::env_of_t<R>> ||
+             (!detail::core::static_storage_env<native_detail::env_of_t<R>> ||
               (std::is_nothrow_constructible_v<std::remove_cvref_t<R>, R> &&
                std::is_nothrow_constructible_v<
                    std::remove_cvref_t<detail::part_t<S, 1>>,
                    detail::part_t<S, 1>>))
   static auto connect(S &&source, R &&receiver) noexcept(
-      detail::core::static_storage_env<execution::env_of_t<R>>) {
+      detail::core::static_storage_env<native_detail::env_of_t<R>>) {
     using Control = detail::write_env_control<S, std::remove_cvref_t<R>>;
 
     return detail::connect_control<Control>(std::forward<S>(source),
@@ -616,7 +616,7 @@ struct write_env_t {
 inline constexpr write_env_t write_env{};
 
 struct unstoppable_t {
-  template <execution::sender S>
+  template <native_detail::sender S>
   constexpr auto operator()(S &&source) const noexcept(
       noexcept(write_env(std::forward<S>(source), detail::stop_override{})))
       -> decltype(write_env(std::forward<S>(source), detail::stop_override{})) {
@@ -639,7 +639,7 @@ inline constexpr finally_always_t finally_always{};
 struct with_resource_t {
   using nonthrowing_connection = void;
 
-  template <execution::sender Acquire, detail::core::sender_capture Use,
+  template <native_detail::sender Acquire, detail::core::sender_capture Use,
             detail::core::sender_capture Release>
     requires detail::core::sender_capture<Acquire>
   constexpr auto operator()(Acquire &&acquire, Use &&use,
@@ -663,17 +663,17 @@ struct with_resource_t {
       typename detail::resource_plan_t<S, Env>::signatures;
 
   template <class S, class R>
-    requires execution::receiver_of<
-                 R, signatures_for_env<S, execution::env_of_t<R>>> &&
+    requires native_detail::receiver_of<
+                 R, signatures_for_env<S, native_detail::env_of_t<R>>> &&
              std::constructible_from<std::remove_cvref_t<detail::part_t<S, 1>>,
                                      detail::part_t<S, 1>> &&
-             (!detail::core::static_storage_env<execution::env_of_t<R>> ||
+             (!detail::core::static_storage_env<native_detail::env_of_t<R>> ||
               (std::is_nothrow_constructible_v<std::remove_cvref_t<R>, R> &&
                std::is_nothrow_constructible_v<
                    std::remove_cvref_t<detail::part_t<S, 1>>,
                    detail::part_t<S, 1>>))
   static auto connect(S &&source, R &&receiver) noexcept(
-      detail::core::static_storage_env<execution::env_of_t<R>>) {
+      detail::core::static_storage_env<native_detail::env_of_t<R>>) {
     using Control = detail::resource_control<S, std::remove_cvref_t<R>>;
 
     return detail::connect_control<Control>(std::forward<S>(source),

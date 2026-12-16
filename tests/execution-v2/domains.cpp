@@ -1,4 +1,4 @@
-#include <sched-flow/v2/execution.hpp>
+#include <sched-flow/execution.hpp>
 
 #include <array>
 #include <concepts>
@@ -13,7 +13,7 @@ namespace execution_domain_test {
 struct tuple_tag {};
 
 struct tuple_leaf {
-  using sender_concept = sched_flow::v2::execution::sender_tag;
+  using sender_concept = flow::execution::sender_tag;
 
   template <std::size_t Index> auto get() const noexcept {
     if constexpr (Index == 0) {
@@ -25,7 +25,7 @@ struct tuple_leaf {
 };
 
 struct void_elements {
-  using sender_concept = sched_flow::v2::execution::sender_tag;
+  using sender_concept = flow::execution::sender_tag;
 
   template <std::size_t Index> void get() const noexcept {}
 };
@@ -52,7 +52,7 @@ struct tuple_element<Index, execution_domain_test::void_elements>
 
 namespace {
 
-namespace ex = sched_flow::v2::execution;
+namespace ex = flow::execution;
 
 struct initial;
 struct intermediate;
@@ -391,7 +391,7 @@ int main() {
 
   auto consuming = increment{} | scale(2);
 
-  auto aggregate_result = sched_flow::v2::this_thread::sync_wait(
+  auto aggregate_result = flow::execution::sync_wait(
       ex::transform_sender(aggregate_leaf{{}, 42, {}}, ex::env<>{}));
 
   return domain_order() && aggregate_result &&

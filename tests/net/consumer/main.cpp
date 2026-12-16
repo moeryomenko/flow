@@ -194,7 +194,7 @@ template <class Token> struct environment {
 };
 
 template <class T, class Token = inplace_stop_token> struct receiver {
-  using receiver_concept = execution::receiver_t;
+  using receiver_concept = native_detail::receiver_t;
   result<T> *state;
   Token token{};
   auto get_env() const noexcept -> environment<Token> { return {token}; }
@@ -221,8 +221,9 @@ template <class T = std::monostate>
 auto run(linux_uring_context &context, auto sender) -> T {
   result<T> received;
 
-  auto state = execution::connect(std::move(sender), receiver<T>{&received});
-  execution::start(state);
+  auto state =
+      native_detail::connect(std::move(sender), receiver<T>{&received});
+  native_detail::start(state);
   drive(context, received);
   if (received.error)
     std::fprintf(stderr, "socket operation %d: error %d\n",
@@ -241,9 +242,9 @@ void tcp(linux_uring_context &context, bool prefer_zero_copy = false) {
       context, context.make_tcp_socket(address_family::ipv4));
 
   result<accepted_socket> incoming;
-  auto accept_state = execution::connect(accept(listener),
-                                         receiver<accepted_socket>{&incoming});
-  execution::start(accept_state);
+  auto accept_state = native_detail::connect(
+      accept(listener), receiver<accepted_socket>{&incoming});
+  native_detail::start(accept_state);
 
   run(context, connect(client, run<endpoint>(
                                    context, context.local_endpoint(listener))));
@@ -293,9 +294,10 @@ void tcp(linux_uring_context &context, bool prefer_zero_copy = false) {
   run(context, shutdown_send(server.socket));
 
   result<io::transfer_result> incomplete;
-  auto exact = execution::connect(receive_exactly(client, buffer),
-                                  receiver<io::transfer_result>{&incomplete});
-  execution::start(exact);
+  auto exact =
+      native_detail::connect(receive_exactly(client, buffer),
+                             receiver<io::transfer_result>{&incomplete});
+  native_detail::start(exact);
 
   drive(context, incomplete);
 
@@ -347,10 +349,10 @@ void direct_accept(linux_uring_context &context) {
     stop.request_stop();
 
     result<direct_accept_result> cancelled;
-    auto waiting = execution::connect(
+    auto waiting = native_detail::connect(
         accept_direct(listener),
         receiver<direct_accept_result>{&cancelled, stop.get_token()});
-    execution::start(waiting);
+    native_detail::start(waiting);
 
     drive(context, cancelled);
 
@@ -360,10 +362,10 @@ void direct_accept(linux_uring_context &context) {
     inplace_stop_source stop;
 
     result<direct_accept_result> cancelled;
-    auto waiting = execution::connect(
+    auto waiting = native_detail::connect(
         accept_direct(listener),
         receiver<direct_accept_result>{&cancelled, stop.get_token()});
-    execution::start(waiting);
+    native_detail::start(waiting);
 
     context.run_one(linux_uring_context::clock::now());
 
@@ -433,9 +435,9 @@ void direct_accept(linux_uring_context &context) {
   }
 
   result<direct_accept_result> closing;
-  auto pending = execution::connect(accept_direct(listener),
-                                    receiver<direct_accept_result>{&closing});
-  execution::start(pending);
+  auto pending = native_detail::connect(
+      accept_direct(listener), receiver<direct_accept_result>{&closing});
+  native_detail::start(pending);
 
   context.run_one(linux_uring_context::clock::now());
 
@@ -483,9 +485,9 @@ auto tcp_streams(linux_uring_context &context) -> received_chunk {
   auto accepts = run<accept_stream>(context, open_accept_stream(listener));
 
   result<accepted_socket> raw_accept;
-  auto raw = execution::connect(accept(listener),
-                                receiver<accepted_socket>{&raw_accept});
-  execution::start(raw);
+  auto raw = native_detail::connect(accept(listener),
+                                    receiver<accepted_socket>{&raw_accept});
+  native_detail::start(raw);
 
   drive(context, raw_accept);
 
@@ -496,15 +498,15 @@ auto tcp_streams(linux_uring_context &context) -> received_chunk {
   inplace_stop_source stop;
 
   result<std::optional<accepted_socket>> cancelled;
-  auto first = execution::connect(
+  auto first = native_detail::connect(
       next(accepts),
       receiver<std::optional<accepted_socket>>{&cancelled, stop.get_token()});
-  execution::start(first);
+  native_detail::start(first);
 
   result<std::optional<accepted_socket>> duplicate;
-  auto second = execution::connect(
+  auto second = native_detail::connect(
       next(accepts), receiver<std::optional<accepted_socket>>{&duplicate});
-  execution::start(second);
+  native_detail::start(second);
 
   drive(context, duplicate);
 
@@ -563,9 +565,9 @@ auto tcp_streams(linux_uring_context &context) -> received_chunk {
 
   result<io::transfer_result> raw_receive;
   auto borrowing =
-      execution::connect(receive_some(accepted->socket, raw_buffer),
-                         receiver<io::transfer_result>{&raw_receive});
-  execution::start(borrowing);
+      native_detail::connect(receive_some(accepted->socket, raw_buffer),
+                             receiver<io::transfer_result>{&raw_receive});
+  native_detail::start(borrowing);
 
   drive(context, raw_receive);
 
@@ -576,10 +578,10 @@ auto tcp_streams(linux_uring_context &context) -> received_chunk {
   inplace_stop_source stop_read;
 
   result<std::optional<received_chunk>> detached;
-  auto reading = execution::connect(next(receives),
-                                    receiver<std::optional<received_chunk>>{
-                                        &detached, stop_read.get_token()});
-  execution::start(reading);
+  auto reading = native_detail::connect(next(receives),
+                                        receiver<std::optional<received_chunk>>{
+                                            &detached, stop_read.get_token()});
+  native_detail::start(reading);
 
   context.run_one(linux_uring_context::clock::now());
 
@@ -622,17 +624,17 @@ auto tcp_streams(linux_uring_context &context) -> received_chunk {
 
   result<io::transfer_result> sent;
   auto sending =
-      execution::connect(send_owned(accepted->socket, std::move(*lease),
-                                    {.prefer_zero_copy_send = true}),
-                         receiver<io::transfer_result>{&sent});
+      native_detail::connect(send_owned(accepted->socket, std::move(*lease),
+                                        {.prefer_zero_copy_send = true}),
+                             receiver<io::transfer_result>{&sent});
 
   check(!unit.idle(), "connected send did not retain its payload");
 
   result<std::optional<received_chunk>> received;
-  auto receiving = execution::connect(
+  auto receiving = native_detail::connect(
       next(receives), receiver<std::optional<received_chunk>>{&received});
-  execution::start(receiving);
-  execution::start(sending);
+  native_detail::start(receiving);
+  native_detail::start(sending);
 
   std::array<std::byte, 1> echo{};
   check(
@@ -715,9 +717,9 @@ void stream_queued_data_precedes_reset(linux_uring_context &context) {
 
   for (int i = 0; i != 2; ++i) {
     result<std::optional<received_chunk>> finished;
-    auto reading = execution::connect(
+    auto reading = native_detail::connect(
         next(stream), receiver<std::optional<received_chunk>>{&finished});
-    execution::start(reading);
+    native_detail::start(reading);
 
     drive(context, finished);
 
@@ -765,9 +767,9 @@ void stream_leases_bound_buffer_reuse(linux_uring_context &context) {
   run<io::transfer_result>(context, send_all(client, pending));
 
   result<std::optional<received_chunk>> resumed;
-  auto reading = execution::connect(
+  auto reading = native_detail::connect(
       next(stream), receiver<std::optional<received_chunk>>{&resumed});
-  execution::start(reading);
+  native_detail::start(reading);
 
   context.run_one(linux_uring_context::clock::now() + 10ms);
 
@@ -821,9 +823,9 @@ void incremental_fragments(linux_uring_context &context) {
 
   for (unsigned attempt = 0; attempt != 2; ++attempt) {
     result<std::optional<received_chunk>> terminal;
-    auto reading = execution::connect(
+    auto reading = native_detail::connect(
         next(stream), receiver<std::optional<received_chunk>>{&terminal});
-    execution::start(reading);
+    native_detail::start(reading);
 
     drive(context, terminal);
 
@@ -895,9 +897,9 @@ void incremental_reuse_after_cancel(linux_uring_context &context) {
   run<io::transfer_result>(context, send_all(peer, data));
 
   result<std::optional<received_chunk>> waiting;
-  auto reading = execution::connect(
+  auto reading = native_detail::connect(
       next(stream), receiver<std::optional<received_chunk>>{&waiting});
-  execution::start(reading);
+  native_detail::start(reading);
 
   auto copy = retained.front();
   retained.front().reset();
@@ -935,10 +937,10 @@ void udp_and_stop(linux_uring_context &context) {
   check(stop_setup.request_stop(), "could not set up a pre-stopped bind");
 
   result<> skipped_bind;
-  auto binding = execution::connect(
+  auto binding = native_detail::connect(
       context.bind(receiver_socket, loopback),
       receiver<std::monostate>{&skipped_bind, stop_setup.get_token()});
-  execution::start(binding);
+  native_detail::start(binding);
 
   drive(context, skipped_bind);
 
@@ -976,10 +978,10 @@ void udp_and_stop(linux_uring_context &context) {
   inplace_stop_source stop;
 
   result<datagram_result> cancelled;
-  auto waiting = execution::connect(
+  auto waiting = native_detail::connect(
       receive_from(receiver_socket, buffer),
       receiver<datagram_result>{&cancelled, stop.get_token()});
-  std::jthread submitter([&] { execution::start(waiting); });
+  std::jthread submitter([&] { native_detail::start(waiting); });
   submitter.join();
 
   context.run_one(linux_uring_context::clock::now());
@@ -994,10 +996,10 @@ void udp_and_stop(linux_uring_context &context) {
         "receiver stop did not cancel the receive");
 
   result<datagram_result> pre_stopped;
-  auto unstarted = execution::connect(
+  auto unstarted = native_detail::connect(
       receive_from(receiver_socket, buffer),
       receiver<datagram_result>{&pre_stopped, stop.get_token()});
-  execution::start(unstarted);
+  native_detail::start(unstarted);
 
   drive(context, pre_stopped);
 
@@ -1072,7 +1074,7 @@ void close_during_remote_stop_callback(linux_uring_context &context) {
   result<datagram_result> read;
 
   struct read_receiver {
-    using receiver_concept = execution::receiver_t;
+    using receiver_concept = native_detail::receiver_t;
     result<datagram_result> *state;
     held_stop_token token;
     std::thread::id owner;
@@ -1098,8 +1100,8 @@ void close_during_remote_stop_callback(linux_uring_context &context) {
     }
   };
 
-  auto waiting = execution::connect(receive_from(socket, buffer),
-                                    read_receiver{&read,
+  auto waiting = native_detail::connect(
+      receive_from(socket, buffer), read_receiver{&read,
                                                   {stop.get_token(), &probe},
                                                   std::this_thread::get_id()});
 
@@ -1107,14 +1109,14 @@ void close_during_remote_stop_callback(linux_uring_context &context) {
   check(close_stop.request_stop(), "could not prepare pre-stopped close token");
 
   result<> first, second;
-  auto a = execution::connect(
+  auto a = native_detail::connect(
       close(socket), receiver<std::monostate>{&first, close_stop.get_token()});
-  auto b = execution::connect(
+  auto b = native_detail::connect(
       close(socket), receiver<std::monostate>{&second, close_stop.get_token()});
 
   result<> bound;
-  auto rebind = execution::connect(context.bind(unrelated, address),
-                                   receiver<std::monostate>{&bound});
+  auto rebind = native_detail::connect(context.bind(unrelated, address),
+                                       receiver<std::monostate>{&bound});
 
   const std::array payload{std::byte{0x73}};
 
@@ -1124,12 +1126,12 @@ void close_during_remote_stop_callback(linux_uring_context &context) {
 
   result<datagram_result> datagram;
 
-  auto sending = execution::connect(send_to(sender, payload, address),
-                                    receiver<io::transfer_result>{&sent});
-  auto receiving = execution::connect(receive_from(unrelated, received),
-                                      receiver<datagram_result>{&datagram});
+  auto sending = native_detail::connect(send_to(sender, payload, address),
+                                        receiver<io::transfer_result>{&sent});
+  auto receiving = native_detail::connect(receive_from(unrelated, received),
+                                          receiver<datagram_result>{&datagram});
 
-  execution::start(waiting);
+  native_detail::start(waiting);
 
   context.run_one(linux_uring_context::clock::now());
 
@@ -1144,9 +1146,9 @@ void close_during_remote_stop_callback(linux_uring_context &context) {
 
   probe.invoked.wait();
 
-  std::jthread remote([&] { execution::start(b); });
+  std::jthread remote([&] { native_detail::start(b); });
 
-  execution::start(a);
+  native_detail::start(a);
 
   remote.join();
 
@@ -1167,14 +1169,14 @@ void close_during_remote_stop_callback(linux_uring_context &context) {
 
   // The retired socket no longer owns its port. Use the same reactor to
   // transfer real bytes between two other sockets while deregistration waits.
-  execution::start(rebind);
+  native_detail::start(rebind);
 
   drive(context, bound);
 
   check(bound.value.has_value(), "close did not release the UDP port");
 
-  execution::start(receiving);
-  execution::start(sending);
+  native_detail::start(receiving);
+  native_detail::start(sending);
 
   drive(context, sent);
 
@@ -1217,12 +1219,11 @@ void close_quota_is_reserved_at_connection(linux_uring_context &context) {
       context, context.make_udp_socket(address_family::ipv4));
 
   struct connected_close {
-    decltype(execution::connect(close(socket),
-                                receiver<std::monostate>{})) operation;
+    decltype(native_detail::connect(close(socket),
+                                    receiver<std::monostate>{})) operation;
     connected_close(socket_handle const &handle, result<> &completion)
-        : operation(execution::connect(close(handle),
-                                       receiver<std::monostate>{&completion})) {
-    }
+        : operation(native_detail::connect(
+              close(handle), receiver<std::monostate>{&completion})) {}
   };
 
   result<> unused;
@@ -1246,7 +1247,7 @@ void close_quota_is_reserved_at_connection(linux_uring_context &context) {
 
   reservations.pop_back();
   reservations.emplace_back(socket, unused);
-  execution::start(reservations.back().operation);
+  native_detail::start(reservations.back().operation);
 
   drive(context, unused);
 
@@ -1274,9 +1275,9 @@ void disabled_bundle_rejects_before_send(linux_uring_context &context) {
                  run<endpoint>(context, context.local_endpoint(listener)));
 
   result<send_bundle_result> rejected;
-  auto operation = execution::connect(send_bundle(client, {}),
-                                      receiver<send_bundle_result>{&rejected});
-  execution::start(operation);
+  auto operation = native_detail::connect(
+      send_bundle(client, {}), receiver<send_bundle_result>{&rejected});
+  native_detail::start(operation);
 
   drive(context, rejected);
 
@@ -1308,9 +1309,9 @@ int exercise_bundles(linux_uring_context &context) {
                                 context.make_udp_socket(address_family::ipv4));
 
   result<receive_stream> invalid_udp;
-  auto opening = execution::connect(open_receive_stream(udp),
-                                    receiver<receive_stream>{&invalid_udp});
-  execution::start(opening);
+  auto opening = native_detail::connect(open_receive_stream(udp),
+                                        receiver<receive_stream>{&invalid_udp});
+  native_detail::start(opening);
 
   drive(context, invalid_udp);
 
@@ -1369,10 +1370,10 @@ int exercise_bundles(linux_uring_context &context) {
   };
   {
     result<send_bundle_result> rejected;
-    auto invalid = execution::connect(
+    auto invalid = native_detail::connect(
         send_bundle(producer, leases, {.prefer_zero_copy_send = true}),
         receiver<send_bundle_result>{&rejected});
-    execution::start(invalid);
+    native_detail::start(invalid);
 
     drive(context, rejected);
 
@@ -1386,9 +1387,10 @@ int exercise_bundles(linux_uring_context &context) {
                                leases[0]};
 
     result<send_bundle_result> rejected;
-    auto invalid = execution::connect(send_bundle(producer, oversized),
-                                      receiver<send_bundle_result>{&rejected});
-    execution::start(invalid);
+    auto invalid =
+        native_detail::connect(send_bundle(producer, oversized),
+                               receiver<send_bundle_result>{&rejected});
+    native_detail::start(invalid);
 
     drive(context, rejected);
 
@@ -1405,15 +1407,15 @@ int exercise_bundles(linux_uring_context &context) {
         "send bundle did not freeze the input leases");
 
   result<send_bundle_result> sent;
-  auto sending =
-      execution::connect(std::move(send), receiver<send_bundle_result>{&sent});
+  auto sending = native_detail::connect(std::move(send),
+                                        receiver<send_bundle_result>{&sent});
 
   result<> half_closed;
-  auto shutting_down = execution::connect(
+  auto shutting_down = native_detail::connect(
       shutdown_send(producer), receiver<std::monostate>{&half_closed});
 
-  execution::start(sending);
-  execution::start(shutting_down);
+  native_detail::start(sending);
+  native_detail::start(shutting_down);
 
   drive(context, sent);
 
@@ -1632,9 +1634,9 @@ int main(int argc, char **argv) try {
         **opened, (**opened).make_udp_socket(address_family::ipv4));
 
     result<receive_stream> invalid;
-    auto opening = execution::connect(open_receive_stream(udp),
-                                      receiver<receive_stream>{&invalid});
-    execution::start(opening);
+    auto opening = native_detail::connect(open_receive_stream(udp),
+                                          receiver<receive_stream>{&invalid});
+    native_detail::start(opening);
 
     drive(**opened, invalid);
 
@@ -1759,9 +1761,9 @@ int main(int argc, char **argv) try {
         run<socket_handle>(**opened, (**opened).listen(loopback, 4));
 
     result<direct_accept_result> incoming;
-    auto disabled = execution::connect(
+    auto disabled = native_detail::connect(
         accept_direct(listener), receiver<direct_accept_result>{&incoming});
-    execution::start(disabled);
+    native_detail::start(disabled);
 
     drive(**opened, incoming);
 
@@ -1787,10 +1789,10 @@ int main(int argc, char **argv) try {
   auto stream = run<accept_stream>(**opened, open_accept_stream(listener));
 
   result<std::optional<accepted_socket>> next_on_shutdown;
-  auto pending = execution::connect(
+  auto pending = native_detail::connect(
       next(stream),
       receiver<std::optional<accepted_socket>>{&next_on_shutdown});
-  execution::start(pending);
+  native_detail::start(pending);
 
   (**opened).run_one(linux_uring_context::clock::now());
 
@@ -1799,7 +1801,7 @@ int main(int argc, char **argv) try {
 
   result<> late;
   auto after_exit =
-      execution::connect(close(idle), receiver<std::monostate>{&late});
+      native_detail::connect(close(idle), receiver<std::monostate>{&late});
 
   while (!(**opened).try_close()) {
     (**opened).run_one(linux_uring_context::clock::now());
@@ -1811,10 +1813,10 @@ int main(int argc, char **argv) try {
   inplace_stop_source stop_after_shutdown;
 
   result<std::optional<accepted_socket>> next_after_shutdown;
-  auto too_late = execution::connect(
+  auto too_late = native_detail::connect(
       next(stream), receiver<std::optional<accepted_socket>>{
                         &next_after_shutdown, stop_after_shutdown.get_token()});
-  execution::start(too_late);
+  native_detail::start(too_late);
 
   check(next_after_shutdown.error &&
             next_after_shutdown.error->stop == io::stop_reason::shutdown,
@@ -1826,7 +1828,7 @@ int main(int argc, char **argv) try {
             retained.bytes().front() == std::byte{1},
         "context teardown invalidated a delivered chunk");
 
-  execution::start(after_exit);
+  native_detail::start(after_exit);
 
   check(late.value.has_value(),
         "retired close did not resolve after owner exit");

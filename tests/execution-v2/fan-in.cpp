@@ -1,4 +1,4 @@
-#include <sched-flow/v2/execution.hpp>
+#include <sched-flow/execution.hpp>
 
 #include <array>
 #include <atomic>
@@ -16,8 +16,8 @@
 
 namespace {
 
-namespace ex = sched_flow::v2::execution;
-namespace self = sched_flow::v2::this_thread;
+namespace ex = flow::execution;
+namespace self = flow::execution;
 
 template <class R> class stop_operation {
   struct notification {
@@ -172,7 +172,11 @@ bool pre_stop_and_error_wins() {
     return false;
   }
 
-  auto empty = ex::when_all();
+  static_assert(!std::invocable<decltype(ex::when_all)>);
+
+  static_assert(!std::invocable<decltype(ex::when_all_with_variant)>);
+
+  auto empty = ex::just();
 
   std::unique_ptr<ex::connect_result_t<decltype(empty), Receiver>> empty_owner;
 

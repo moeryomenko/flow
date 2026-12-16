@@ -76,7 +76,12 @@ A **completion** is one terminal invocation of `set_value`, `set_error`, or `set
 
 ### 1.2 Source priority and compatibility
 
-The selected execution vocabulary comes from P2300R10, with the corrections in Appendix A. The required implementation claims the project profile **R10-NC23**, not full P2300R10, current ISO C++, or an unspecified version of `std::execution`. [S01]
+The public execution profile uses the C++26 wording pinned in the
+[clause inventory](../docs/api/execution-v2-inventory.md). It requires the
+`flow::execution` namespace and the optional execution package profile.
+
+The C++23 implementation used by native backends comes from P2300R10, with
+the corrections in Appendix A. That implementation claims the project profile **R10-NC23**, not full P2300R10, current ISO C++, or an unspecified version of `std::execution`. [S01]
 
 R10-NC23 preserves the selected non-coroutine contracts. It excludes `as_awaitable`, `with_awaitable_senders`, awaitable recognition and connection fallbacks, coroutine frame support, and a coroutine `task<T>` abstraction. CPU state machines and I/O operations use ordinary C++ objects. Coroutine interoperability is outside this implementation specification.
 
@@ -90,7 +95,7 @@ Later draft changes, including different marker names and completion-domain rule
 
 | Profile | Status in integrated library | Contract |
 |---|---|---|
-| `R10-NC23` | Required | Non-coroutine core, seven corrections, documented decomposition boundary |
+| `R10-NC23` | Internal native profile | Non-coroutine core, seven corrections, documented decomposition boundary |
 | `HOSTED` | Required | Inline/manual resources, run loop, hosted CPU resource, parking and closure |
 | `SCOPE` | Required | Project scope profile derived from P3149R3 |
 | `CLEANUP` | Required | Environment overrides, proposal cleanup, stronger project cleanup |
@@ -159,15 +164,16 @@ These resources have explicit capacities and shutdown obligations. Their work is
 
 ### 3.1 Namespace and header contract
 
-The library and CMake package name is `sched-flow`. The C++ root namespace and exported CMake target prefix are `sched_flow`. C++ identifiers cannot contain a hyphen, so the public namespace uses an underscore. Public include paths use the library spelling, for example `<sched-flow/execution.hpp>`.
+The library and CMake package name is `sched-flow`. The CMake target prefix
+is `sched_flow`. The C++26 execution namespace is `flow::execution`.
+Other resource and graph namespaces retain their `sched_flow` prefix,
+including `sched_flow::flow`.
 
 | Area | Namespace | Public header |
 |---|---|---|
-| Execution core | `sched_flow::execution` | `<sched-flow/execution.hpp>` |
-| Stop and protocol support | `sched_flow` | `<sched-flow/stop_token.hpp>` |
-| Synchronous consumers | `sched_flow::this_thread` | `<sched-flow/sync_wait.hpp>` |
+| Execution core, stop and environment support, synchronous consumers | `flow::execution` | `<sched-flow/execution.hpp>` |
+| Hosted, runtime and memory execution bindings | `flow::execution` | `<sched-flow/execution/hosted.hpp>`, `<sched-flow/execution/runtime.hpp>`, `<sched-flow/execution/memory.hpp>` |
 | Scope, cleanup, time, bulk, queue | `sched_flow::ext` | Corresponding `<sched-flow/ext/*.hpp>` |
-| Hosted reference resources | `sched_flow::execution` | `<sched-flow/hosted.hpp>` |
 | Runtime and configuration | `sched_flow` | `<sched-flow/runtime.hpp>` |
 | Arenas, leases and reservations | `sched_flow::memory` | `<sched-flow/memory.hpp>` |
 | CPU scheduling and kernels | `sched_flow::cpu` | `<sched-flow/cpu.hpp>` |
@@ -179,11 +185,16 @@ The library and CMake package name is `sched-flow`. The C++ root namespace and e
 
 The generic extension headers are `<sched-flow/ext/scope.hpp>`, `<sched-flow/ext/cleanup.hpp>`, `<sched-flow/ext/time.hpp>`, `<sched-flow/ext/bulk.hpp>`, `<sched-flow/ext/queue.hpp>`, and `<sched-flow/ext/erased.hpp>` as enabled.
 
-No declaration is added to namespace `std`. CPU, I/O, and extensions use the same CPO objects and tag types. Public headers MUST be independently includable and MUST NOT require Linux headers for portable core types.
+No declaration is added to namespace `std`. Public execution senders and
+receivers use the same CPO objects and tag types across the resource
+bindings. The [inventory of native dependencies](../docs/api/execution-v2-inventory.md#remaining-native-dependencies)
+records the resource paths still to migrate. Public headers MUST be independently includable and MUST NOT require Linux headers for portable core types.
 
-### 3.2 Required protocol surface
+### 3.2 Native protocol reference
 
-The core exposes these R10 names with the selected namespace mapping:
+The [C++26 clause inventory](../docs/api/execution-v2-inventory.md) defines
+the public protocol requirement. The following reference describes the R10
+spelling used by the internal C++23 implementation and its fixtures:
 
 | Category | Names |
 |---|---|
@@ -199,7 +210,9 @@ The core exposes these R10 names with the selected namespace mapping:
 | Adaptation | `sender_adaptor_closure` |
 | Stop support | `stoppable_token`, `unstoppable_token`, `stop_token_of_t`, `stop_callback_for_t`, `never_stop_token`, `inplace_stop_source`, `inplace_stop_token`, `inplace_stop_callback` |
 
-Support declarations originally placed outside `std::execution` map outside `sched_flow::execution`. The header reference MUST identify this mapping precisely. A standard-library stop token that lacks the selected callback interface requires an explicit wrapper.
+For the public C++26 profile, the stop and environment vocabulary and both
+standard synchronous wait CPOs map into `flow::execution`. The header
+reference identifies the mapping precisely. A standard-library stop token that lacks the selected callback interface requires an explicit wrapper.
 
 Member-based customization, environment queries, and domain transformation follow R10. A mandatory `tag_invoke` protocol MUST NOT be added. Exposition-only names do not become public facilities merely because they appear in paper wording.
 

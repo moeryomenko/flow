@@ -17,7 +17,7 @@ void check(bool condition) {
     std::abort();
 }
 
-namespace ex = sched_flow::execution;
+namespace ex = sched_flow::native_detail;
 using sched_flow::bounded_queue;
 using sched_flow::queue_delivery_error;
 using sched_flow::queue_resource_error;

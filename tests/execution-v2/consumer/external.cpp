@@ -1,8 +1,14 @@
-#include <sched-flow/v2/execution.hpp>
+#include <sched-flow/execution.hpp>
 #include <concepts>
+#include <optional>
 #include <tuple>
+#include <variant>
 #include <utility>
-namespace ex = sched_flow::v2::execution;
+namespace ex = flow::execution;
+struct unrelated {
+  using resource_contract = int;
+};
+static_assert(!ex::sender<unrelated>);
 struct leaf {
   using sender_concept = ex::sender_tag;
   template <class Self, class... Env>
@@ -27,8 +33,19 @@ int main() {
 
   auto twice = [](int x) noexcept { return x * 2; };
   auto chain = ex::then(add) | ex::then(twice);
-  auto a = sched_flow::v2::this_thread::sync_wait(leaf{} | chain);
-  auto b = sched_flow::v2::this_thread::sync_wait(ex::just(20) | chain);
+  auto a = ex::sync_wait(leaf{} | chain);
+  auto b = ex::sync_wait(ex::just(20) | chain);
+  auto variant = ex::sync_wait_with_variant(leaf{} | chain);
 
-  return a && b && std::get<0>(*a) == 42 && std::get<0>(*b) == 42 ? 0 : 1;
+  static_assert(std::same_as<decltype(a), std::optional<std::tuple<int>>>);
+
+  static_assert(std::same_as<decltype(b), decltype(a)>);
+
+  static_assert(std::same_as<decltype(variant),
+                             std::optional<std::variant<std::tuple<int>>>>);
+
+  return a && b && variant && std::get<0>(*a) == 42 && std::get<0>(*b) == 42 &&
+                 std::get<0>(std::get<0>(*variant)) == 42
+             ? 0
+             : 1;
 }

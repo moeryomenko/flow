@@ -2,7 +2,7 @@
 
 #include <sched-flow/cpu.hpp>
 #include <sched-flow/hosted.hpp>
-#include <sched-flow/sync_wait.hpp>
+#include <sched-flow/detail/native-wait.hpp>
 
 #include <algorithm>
 #include <array>
@@ -11,7 +11,7 @@
 #include <thread>
 
 namespace sf = sched_flow;
-namespace ex = sf::execution;
+namespace ex = sf::native_detail;
 namespace mem = sf::memory;
 
 int main() {
@@ -58,7 +58,7 @@ int main() {
     try {
       auto source = sf::cpu::dispatch(scheduler, *handle, {*read, out},
                                       {.scale = 1.0F, .bias = 1.0F});
-      completed = sf::this_thread::sync_wait(std::move(source)).has_value();
+      completed = sf::wait_detail::sync_wait(std::move(source)).has_value();
     } catch (sf::cpu::dispatch_error error) {
       if (error != sf::cpu::dispatch_error::busy)
         return 5;

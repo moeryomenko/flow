@@ -8,7 +8,7 @@
 #include <span>
 
 namespace sf = sched_flow;
-namespace ex = sf::execution;
+namespace ex = sf::native_detail;
 namespace mem = sf::memory;
 
 struct observation {

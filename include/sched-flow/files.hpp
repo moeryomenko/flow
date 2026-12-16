@@ -1,6 +1,6 @@
 #pragma once
 
-#include <sched-flow/execution.hpp>
+#include <sched-flow/detail/native-execution.hpp>
 #include <sched-flow/io.hpp>
 
 #include <chrono>
@@ -111,27 +111,26 @@ private:
 
 template <typename Result> struct file_signatures {
   using type =
-      execution::completion_signatures<execution::set_value_t(Result),
-                                       execution::set_error_t(io_error),
-                                       execution::set_stopped_t()>;
+      native_detail::completion_signatures<native_detail::set_value_t(Result),
+                                           native_detail::set_error_t(io_error),
+                                           native_detail::set_stopped_t()>;
 };
 
 template <> struct file_signatures<void> {
-  using type =
-      execution::completion_signatures<execution::set_value_t(),
-                                       execution::set_error_t(io_error)>;
+  using type = native_detail::completion_signatures<
+      native_detail::set_value_t(), native_detail::set_error_t(io_error)>;
 };
 
 struct file_sync_value {};
 template <> struct file_signatures<file_sync_value> {
   using type =
-      execution::completion_signatures<execution::set_value_t(),
-                                       execution::set_error_t(io_error),
-                                       execution::set_stopped_t()>;
+      native_detail::completion_signatures<native_detail::set_value_t(),
+                                           native_detail::set_error_t(io_error),
+                                           native_detail::set_stopped_t()>;
 };
 
 template <typename Receiver>
-using file_token = stop_token_of_t<execution::env_of_t<Receiver const &>>;
+using file_token = stop_token_of_t<native_detail::env_of_t<Receiver const &>>;
 
 template <typename Receiver>
 concept file_stop_receiver =
@@ -147,7 +146,7 @@ template <typename Result, typename Receiver> class file_operation {
   using callback_type = stop_callback_for_t<token_type, file_stop_notification>;
 
 public:
-  using operation_state_concept = execution::operation_state_t;
+  using operation_state_concept = native_detail::operation_state_t;
 
   file_operation(Receiver receiver, file_request request)
       : receiver_(std::move(receiver)), token_(select_token()),
@@ -160,7 +159,7 @@ private:
     if constexpr (std::is_void_v<Result>)
       return {};
     else
-      return sched_flow::get_stop_token(execution::get_env(receiver_));
+      return sched_flow::get_stop_token(native_detail::get_env(receiver_));
   }
 
   file_stop_binding bind_stop() noexcept {
@@ -186,20 +185,20 @@ private:
   static void complete(void *context, file_outcome outcome) noexcept {
     auto &receiver = static_cast<file_operation *>(context)->receiver_;
     if (auto *error = std::get_if<io_error>(&outcome)) {
-      execution::set_error(std::move(receiver), std::move(*error));
+      native_detail::set_error(std::move(receiver), std::move(*error));
       return;
     }
     if constexpr (!std::is_void_v<Result>) {
       if (std::holds_alternative<file_stopped>(outcome)) {
-        execution::set_stopped(std::move(receiver));
+        native_detail::set_stopped(std::move(receiver));
         return;
       }
     }
     if constexpr (std::is_void_v<Result> ||
                   std::is_same_v<Result, file_sync_value>) {
-      execution::set_value(std::move(receiver));
+      native_detail::set_value(std::move(receiver));
     } else if (auto *result = std::get_if<Result>(&outcome)) {
-      execution::set_value(std::move(receiver), std::move(*result));
+      native_detail::set_value(std::move(receiver), std::move(*result));
     } else {
       std::terminate(); // The provider must match the sender's value type.
     }
@@ -213,11 +212,15 @@ private:
 };
 
 template <typename Result> class file_sender {
-public:
-  using sender_concept = execution::sender_t;
-  using completion_signatures = typename file_signatures<Result>::type;
-
-  template <execution::receiver_of<completion_signatures> Receiver>
+private:
+  friend struct native_detail::detail::resource_access;
+  template <class>
+  friend struct native_detail::detail::connect_transformed_sender;
+  using resource_contract = native_detail::detail::resource_contract<
+      native_detail::detail::resource_kind::consuming,
+      typename file_signatures<Result>::type>;
+  template <native_detail::receiver_of<typename resource_contract::signatures>
+                Receiver>
     requires(std::is_void_v<Result> ||
              file_stop_receiver<std::remove_cvref_t<Receiver>>)
   auto connect(Receiver &&receiver) && {
@@ -225,7 +228,6 @@ public:
         std::forward<Receiver>(receiver), std::move(request_)};
   }
 
-private:
   friend struct file_access;
   explicit file_sender(file_request request) noexcept
       : request_(std::move(request)) {}

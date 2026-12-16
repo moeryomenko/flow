@@ -1,7 +1,8 @@
 string(JSON public_headers GET "${features}" public_headers)
 string(JSON wait_facilities GET "${features}" partial_modules WAIT facilities)
 manifest_list(wait_without_exceptions partial_modules WAIT exceptions_disabled_forms)
-if(NOT public_headers MATCHES "\"sched-flow/sync_wait.hpp\"" OR
+if(public_headers MATCHES "\"sched-flow/sync_wait.hpp\"" OR
+   public_headers MATCHES "\"sched-flow/detail/native-wait.hpp\"" OR
    NOT wait_facilities MATCHES "\"sync_wait_with_variant\"" OR
    NOT "error_free_nothrow_wait" IN_LIST wait_without_exceptions)
   message(FATAL_ERROR "Unexpected installed WAIT manifest")

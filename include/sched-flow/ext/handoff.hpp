@@ -1,6 +1,6 @@
 #pragma once
 
-#include <sched-flow/execution.hpp>
+#include <sched-flow/detail/native-execution.hpp>
 
 #include <array>
 #include <exception>
@@ -76,8 +76,8 @@ private:
 
 namespace handoff_detail {
 
-namespace ex = execution;
-namespace detail = execution::detail;
+namespace ex = native_detail;
+namespace detail = native_detail::detail;
 
 template <class T>
 struct owning_payload
@@ -287,25 +287,26 @@ template <class Sch> struct value_scheduler_attrs {
 } // namespace handoff_detail
 
 struct deliver_on_preserving_t {
-  template <execution::sender S, execution::scheduler Sch>
+  template <native_detail::sender S, native_detail::scheduler Sch>
     requires requires {
-      execution::detail::make_inline_adaptor<deliver_on_preserving_t>(
+      native_detail::detail::make_inline_adaptor<deliver_on_preserving_t>(
           std::declval<S>(), std::declval<Sch>());
     }
-  constexpr auto operator()(S &&source, Sch &&scheduler) const noexcept(
-      noexcept(execution::detail::make_inline_adaptor<deliver_on_preserving_t>(
-          std::forward<S>(source), std::forward<Sch>(scheduler)))) {
-    return execution::detail::make_inline_adaptor<deliver_on_preserving_t>(
+  constexpr auto operator()(S &&source, Sch &&scheduler) const
+      noexcept(noexcept(
+          native_detail::detail::make_inline_adaptor<deliver_on_preserving_t>(
+              std::forward<S>(source), std::forward<Sch>(scheduler)))) {
+    return native_detail::detail::make_inline_adaptor<deliver_on_preserving_t>(
         std::forward<S>(source), std::forward<Sch>(scheduler));
   }
 
   template <class Sch, class Child>
   static constexpr auto get_attrs(const Sch &scheduler,
                                   const Child &child) noexcept {
-    return execution::detail::joined_env{
+    return native_detail::detail::joined_env{
         handoff_detail::value_scheduler_attrs<Sch>{scheduler},
-        execution::detail::transition_attrs<execution::env_of_t<Child>>{
-            {execution::get_env(child)}}};
+        native_detail::detail::transition_attrs<native_detail::env_of_t<Child>>{
+            {native_detail::get_env(child)}}};
   }
 
   template <class S, class Env>
@@ -313,13 +314,13 @@ struct deliver_on_preserving_t {
       typename handoff_detail::plan_for<S, Env>::signatures;
 
   template <class S, class R>
-    requires execution::receiver_of<
-                 R, signatures_for_env<S, execution::env_of_t<R>>> &&
+    requires native_detail::receiver_of<
+                 R, signatures_for_env<S, native_detail::env_of_t<R>>> &&
              std::constructible_from<std::remove_cvref_t<R>, R>
   static auto connect(S &&sender, R &&receiver) {
     using Control = handoff_detail::control<S, std::remove_cvref_t<R>>;
 
-    return execution::detail::retained_operation<Control>(
+    return native_detail::detail::retained_operation<Control>(
         std::forward<S>(sender), std::forward<R>(receiver));
   }
 };

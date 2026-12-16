@@ -59,7 +59,7 @@ inline void queue_order_point() noexcept {
 
 template <class T, class... Args>
 concept queue_constructible = std::constructible_from<T, Args...> &&
-                              (execution::detail::execution_exceptions ||
+                              (native_detail::detail::execution_exceptions ||
                                std::is_nothrow_constructible_v<T, Args...>);
 
 enum class queue_outcome : std::uint8_t { value, closed, stopped, exception };
@@ -148,8 +148,8 @@ struct queue_mask_stop {
   never_stop_token query(get_stop_token_t) const noexcept { return {}; }
 };
 
-namespace qex = execution;
-namespace qops = execution::detail;
+namespace qex = native_detail;
+namespace qops = native_detail::detail;
 
 template <class Env>
 using queue_schedule =
@@ -213,7 +213,7 @@ public:
   using value_type = T;
 
   explicit bounded_queue(std::size_t capacity, queue_limits limits = {})
-    requires execution::detail::execution_exceptions
+    requires native_detail::detail::execution_exceptions
       : owned_(allocate(capacity)), slots_(owned_.get(), capacity),
         limits_(limits) {}
 
@@ -405,7 +405,7 @@ private:
   };
 
   static auto allocate(std::size_t capacity)
-    requires execution::detail::execution_exceptions
+    requires native_detail::detail::execution_exceptions
   {
     if (capacity == 0)
       throw std::invalid_argument("bounded_queue capacity must be positive");
@@ -438,7 +438,7 @@ private:
   }
 
   void wait_for_change(
-      std::unique_lock<execution::detail::hosted_mutex> &lock) noexcept {
+      std::unique_lock<native_detail::detail::hosted_mutex> &lock) noexcept {
     const auto old = readiness_.load(std::memory_order_relaxed);
     lock.unlock();
     readiness_.wait(old, std::memory_order_acquire);
@@ -533,7 +533,7 @@ private:
   const std::unique_ptr<std::optional<T>[]> owned_;
   const std::span<std::optional<T>> slots_;
   const queue_limits limits_;
-  mutable execution::detail::hosted_mutex mutex_;
+  mutable native_detail::detail::hosted_mutex mutex_;
   static constexpr unsigned int readable = 1U;
   static constexpr unsigned int writable = 2U;
   std::atomic<unsigned int> readiness_{writable};
@@ -698,15 +698,22 @@ private:
 };
 
 template <class T, bool Push> struct queue_sender {
-  using sender_concept = qex::sender_t;
+private:
+  friend struct native_detail::detail::resource_access;
+  template <class>
+  friend struct native_detail::detail::connect_transformed_sender;
+  using resource_contract = native_detail::detail::resource_contract<
+      native_detail::detail::resource_kind::queued>;
+
+public:
   bounded_queue<T> *queue;
   [[no_unique_address]] std::conditional_t<Push, T, queue_pushless> capture;
 
+private:
   template <queue_scheduler_env Env>
     requires(!qops::static_storage_env<Env> ||
              std::is_nothrow_move_constructible_v<T>)
-  auto get_completion_signatures(Env &&) const noexcept
-      -> queue_signatures<T, Push>;
+  auto resource_signatures(Env &&) const noexcept -> queue_signatures<T, Push>;
 
   template <class R, class Env = qex::env_of_t<R>>
     requires queue_scheduler_env<Env> &&
@@ -725,7 +732,7 @@ template <class T, bool Push> struct queue_sender {
 
 } // namespace detail
 
-namespace execution::detail {
+namespace native_detail::detail {
 
 template <class State, class R>
 struct operation_storage<sched_flow::detail::queue_operation<State, R, true>> {
@@ -733,7 +740,7 @@ struct operation_storage<sched_flow::detail::queue_operation<State, R, true>> {
       sched_flow::detail::queue_operation<State, R, true>::storage;
 };
 
-} // namespace execution::detail
+} // namespace native_detail::detail
 
 template <class T>
   requires std::is_object_v<T> && std::same_as<T, std::remove_cv_t<T>> &&

@@ -70,7 +70,7 @@ function(sched_flow_check_toolchain configuration)
     message(FATAL_ERROR
       "sched-flow requires a producer toolchain that can compile its C++23 "
       "core headers, including unstoppable_token, static forwarding queries "
-      "with non-default-constructible keys and the README sync_wait example.\n"
+      "with non-default-constructible keys and the internal C++23 wait probe.\n"
       "Rejected build configuration '${configuration_label}'.\n${probe_output}")
   endif()
 

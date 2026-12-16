@@ -2,7 +2,7 @@
 
 #include <sched-flow/detail/dependent-operations.hpp>
 
-namespace sched_flow::execution {
+namespace sched_flow::native_detail {
 
 struct on_t;
 
@@ -110,7 +110,7 @@ struct transition_attrs : forwarding_env<Env> {
 
 template <class Sch>
 concept stopped_on_scheduler = requires(const schedule_result_t<Sch> &work) {
-  get_completion_scheduler<set_stopped_t>(execution::get_env(work));
+  get_completion_scheduler<set_stopped_t>(native_detail::get_env(work));
 };
 
 template <class Sch> struct transfer_scheduler_attrs {
@@ -141,7 +141,7 @@ struct transfer_attrs {
                                   const Child &child) noexcept {
     return joined_env{
         transfer_scheduler_attrs<Sch>{scheduler},
-        transition_attrs<env_of_t<Child>>{{execution::get_env(child)}}};
+        transition_attrs<env_of_t<Child>>{{native_detail::get_env(child)}}};
   }
 };
 
@@ -224,13 +224,13 @@ struct transfer_control
       noexcept(schedule(source.template get<1>())))
       : retirement(hold_child_retirement(downstream)),
         receiver(std::forward<Receiver>(downstream)),
-        target(execution::connect(
+        target(native_detail::connect(
             schedule(source.template get<1>()),
             Target{this, &Target::template routes_for<transfer_control>})),
-        predecessor(execution::connect(
+        predecessor(native_detail::connect(
             std::forward<S>(source).template get<2>(),
             Input{this, &Input::template routes_for<transfer_control, true>})) {
-    this->register_retirement(execution::get_env(receiver));
+    this->register_retirement(native_detail::get_env(receiver));
   }
 
   auto input_env() const noexcept -> Env {
@@ -257,7 +257,7 @@ struct transfer_control
                 },
                 std::move(*std::get_if<Packet>(&*state.result)));
           };
-          execution::start(target);
+          native_detail::start(target);
         });
   }
 
@@ -270,7 +270,7 @@ struct transfer_control
     }
   }
 
-  void start() noexcept { execution::start(predecessor); }
+  void start() noexcept { native_detail::start(predecessor); }
 
   [[no_unique_address]] child_retirement_t<env_of_t<R>> retirement;
   R receiver;
@@ -288,7 +288,7 @@ struct starts_on_t : detail::scheduler_adaptor<starts_on_t> {
   template <class Sch, class Child>
   static constexpr auto get_attrs(const Sch &, const Child &child) noexcept {
     return detail::transition_attrs<env_of_t<Child>, true>{
-        {execution::get_env(child)}};
+        {native_detail::get_env(child)}};
   }
 
   template <class S, class Env>
@@ -336,7 +336,8 @@ struct schedule_from_t : detail::scheduler_adaptor<schedule_from_t>,
           R &&receiver) noexcept(detail::static_storage_env<env_of_t<R>>) {
     using Control = detail::transfer_control<S, std::remove_cvref_t<R>>;
     if constexpr (detail::static_storage_env<env_of_t<R>>) {
-      auto &storage = detail::get_static_storage(execution::get_env(receiver));
+      auto &storage =
+          detail::get_static_storage(native_detail::get_env(receiver));
 
       return detail::static_state_operation<Control>(
           storage.template construct<Control>(false, std::forward<S>(source),
@@ -401,25 +402,25 @@ template <class Local, class R> struct write_receiver {
   R receiver;
 
   auto get_env() const noexcept -> written_environment<Local, env_of_t<R>> {
-    return {local, execution::get_env(receiver)};
+    return {local, native_detail::get_env(receiver)};
   }
 
   template <class... Args>
     requires std::invocable<set_value_t, R, Args...>
   void set_value(Args &&...args) && noexcept {
-    execution::set_value(std::move(receiver), std::forward<Args>(args)...);
+    native_detail::set_value(std::move(receiver), std::forward<Args>(args)...);
   }
 
   template <class Error>
     requires std::invocable<set_error_t, R, Error>
   void set_error(Error &&error) && noexcept {
-    execution::set_error(std::move(receiver), std::forward<Error>(error));
+    native_detail::set_error(std::move(receiver), std::forward<Error>(error));
   }
 
   void set_stopped() && noexcept
     requires std::invocable<set_stopped_t, R>
   {
-    execution::set_stopped(std::move(receiver));
+    native_detail::set_stopped(std::move(receiver));
   }
 };
 
@@ -436,14 +437,14 @@ struct write_env_t {
       class ChildR = write_receiver<std::remove_cvref_t<sender_part_t<S, 1>>,
                                     std::remove_cvref_t<R>>>
   static auto connect(S &&source, R &&receiver) noexcept(noexcept(
-      execution::connect(std::forward<S>(source).template get<2>(),
-                         ChildR{std::forward<S>(source).template get<1>(),
-                                std::forward<R>(receiver)})))
-      -> decltype(execution::connect(
+      native_detail::connect(std::forward<S>(source).template get<2>(),
+                             ChildR{std::forward<S>(source).template get<1>(),
+                                    std::forward<R>(receiver)})))
+      -> decltype(native_detail::connect(
           std::forward<S>(source).template get<2>(),
           ChildR{std::forward<S>(source).template get<1>(),
                  std::forward<R>(receiver)})) {
-    return execution::connect(
+    return native_detail::connect(
         std::forward_like<S>(source.template get<2>()),
         ChildR{std::forward_like<S>(source.template get<1>()),
                std::forward<R>(receiver)});
@@ -485,7 +486,7 @@ template <class F, fixed_schedule_sender Child>
 constexpr auto inline_origin(
     const sender_expression<let_value_t, F, Child> &source) noexcept {
   return get_completion_scheduler<set_value_t>(
-      execution::get_env(source.template get<2>()));
+      native_detail::get_env(source.template get<2>()));
 }
 
 template <class Child, class Sch, class Closure, class Env>
@@ -497,7 +498,7 @@ concept has_inline_origin =
 
 template <class Child, class Sch, class Closure, class Env>
 concept has_origin = requires(const Child &child) {
-  get_completion_scheduler<set_value_t>(execution::get_env(child));
+  get_completion_scheduler<set_value_t>(native_detail::get_env(child));
 } || has_inline_origin<Child, Sch, Closure, Env> || requires(const Env &env) {
   get_scheduler(env);
 };
@@ -509,9 +510,9 @@ constexpr auto origin_scheduler(const Child &child,
                                 const Env &env) noexcept {
   if constexpr (requires {
                   get_completion_scheduler<set_value_t>(
-                      execution::get_env(child));
+                      native_detail::get_env(child));
                 }) {
-    return get_completion_scheduler<set_value_t>(execution::get_env(child));
+    return get_completion_scheduler<set_value_t>(native_detail::get_env(child));
   } else if constexpr (has_inline_origin<Child, Sch, Closure, Env>) {
     // This closure leaves the predecessor in the default domain. Its known
     // inline replacement therefore completes at the predecessor's resource.
@@ -583,7 +584,7 @@ struct on_t : detail::scheduler_adaptor<on_t> {
   template <class Data, class Child>
   static constexpr auto get_attrs(const Data &, const Child &child) noexcept {
     return detail::transition_attrs<env_of_t<Child>>{
-        {execution::get_env(child)}};
+        {native_detail::get_env(child)}};
   }
 
   template <scheduler Sch, detail::adaptor_closure Closure>
@@ -698,4 +699,4 @@ struct on_t : detail::scheduler_adaptor<on_t> {
 
 inline constexpr on_t on{};
 
-} // namespace sched_flow::execution
+} // namespace sched_flow::native_detail

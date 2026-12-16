@@ -11,7 +11,7 @@
 #include <type_traits>
 #include <utility>
 
-namespace ex = sched_flow::execution;
+namespace ex = sched_flow::native_detail;
 namespace ext = sched_flow::ext;
 
 namespace erased_test {

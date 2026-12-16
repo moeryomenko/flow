@@ -17,7 +17,7 @@
 #include <vector>
 
 #include <sched-flow/cpu.hpp>
-#include <sched-flow/execution.hpp>
+#include <sched-flow/detail/native-execution.hpp>
 
 #include "aligned.hpp"
 
@@ -27,7 +27,7 @@
 
 namespace perf_batch {
 namespace sf = sched_flow;
-namespace ex = sf::execution;
+namespace ex = sf::native_detail;
 namespace memory = sf::memory;
 using clock_type = std::chrono::steady_clock;
 

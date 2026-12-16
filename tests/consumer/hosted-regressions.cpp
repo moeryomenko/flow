@@ -13,7 +13,7 @@
 #error "This installed hosted regression must compile without exceptions"
 #endif
 
-namespace ex = sched_flow::execution;
+namespace ex = sched_flow::native_detail;
 using namespace std::chrono_literals;
 
 namespace {

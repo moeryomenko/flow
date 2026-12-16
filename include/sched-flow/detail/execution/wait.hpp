@@ -10,11 +10,11 @@
 #include <type_traits>
 #include <utility>
 
-namespace sched_flow::v2::this_thread {
+namespace flow::execution {
 
 namespace detail {
 
-namespace ex = sched_flow::v2::execution;
+namespace ex = flow::execution;
 
 struct wait_environment {
   ex::run_loop *loop;
@@ -84,6 +84,8 @@ template <class S> consteval auto wait_domain() {
         decltype(ex::get_completion_domain<ex::set_value_t>(
             ex::get_env(std::declval<S>()), wait_environment{}))>{};
   } else {
+    // N5050 leaves the query unavailable for ordinary senders without a
+    // completion domain, including just(). Keep those senders waitable.
     return std::type_identity<ex::default_domain>{};
   }
 }
@@ -101,11 +103,20 @@ concept wait_applicable = requires(S &&source) {
 } // namespace detail
 
 struct sync_wait_t {
-  template <execution::sender S>
-    requires detail::wait_applicable<sync_wait_t, S, detail::wait_result<S>>
-  auto operator()(S &&source) const -> detail::wait_result<S> {
-    return execution::apply_sender(detail::wait_domain_t<S>(), sync_wait_t(),
-                                   std::forward<S>(source));
+  template <execution::sender S> auto operator()(S &&source) const {
+    // Diagnose mandates after overload selection.
+    if constexpr (!requires { typename detail::wait_result<S>; }) {
+      static_assert(
+          false,
+          "sync_wait_t invalid value alternatives in the wait environment");
+    } else {
+      static_assert(
+          detail::wait_applicable<sync_wait_t, S, detail::wait_result<S>>,
+          "sync_wait_t requires the exact apply_sender result");
+
+      return execution::apply_sender(detail::wait_domain_t<S>(), sync_wait_t(),
+                                     std::forward<S>(source));
+    }
   }
 
   template <execution::sender S>
@@ -138,13 +149,21 @@ using wait_variant_result =
 } // namespace detail
 
 struct sync_wait_with_variant_t {
-  template <execution::sender S>
-    requires detail::wait_applicable<sync_wait_with_variant_t, S,
-                                     detail::wait_variant_result<S>>
-  auto operator()(S &&source) const -> detail::wait_variant_result<S> {
-    return execution::apply_sender(detail::wait_domain_t<S>(),
-                                   sync_wait_with_variant_t(),
-                                   std::forward<S>(source));
+  template <execution::sender S> auto operator()(S &&source) const {
+    // Diagnose mandates after overload selection.
+    if constexpr (!requires { typename detail::wait_variant_result<S>; }) {
+      static_assert(false, "sync_wait_with_variant_t invalid value "
+                           "alternatives in the wait environment");
+    } else {
+      static_assert(
+          detail::wait_applicable<sync_wait_with_variant_t, S,
+                                  detail::wait_variant_result<S>>,
+          "sync_wait_with_variant_t requires the exact apply_sender result");
+
+      return execution::apply_sender(detail::wait_domain_t<S>(),
+                                     sync_wait_with_variant_t(),
+                                     std::forward<S>(source));
+    }
   }
 
   template <execution::sender S>
@@ -163,4 +182,4 @@ struct sync_wait_with_variant_t {
 
 inline constexpr sync_wait_with_variant_t sync_wait_with_variant{};
 
-} // namespace sched_flow::v2::this_thread
+} // namespace flow::execution

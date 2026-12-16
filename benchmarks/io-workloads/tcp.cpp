@@ -4,7 +4,7 @@
 #include <sched-flow/hosted.hpp>
 #include <sched-flow/linux_uring/net.hpp>
 #include <sched-flow/memory/resource.hpp>
-#include <sched-flow/sync_wait.hpp>
+#include <sched-flow/detail/native-wait.hpp>
 
 #include <algorithm>
 #include <array>
@@ -22,7 +22,7 @@
 namespace replay {
 namespace {
 namespace sf = sched_flow;
-namespace ex = sf::execution;
+namespace ex = sf::native_detail;
 namespace net = sf::net;
 
 constexpr net::ipv4_address loopback{{127, 0, 0, 1}};
@@ -267,7 +267,7 @@ struct rpc_service {
 
           return response;
         });
-        auto result = sf::this_thread::sync_wait(std::move(operation));
+        auto result = sf::wait_detail::sync_wait(std::move(operation));
         require(result.has_value(), "RPC task stopped");
 
         ++allocations;

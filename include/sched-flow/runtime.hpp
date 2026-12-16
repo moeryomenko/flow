@@ -445,11 +445,11 @@ private:
   std::atomic<unsigned> gate_{};
   std::atomic<bool> quiescent_{};
   std::atomic<bool> detached_{};
-  execution::detail::hosted_mutex observers_mutex_;
+  native_detail::detail::hosted_mutex observers_mutex_;
   std::array<runtime_detail::observer, 8> observers_{};
   runtime_detail::offer_observer offers_;
   runtime_detail::state *state_{};
-  execution::detail::pool_backend cpu_{};
+  native_detail::detail::pool_backend cpu_{};
 };
 
 class runtime_reference {
@@ -494,14 +494,13 @@ class scheduler;
 
 namespace detail {
 class runtime_schedule_sender {
-  using signatures =
-      execution::completion_signatures<execution::set_value_t(),
-                                       execution::set_error_t(runtime_error),
-                                       execution::set_stopped_t()>;
+  using signatures = native_detail::completion_signatures<
+      native_detail::set_value_t(), native_detail::set_error_t(runtime_error),
+      native_detail::set_stopped_t()>;
 
   template <class Receiver> class operation {
   public:
-    using operation_state_concept = execution::operation_state_t;
+    using operation_state_concept = native_detail::operation_state_t;
     template <class R>
     operation(runtime_schedule_sender const &sender, R &&receiver) noexcept
         : ref_(sender.ref_), deadline_(sender.deadline_), id_(sender.id_),
@@ -523,18 +522,18 @@ class runtime_schedule_sender {
 
   private:
     static bool stopping(void *context) noexcept {
-      return execution::detail::schedule_stop_requested(
+      return native_detail::detail::schedule_stop_requested(
           static_cast<operation *>(context)->receiver_);
     }
     static void complete(void *context, std::optional<runtime_error> error,
                          bool stopped) noexcept {
       auto &receiver = static_cast<operation *>(context)->receiver_;
       if (stopped)
-        execution::set_stopped(std::move(receiver));
+        native_detail::set_stopped(std::move(receiver));
       else if (error)
-        execution::set_error(std::move(receiver), std::move(*error));
+        native_detail::set_error(std::move(receiver), std::move(*error));
       else
-        execution::set_value(std::move(receiver));
+        native_detail::set_value(std::move(receiver));
     }
     runtime_reference ref_;
     std::optional<std::chrono::steady_clock::time_point> deadline_;
@@ -542,19 +541,21 @@ class runtime_schedule_sender {
     Receiver receiver_;
   };
 
-public:
-  using sender_concept = execution::sender_t;
-  using completion_signatures = signatures;
-  auto get_env() const noexcept;
+private:
+  friend struct native_detail::detail::resource_access;
+  template <class>
+  friend struct native_detail::detail::connect_transformed_sender;
+  using resource_contract = native_detail::detail::resource_contract<
+      native_detail::detail::resource_kind::reusable, signatures>;
+  auto resource_attributes() const noexcept;
 
-  template <execution::receiver_of<signatures> R>
+  template <native_detail::receiver_of<signatures> R>
     requires std::is_nothrow_constructible_v<std::remove_cvref_t<R>, R> &&
              std::is_nothrow_destructible_v<std::remove_cvref_t<R>>
   auto connect(R &&receiver) const noexcept {
     return operation<std::remove_cvref_t<R>>{*this, std::forward<R>(receiver)};
   }
 
-private:
   friend class io::scheduler;
   runtime_schedule_sender(
       runtime_reference const &ref,
@@ -570,7 +571,7 @@ private:
 
 class scheduler {
 public:
-  using scheduler_concept = execution::scheduler_t;
+  using scheduler_concept = native_detail::scheduler_t;
   using clock = std::chrono::steady_clock;
   auto schedule_at(clock::time_point deadline) const noexcept {
     return detail::runtime_schedule_sender{ref_, deadline, id_};
@@ -611,8 +612,9 @@ private:
   shard_id id_;
 };
 
-inline auto detail::runtime_schedule_sender::get_env() const noexcept {
-  return execution::detail::schedule_attributes<scheduler, false>{
+inline auto
+detail::runtime_schedule_sender::resource_attributes() const noexcept {
+  return native_detail::detail::schedule_attributes<scheduler, false>{
       scheduler{ref_, id_}};
 }
 } // namespace io
@@ -808,10 +810,11 @@ struct managed_completion {
 };
 
 class flow_sender {
-  using signatures = execution::completion_signatures<
-      execution::set_value_t(runtime_flow_report),
-      execution::set_error_t(flow::flow_error),
-      execution::set_error_t(runtime_flow_failure), execution::set_stopped_t()>;
+  using signatures = native_detail::completion_signatures<
+      native_detail::set_value_t(runtime_flow_report),
+      native_detail::set_error_t(flow::flow_error),
+      native_detail::set_error_t(runtime_flow_failure),
+      native_detail::set_stopped_t()>;
 
   static auto submit(runtime_reference ref, runtime_flow_submission_view view,
                      managed_completion completion,
@@ -820,7 +823,7 @@ class flow_sender {
 
   template <class Receiver> class operation {
   public:
-    using operation_state_concept = execution::operation_state_t;
+    using operation_state_concept = native_detail::operation_state_t;
     template <class R>
     operation(flow_sender &&sender, R &&receiver) noexcept
         : ref_(sender.ref_), view_(std::exchange(sender.view_, {})),
@@ -829,9 +832,9 @@ class flow_sender {
 
     void start() & noexcept {
       const auto token =
-          get_stop_token(execution::get_env(std::as_const(receiver_)));
+          get_stop_token(native_detail::get_env(std::as_const(receiver_)));
       if (token.stop_requested()) {
-        execution::set_stopped(std::move(receiver_));
+        native_detail::set_stopped(std::move(receiver_));
         return;
       }
 
@@ -843,26 +846,33 @@ class flow_sender {
       // guarantees that the receiver is still here.
       auto accepted = submit(ref_, view_, {{this, nullptr}, &complete}, stop);
       if (!accepted)
-        execution::set_error(std::move(receiver_), std::move(accepted.error()));
+        native_detail::set_error(std::move(receiver_),
+                                 std::move(accepted.error()));
     }
 
   private:
     static void complete(void *context, runtime_flow_report &&report) noexcept {
       auto &receiver = static_cast<operation *>(context)->receiver_;
       if (auto kind = classify_flow(report.nodes(), report.file_close_errors()))
-        execution::set_error(std::move(receiver),
-                             runtime_flow_failure{*kind, std::move(report)});
+        native_detail::set_error(
+            std::move(receiver),
+            runtime_flow_failure{*kind, std::move(report)});
       else
-        execution::set_value(std::move(receiver), std::move(report));
+        native_detail::set_value(std::move(receiver), std::move(report));
     }
     runtime_reference ref_;
     runtime_flow_submission_view view_;
     Receiver receiver_;
   };
 
+private:
+  friend struct native_detail::detail::resource_access;
+  template <class>
+  friend struct native_detail::detail::connect_transformed_sender;
+  using resource_contract = native_detail::detail::resource_contract<
+      native_detail::detail::resource_kind::managed, signatures>;
+
 public:
-  using sender_concept = execution::sender_t;
-  using completion_signatures = signatures;
   flow_sender(flow_sender &&other) noexcept
       : ref_(other.ref_), view_(std::exchange(other.view_, {})) {}
   auto operator=(flow_sender &&other) noexcept -> flow_sender & {
@@ -872,13 +882,14 @@ public:
     return *this;
   }
 
-  template <execution::receiver_of<signatures> R>
+private:
+  template <native_detail::receiver_of<signatures> R>
     requires std::is_nothrow_constructible_v<std::remove_cvref_t<R>, R> &&
              std::is_nothrow_destructible_v<std::remove_cvref_t<R>> &&
-             (std::same_as<stop_token_of_t<execution::env_of_t<
+             (std::same_as<stop_token_of_t<native_detail::env_of_t<
                                std::remove_cvref_t<R> const &>>,
                            never_stop_token> ||
-              std::same_as<stop_token_of_t<execution::env_of_t<
+              std::same_as<stop_token_of_t<native_detail::env_of_t<
                                std::remove_cvref_t<R> const &>>,
                            inplace_stop_token>)
   auto connect(R &&receiver) && noexcept {
@@ -886,7 +897,6 @@ public:
                                              std::forward<R>(receiver)};
   }
 
-private:
   friend class sched_flow::runtime;
   flow_sender(runtime_reference const &ref,
               runtime_flow_submission_view view) noexcept
@@ -929,10 +939,10 @@ using transform_outcome =
 using transform_done = void (*)(void *, transform_outcome) noexcept;
 
 class transform_sender {
-  using signatures = execution::completion_signatures<
-      execution::set_value_t(file_transform_result),
-      execution::set_error_t(file_transform_error),
-      execution::set_error_t(runtime_error)>;
+  using signatures = native_detail::completion_signatures<
+      native_detail::set_value_t(file_transform_result),
+      native_detail::set_error_t(file_transform_error),
+      native_detail::set_error_t(runtime_error)>;
 
   static void submit(runtime_reference const &ref,
                      file_transform_request &request, inplace_stop_token token,
@@ -940,7 +950,7 @@ class transform_sender {
 
   template <class Receiver> class operation {
   public:
-    using operation_state_concept = execution::operation_state_t;
+    using operation_state_concept = native_detail::operation_state_t;
     template <class R>
     operation(transform_sender &&sender, R &&receiver) noexcept
         : ref_(sender.ref_), request_(std::move(sender.request_)),
@@ -948,7 +958,7 @@ class transform_sender {
     operation(operation &&) = delete;
     void start() & noexcept {
       const auto &token =
-          get_stop_token(execution::get_env(std::as_const(receiver_)));
+          get_stop_token(native_detail::get_env(std::as_const(receiver_)));
       if constexpr (std::same_as<std::remove_cvref_t<decltype(token)>,
                                  inplace_stop_token>)
         submit(ref_, request_, token, &complete, this);
@@ -962,9 +972,11 @@ class transform_sender {
       std::visit(
           [&receiver]<class T>(T &&value) noexcept {
             if constexpr (std::same_as<T, file_transform_result>)
-              execution::set_value(std::move(receiver), std::forward<T>(value));
+              native_detail::set_value(std::move(receiver),
+                                       std::forward<T>(value));
             else
-              execution::set_error(std::move(receiver), std::forward<T>(value));
+              native_detail::set_error(std::move(receiver),
+                                       std::forward<T>(value));
           },
           std::move(result));
     }
@@ -973,17 +985,19 @@ class transform_sender {
     Receiver receiver_;
   };
 
-public:
-  using sender_concept = execution::sender_t;
-  using completion_signatures = signatures;
-
-  template <execution::receiver_of<signatures> R>
+private:
+  friend struct native_detail::detail::resource_access;
+  template <class>
+  friend struct native_detail::detail::connect_transformed_sender;
+  using resource_contract = native_detail::detail::resource_contract<
+      native_detail::detail::resource_kind::managed, signatures>;
+  template <native_detail::receiver_of<signatures> R>
     requires std::is_nothrow_constructible_v<std::remove_cvref_t<R>, R> &&
              std::is_nothrow_destructible_v<std::remove_cvref_t<R>> &&
-             (std::same_as<stop_token_of_t<execution::env_of_t<
+             (std::same_as<stop_token_of_t<native_detail::env_of_t<
                                std::remove_cvref_t<R> const &>>,
                            never_stop_token> ||
-              std::same_as<stop_token_of_t<execution::env_of_t<
+              std::same_as<stop_token_of_t<native_detail::env_of_t<
                                std::remove_cvref_t<R> const &>>,
                            inplace_stop_token>)
   auto connect(R &&receiver) && noexcept {
@@ -991,7 +1005,6 @@ public:
                                              std::forward<R>(receiver)};
   }
 
-private:
   friend class sched_flow::runtime;
   transform_sender(runtime_reference const &ref,
                    file_transform_request request) noexcept
@@ -1001,13 +1014,12 @@ private:
 };
 
 class quiescence_sender {
-  using signatures =
-      execution::completion_signatures<execution::set_value_t(),
-                                       execution::set_error_t(runtime_error)>;
+  using signatures = native_detail::completion_signatures<
+      native_detail::set_value_t(), native_detail::set_error_t(runtime_error)>;
 
   template <class Receiver> class operation {
   public:
-    using operation_state_concept = execution::operation_state_t;
+    using operation_state_concept = native_detail::operation_state_t;
     template <class R>
     operation(runtime_reference const &ref, R &&receiver) noexcept
         : ref_(ref), receiver_(std::forward<R>(receiver)) {}
@@ -1019,28 +1031,33 @@ class quiescence_sender {
                          std::optional<runtime_error> error) noexcept {
       auto &receiver = static_cast<operation *>(context)->receiver_;
       if (error)
-        execution::set_error(std::move(receiver), std::move(*error));
+        native_detail::set_error(std::move(receiver), std::move(*error));
       else
-        execution::set_value(std::move(receiver));
+        native_detail::set_value(std::move(receiver));
     }
     runtime_reference ref_;
     Receiver receiver_;
   };
 
+private:
+  friend struct native_detail::detail::resource_access;
+  template <class>
+  friend struct native_detail::detail::connect_transformed_sender;
+  using resource_contract = native_detail::detail::resource_contract<
+      native_detail::detail::resource_kind::reusable, signatures>;
+
 public:
-  using sender_concept = execution::sender_t;
-  using completion_signatures = signatures;
   explicit quiescence_sender(runtime_reference const &ref) noexcept
       : ref_(ref) {}
 
-  template <execution::receiver_of<signatures> R>
+private:
+  template <native_detail::receiver_of<signatures> R>
     requires std::is_nothrow_constructible_v<std::remove_cvref_t<R>, R> &&
              std::is_nothrow_destructible_v<std::remove_cvref_t<R>>
   auto connect(R &&receiver) const noexcept {
     return operation<std::remove_cvref_t<R>>{ref_, std::forward<R>(receiver)};
   }
 
-private:
   runtime_reference ref_;
 };
 } // namespace runtime_detail

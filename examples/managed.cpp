@@ -1,5 +1,5 @@
 #include <sched-flow/runtime.hpp>
-#include <sched-flow/sync_wait.hpp>
+#include <sched-flow/execution/runtime.hpp>
 
 #include <array>
 #include <cerrno>
@@ -10,7 +10,7 @@
 #include <utility>
 
 namespace sf = sched_flow;
-namespace ex = sf::execution;
+namespace ex = flow::execution;
 namespace fl = sf::flow;
 
 struct recover {
@@ -35,29 +35,25 @@ bool run(sf::runtime &rt) {
       }}};
   const sf::runtime_flow_submission_view view{{nodes, {}, {}, {}}, stages};
 
-  auto wait = sf::this_thread::sync_wait;
-#ifdef __cpp_exceptions
   fl::flow_handle first;
-  auto chain = rt.submit_flow(view) |
+  auto chain = ex::submit_flow(rt, view) |
                ex::let_value([&](sf::runtime_flow_report &report) {
                  first = report.identity;
-                 return rt.submit_flow(view);
+                 return ex::submit_flow(rt, view);
                }) |
                ex::then([&](sf::runtime_flow_report report) {
                  return report.identity != first;
                });
 
-  auto success = wait(std::move(chain));
+  auto success = ex::sync_wait(std::move(chain));
   if (!success || !std::get<0>(*success))
     return false;
-#endif
-  // Exercise both error channels. Normalize to one value type before waiting,
-  // including in the exception-disabled build.
+  // Exercise both error channels. Normalize to one value type before waiting.
   auto expect_error = [&](sf::runtime_flow_submission_view request) {
-    auto result =
-        wait(rt.submit_flow(request) |
-             ex::then([](sf::runtime_flow_report) noexcept { return false; }) |
-             ex::upon_error(recover{!request.stages.empty()}));
+    auto result = ex::sync_wait(
+        ex::submit_flow(rt, request) |
+        ex::then([](sf::runtime_flow_report) noexcept { return false; }) |
+        ex::upon_error(recover{!request.stages.empty()}));
 
     return result && std::get<0>(*result);
   };

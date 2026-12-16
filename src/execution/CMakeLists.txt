@@ -41,7 +41,9 @@ target_sources(sched-flow-execution
     FILE_SET HEADERS
     BASE_DIRS "${PROJECT_SOURCE_DIR}/include"
     FILES
-      "${PROJECT_SOURCE_DIR}/include/sched-flow/v2/execution.hpp"
+      "${PROJECT_SOURCE_DIR}/include/sched-flow/execution.hpp"
+      "${PROJECT_SOURCE_DIR}/include/sched-flow/execution/memory.hpp"
+      "${PROJECT_SOURCE_DIR}/include/sched-flow/execution/extensions.hpp"
       "${PROJECT_SOURCE_DIR}/include/sched-flow/detail/execution/algorithms.hpp"
       "${PROJECT_SOURCE_DIR}/include/sched-flow/detail/execution/awaitable-connect.hpp"
       "${PROJECT_SOURCE_DIR}/include/sched-flow/detail/execution/awaitable-types.hpp"
@@ -52,6 +54,7 @@ target_sources(sched-flow-execution
       "${PROJECT_SOURCE_DIR}/include/sched-flow/detail/execution/fan-in.hpp"
       "${PROJECT_SOURCE_DIR}/include/sched-flow/detail/execution/let.hpp"
       "${PROJECT_SOURCE_DIR}/include/sched-flow/detail/execution/loop.hpp"
+      "${PROJECT_SOURCE_DIR}/include/sched-flow/detail/execution/native-poll.hpp"
       "${PROJECT_SOURCE_DIR}/include/sched-flow/detail/execution/operations.hpp"
       "${PROJECT_SOURCE_DIR}/include/sched-flow/detail/execution/parallel-backend.hpp"
       "${PROJECT_SOURCE_DIR}/include/sched-flow/detail/execution/parallel-scheduler.hpp"
@@ -80,8 +83,7 @@ target_sources(sched-flow-execution-hosted
     FILE_SET HEADERS
     BASE_DIRS "${PROJECT_SOURCE_DIR}/include"
     FILES
-      "${PROJECT_SOURCE_DIR}/include/sched-flow/detail/execution/native-poll.hpp"
-      "${PROJECT_SOURCE_DIR}/include/sched-flow/v2/execution/hosted.hpp"
+      "${PROJECT_SOURCE_DIR}/include/sched-flow/execution/hosted.hpp"
 )
 
 if(TARGET sched_flow::runtime)
@@ -94,6 +96,6 @@ if(TARGET sched_flow::runtime)
     INTERFACE
       FILE_SET HEADERS
       BASE_DIRS "${PROJECT_SOURCE_DIR}/include"
-      FILES "${PROJECT_SOURCE_DIR}/include/sched-flow/v2/execution/runtime.hpp"
+      FILES "${PROJECT_SOURCE_DIR}/include/sched-flow/execution/runtime.hpp"
   )
 endif()

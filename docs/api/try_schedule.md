@@ -1,5 +1,11 @@
 # Signal-safe try scheduling
 
+The native C++23 operation forms and R10 names below describe the
+existing native implementation. See the [C++26 execution reference](execution-v2.md)
+and [migration inventory](execution-v2-inventory.md#remaining-native-dependencies)
+for the current public bindings and outstanding integrations.
+
+
 The optional `try_schedule` package component exposes
 `<sched-flow/try_schedule.hpp>` through `sched_flow::try_schedule`. Request it
 with `find_package(sched-flow CONFIG REQUIRED COMPONENTS try_schedule)`.
@@ -8,11 +14,14 @@ The installed feature manifest reports `TRY-SCHEDULE` and
 
 ## Scheduling and completion
 
-Use the following types and functions from `sched_flow::execution`:
+For C++26 request both `execution` and `try_schedule`, link
+`sched_flow::execution` and `sched_flow::try_schedule`, and include
+`<sched-flow/execution/try_schedule.hpp>`. The following names are in
+`flow::execution`. The native component owns the audited start symbol.
 
 | API | Contract |
 |---|---|
-| `try_scheduler_t`, `try_scheduler<S>` | Marker and concept for schedulers that additionally provide a try sender. The concept can check the interface; it cannot certify third-party implementations or receiver code. |
+| `try_scheduler_tag`, `try_scheduler<S>` | Marker and concept for schedulers that additionally provide a try sender. The concept can check the interface; it cannot certify third-party implementations or receiver code. |
 | `try_schedule(scheduler)` | Calls the scheduler's `try_schedule()` member. The result is a sender whose `set_value` completion scheduler must equal the input scheduler. Construct the sender outside the handler. |
 | `would_block_t` | Terminal capacity error delivered through `set_error`. |
 | `signal_schedule_slot` | Caller-owned, immovable one-credit context. A new slot has one credit. `get_scheduler()` returns a copyable, non-owning `signal_scheduler`; schedulers for the same slot compare equal. |

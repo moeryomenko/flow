@@ -1,4 +1,4 @@
-#include <sched-flow/v2/execution.hpp>
+#include <sched-flow/execution.hpp>
 
 #include <array>
 #include <concepts>
@@ -10,8 +10,8 @@
 
 namespace {
 
-namespace ex = sched_flow::v2::execution;
-namespace th = sched_flow::v2::this_thread;
+namespace ex = flow::execution;
+namespace th = flow::execution;
 
 struct count_index {
   void operator()(int index, std::array<int, 7> &counts) noexcept {

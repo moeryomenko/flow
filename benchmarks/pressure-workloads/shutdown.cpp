@@ -45,7 +45,7 @@ struct observation {
   tick time{};
 
   struct receiver {
-    using receiver_concept = sf::execution::receiver_t;
+    using receiver_concept = sf::native_detail::receiver_t;
     observation *result;
 
     void set_value() && noexcept {
@@ -169,7 +169,7 @@ void shutdown(input &fixture, int cpu) {
 
   std::size_t blocking_waits{}, polling_attempts{};
   {
-    namespace ex = sf::execution;
+    namespace ex = sf::native_detail;
 
     auto observer = ex::connect(runtime.when_quiescent(),
                                 observation::receiver{&quiescence});

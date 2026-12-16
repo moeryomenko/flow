@@ -57,8 +57,8 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CMAKE_SIZEOF_VOID_P EQUAL 8 AND
    CMAKE_CXX_COMPILER_FRONTEND_VARIANT STREQUAL "GNU")
   target_compile_definitions(sched-flow-execution-parallel-backend PRIVATE TEST_PARALLEL_FAULTS)
   target_link_options(sched-flow-execution-parallel-backend PRIVATE
-    "LINKER:--wrap=_ZN10sched_flow9execution22hosted_parallel_access7publishERNS0_17fixed_thread_poolERNS0_20hosted_parallel_workE"
-    "LINKER:--wrap=_ZN10sched_flow9execution22hosted_parallel_access11help_or_armEPvRSt6atomicIjE"
+    "LINKER:--wrap=_ZN10sched_flow13native_detail22hosted_parallel_access7publishERNS0_17fixed_thread_poolERNS0_20hosted_parallel_workE"
+    "LINKER:--wrap=_ZN10sched_flow13native_detail22hosted_parallel_access11help_or_armEPvRSt6atomicIjE"
     "LINKER:--wrap=_ZnwmSt11align_val_t")
 endif()
 foreach(case IN ITEMS coverage overlap nested nested-two nested-eight nested-events
@@ -145,6 +145,9 @@ add_test(NAME sched-flow.execution.installed-consumer
     "-Dproducer_libdir=${CMAKE_INSTALL_LIBDIR}"
     "-Dconsumer_source=${CMAKE_CURRENT_SOURCE_DIR}/consumer"
     "-Dexecution_example_source=${PROJECT_SOURCE_DIR}/examples/execution.cpp"
+    "-Dexpect_runtime=$<TARGET_EXISTS:sched_flow::execution_runtime>"
+    "-Dexecution_signal=$<TARGET_EXISTS:sched_flow::try_schedule>"
+    "-Dconsumer_named_uring=${SCHED_FLOW_TEST_NAMED_URING}"
     "-Dexecution_replacement_source=${CMAKE_CURRENT_SOURCE_DIR}/parallel-replacement.cpp"
     "-Dtest_root=${CMAKE_CURRENT_BINARY_DIR}"
     "-Dgenerator=${CMAKE_GENERATOR}"

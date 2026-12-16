@@ -1,4 +1,4 @@
-#include <sched-flow/v2/execution.hpp>
+#include <sched-flow/execution.hpp>
 
 #include <atomic>
 #include <barrier>
@@ -16,8 +16,8 @@
 
 namespace {
 
-namespace ex = sched_flow::v2::execution;
-namespace th = sched_flow::v2::this_thread;
+namespace ex = flow::execution;
+namespace th = flow::execution;
 
 using simple_token = ex::simple_counting_scope::token;
 using counted_token = ex::counting_scope::token;
@@ -409,6 +409,32 @@ static_assert(std::invocable<ex::spawn_t, allocator_sender, simple_token>);
 static_assert(
     std::invocable<ex::spawn_future_t, allocator_sender, simple_token>);
 
+struct future_query : ex::forwarding_query_t {
+  template <class E>
+    requires requires(const E &environment, future_query query) {
+      environment.query(query);
+    }
+  int operator()(const E &environment) const noexcept {
+    return environment.query(*this);
+  }
+};
+
+bool dependent_future() {
+  auto child = ex::read_env(future_query{});
+
+  static_assert(!ex::sender_in<decltype(child)>);
+
+  static_assert(!ex::sender_in<decltype(child), ex::env<>>);
+
+  ex::simple_counting_scope scope;
+  auto future = ex::spawn_future(std::move(child), scope.get_token(),
+                                 ex::prop{future_query{}, 42});
+  auto result = th::sync_wait(std::move(future));
+  auto joined = th::sync_wait(scope.join());
+
+  return result && std::get<0>(*result) == 42 && joined;
+}
+
 bool allocator_selection() {
   ex::simple_counting_scope scope;
 
@@ -441,10 +467,10 @@ int main(int argc, char **argv) {
     destroy_unjoined_scope();
     return EXIT_FAILURE;
   }
-  const bool passed = queue_multiple_joiners() && close_race() &&
-                      associate_lifetime() && uses_owned_association() &&
-                      spawn_results() && discarded_future() &&
-                      stop_callbacks() && reentrant_stop(true) &&
-                      reentrant_stop(false) && allocator_selection();
+  const bool passed =
+      queue_multiple_joiners() && close_race() && associate_lifetime() &&
+      uses_owned_association() && spawn_results() && discarded_future() &&
+      stop_callbacks() && reentrant_stop(true) && reentrant_stop(false) &&
+      dependent_future() && allocator_selection();
   return passed ? EXIT_SUCCESS : EXIT_FAILURE;
 }

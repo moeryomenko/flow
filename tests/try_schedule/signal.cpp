@@ -6,7 +6,7 @@
 #include <cstdlib>
 #include <utility>
 
-namespace ex = sched_flow::execution;
+namespace ex = sched_flow::native_detail;
 
 namespace {
 

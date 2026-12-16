@@ -7,7 +7,7 @@
 #include <type_traits>
 #include <utility>
 
-namespace sched_flow::v2::execution::detail {
+namespace flow::execution::detail {
 
 template <class T> inline constexpr bool is_coroutine_handle = false;
 template <class P>
@@ -114,4 +114,4 @@ template <class T, class... P>
 using await_result_t =
     decltype(std::declval<coroutine_awaiter_t<T, P...> &>().await_resume());
 
-} // namespace sched_flow::v2::execution::detail
+} // namespace flow::execution::detail

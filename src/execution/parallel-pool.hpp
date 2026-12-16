@@ -5,7 +5,7 @@
 #include <sched-flow/detail/execution/parallel-backend.hpp>
 #include <sched-flow/hosted.hpp>
 
-namespace sched_flow::v2::execution::detail {
+namespace flow::execution::detail {
 
 // The process resource outlives every operation. A scoped fixture must keep
 // its owner alive through finish and join from a thread outside the pool.
@@ -30,9 +30,9 @@ private:
   void schedule_bulk(std::size_t, bulk_proxy &, std::span<std::byte>,
                      bool chunked) noexcept;
 
-  ::sched_flow::execution::fixed_thread_pool pool_;
+  ::sched_flow::native_detail::fixed_thread_pool pool_;
   const std::size_t bulk_width_;
   const bulk_tuning tuning_;
 };
 
-} // namespace sched_flow::v2::execution::detail
+} // namespace flow::execution::detail

@@ -1,6 +1,6 @@
 #include "audit.hpp"
 
-#include <sched-flow/execution.hpp>
+#include <sched-flow/detail/native-execution.hpp>
 #include <sched-flow/ext/cleanup.hpp>
 #include <sched-flow/ext/scope.hpp>
 #include <sched-flow/ext/time.hpp>
@@ -25,7 +25,7 @@
 #error "The STATIC inventory must compile without exceptions"
 #endif
 
-namespace ex = sched_flow::execution;
+namespace ex = sched_flow::native_detail;
 namespace ext = sched_flow::ext;
 using namespace std::chrono_literals;
 using static_test::check;

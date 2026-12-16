@@ -59,3 +59,8 @@ target_sources(sched-flow-try-schedule PUBLIC
   BASE_DIRS "${PROJECT_SOURCE_DIR}/include"
   FILES "${PROJECT_SOURCE_DIR}/include/sched-flow/try_schedule.hpp"
 )
+
+if(TARGET sched-flow-execution)
+  target_sources(sched-flow-execution PUBLIC FILE_SET HEADERS FILES
+    "${PROJECT_SOURCE_DIR}/include/sched-flow/execution/try_schedule.hpp")
+endif()

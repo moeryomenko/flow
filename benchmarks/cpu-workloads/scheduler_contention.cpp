@@ -1,8 +1,8 @@
 #include "contention_fixture.hpp"
 
-#include <sched-flow/execution.hpp>
+#include <sched-flow/detail/native-execution.hpp>
 #include <sched-flow/hosted.hpp>
-#include <sched-flow/sync_wait.hpp>
+#include <sched-flow/detail/native-wait.hpp>
 
 #include <algorithm>
 #include <atomic>
@@ -21,7 +21,7 @@
 
 namespace {
 namespace sf = sched_flow;
-namespace ex = sf::execution;
+namespace ex = sf::native_detail;
 using contention_fixture::clock_type;
 using contention_fixture::ns;
 using contention_fixture::number;
@@ -76,7 +76,7 @@ void run(unsigned submitters, unsigned workers, unsigned capacity,
                 ex::then(ex::schedule(scheduler), [operation]() noexcept {
                   return std::pair{operation, clock_type::now()};
                 });
-            const auto outcome = sf::this_thread::sync_wait(std::move(source));
+            const auto outcome = sf::wait_detail::sync_wait(std::move(source));
 
             const auto delivered = clock_type::now();
 

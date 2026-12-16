@@ -34,7 +34,7 @@
 #endif
 
 namespace sf = sched_flow;
-namespace ex = sf::execution;
+namespace ex = sf::native_detail;
 namespace fl = sf::flow;
 using namespace std::chrono_literals;
 using static_test::check;

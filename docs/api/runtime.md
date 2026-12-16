@@ -249,28 +249,30 @@ fixed-mode spending is not included in those counters.
 
 ## Composing managed flows
 
-`runtime::submit_flow(runtime_flow_submission_view) const noexcept` returns
-a lazy, movable, single-shot sender. Supply the same explicit FLOW description,
-stage bindings and optional files as for `try_submit`. Keep the arrays in
-stable storage. See the [complete program](../../examples/managed.cpp).
+Include `<sched-flow/execution/runtime.hpp>` and link
+`sched_flow::execution_runtime`. The header supports the retained task,
+vector and I/O schedulers through `as_scheduler` and `enqueue`.
+`flow::execution::submit_flow(runtime, view)` returns a lazy, movable,
+single-shot sender. Supply the same explicit FLOW description, stage
+bindings and optional files as for `try_submit`. Keep the arrays in stable
+storage. See the [complete program](../../examples/managed.cpp).
 
 ```cpp
-namespace ex = sched_flow::execution;
-auto work = rt.submit_flow(first)
+namespace ex = flow::execution;
+auto work = ex::submit_flow(rt, first)
           | ex::let_value([&](sched_flow::runtime_flow_report &report) {
               inspect(report);
-              return rt.submit_flow(second);
+              return ex::submit_flow(rt, second);
             });
-auto result = sched_flow::this_thread::sync_wait(std::move(work));
+auto result = ex::sync_wait(std::move(work));
 ```
 
-Wait only on an external management thread with independent runtime drivers.
-Never wait on a lane or join from a receiver. Request shutdown and join from
-management. With exceptions, the default wait can throw either typed error.
-Without exceptions, use nonthrowing `then` and `upon_error` to normalize
-success and both errors to one value type before waiting, as in the example.
-For checked STATIC child operations use [static storage](static.md)
-with the existing preparation constraints.
+Wait on an external management thread with independent runtime drivers.
+Request shutdown and join from management. The default wait throws typed
+rejections and failures. The stoppable connection retains a stop source
+until native submission has released it and uses the receiver allocator
+when provided. Checked C++23 STATIC child operations use the existing
+[static storage](static.md) preparation constraints.
 
 ### Borrowing and transfer
 

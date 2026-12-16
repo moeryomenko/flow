@@ -9,7 +9,7 @@
 #include <utility>
 #include <variant>
 
-namespace sched_flow::v2::execution {
+namespace flow::execution {
 
 namespace detail {
 
@@ -417,4 +417,4 @@ struct stopped_as_error_t {
 
 inline constexpr stopped_as_error_t stopped_as_error{};
 
-} // namespace sched_flow::v2::execution
+} // namespace flow::execution

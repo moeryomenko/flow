@@ -11,11 +11,9 @@
 #include <type_traits>
 #include <utility>
 
-namespace sched_flow::v2::this_thread {
-struct sync_wait_t;
-}
+namespace flow::execution {
 
-namespace sched_flow::v2::execution {
+struct sync_wait_t;
 
 namespace detail {
 
@@ -93,8 +91,8 @@ inline_scheduler::schedule_sender::get_env() const noexcept {
 }
 
 class run_loop {
-  using work = ::sched_flow::execution::detail::hosted_work;
-  using queue = ::sched_flow::execution::detail::hosted_queue;
+  using work = ::sched_flow::native_detail::detail::hosted_work;
+  using queue = ::sched_flow::native_detail::detail::hosted_queue;
 
   template <class R> class operation : private work {
   public:
@@ -208,7 +206,7 @@ public:
   }
 
 private:
-  friend struct sched_flow::v2::this_thread::sync_wait_t;
+  friend struct flow::execution::sync_wait_t;
 
   enum class phase { starting, running, finishing, finished };
 
@@ -315,4 +313,4 @@ run_loop::schedule_sender::get_env() const noexcept {
   return scheduler_handle{loop};
 }
 
-} // namespace sched_flow::v2::execution
+} // namespace flow::execution

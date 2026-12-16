@@ -1,8 +1,8 @@
-#include <sched-flow/sync_wait.hpp>
+#include <sched-flow/detail/native-wait.hpp>
 
 #include <tuple>
 
-namespace ex = sched_flow::execution;
+namespace ex = sched_flow::native_detail;
 
 struct forwarding_key {
   explicit constexpr forwarding_key(int value) noexcept : value(value) {}
@@ -25,7 +25,7 @@ static_assert(ex::detail::forwarding_env{environment{}}.query(forwarding_key{
                   42}) == 42);
 
 int main() {
-  auto answer = sched_flow::this_thread::sync_wait(
+  auto answer = sched_flow::wait_detail::sync_wait(
       ex::just(21) | ex::then([](int n) noexcept { return 2 * n; }));
 
   return answer && std::get<0>(*answer) == 42 ? 0 : 1;

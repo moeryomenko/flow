@@ -9,7 +9,7 @@
 #include <new>
 #include <span>
 
-namespace sched_flow::execution {
+namespace sched_flow::native_detail {
 
 struct static_storage_requirements {
   std::size_t bytes;
@@ -61,7 +61,7 @@ auto hold_child_retirement(const R &receiver) noexcept
     -> child_retirement_t<env_of_t<R>> {
   if constexpr (!std::same_as<child_retirement_t<env_of_t<R>>,
                               no_child_retirement>) {
-    return child_retirement_plan(execution::get_env(receiver)).hold();
+    return child_retirement_plan(native_detail::get_env(receiver)).hold();
   } else {
     return {};
   }
@@ -183,7 +183,7 @@ auto forward_with_held_scopes(
     const R &receiver, const child_retirement_t<env_of_t<R>> &holds) noexcept
     -> scoped_forwarding_env<env_of_t<R>> {
   return with_held_scopes(holds, [&]() noexcept -> forwarding_env<env_of_t<R>> {
-    return {execution::get_env(receiver)};
+    return {native_detail::get_env(receiver)};
   });
 }
 
@@ -450,4 +450,4 @@ template <class State> struct operation_storage<static_state_operation<State>> {
 };
 
 } // namespace detail
-} // namespace sched_flow::execution
+} // namespace sched_flow::native_detail

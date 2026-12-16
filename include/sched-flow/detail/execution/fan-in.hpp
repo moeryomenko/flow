@@ -12,7 +12,7 @@
 #include <utility>
 #include <variant>
 
-namespace sched_flow::v2::execution {
+namespace flow::execution {
 
 namespace detail {
 
@@ -378,6 +378,7 @@ private:
 
 struct when_all_t {
   template <sender... S>
+    requires(sizeof...(S) > 0)
   constexpr auto operator()(S &&...sources) const
       noexcept(noexcept(detail::make_sender<when_all_t>(
           std::monostate{}, std::forward<S>(sources)...))) {
@@ -411,6 +412,7 @@ inline constexpr when_all_t when_all{};
 
 struct when_all_with_variant_t {
   template <sender... S>
+    requires(sizeof...(S) > 0)
   constexpr auto operator()(S &&...sources) const
       noexcept(noexcept(detail::make_sender<when_all_with_variant_t>(
           std::monostate{}, std::forward<S>(sources)...))) {
@@ -449,4 +451,4 @@ private:
 
 inline constexpr when_all_with_variant_t when_all_with_variant{};
 
-} // namespace sched_flow::v2::execution
+} // namespace flow::execution

@@ -13,7 +13,7 @@
 #include <type_traits>
 #include <utility>
 
-namespace sched_flow::v2::execution {
+namespace flow::execution {
 
 template <class A>
 concept scope_association =
@@ -32,7 +32,7 @@ concept scope_token = std::copyable<T> && requires(const T token) {
 
 namespace detail {
 
-using ::sched_flow::execution::detail::hosted_work;
+using ::sched_flow::native_detail::detail::hosted_work;
 
 class scope_counter {
 public:
@@ -555,4 +555,4 @@ struct associate_t {
 
 inline constexpr associate_t associate{};
 
-} // namespace sched_flow::v2::execution
+} // namespace flow::execution

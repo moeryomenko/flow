@@ -21,8 +21,8 @@ enum class scope_join_prepare_error : std::uint8_t { self_dependency };
 
 namespace scope_detail {
 
-namespace ex = execution;
-namespace core = execution::detail;
+namespace ex = native_detail;
+namespace core = native_detail::detail;
 
 struct join_waiter {
   void *state;
@@ -628,17 +628,17 @@ private:
 
 template <class T>
 concept async_scope_token = std::copyable<T> && requires(const T &token) {
-  { token.nest(execution::just()) } -> execution::sender;
+  { token.nest(native_detail::just()) } -> native_detail::sender;
 };
 
 template <class S>
 concept async_scope = requires(S &scope) {
   requires async_scope_token<decltype(scope.get_token())>;
   { scope.close() } noexcept;
-  { scope.join() } -> execution::sender;
+  { scope.join() } -> native_detail::sender;
 };
 
-template <execution::sender S, async_scope_token Token>
+template <native_detail::sender S, async_scope_token Token>
   requires requires(const Token &token, S &&source) {
     token.nest(std::forward<S>(source));
   }
@@ -649,7 +649,7 @@ auto nest(S &&source, const Token &token) noexcept(
 
 } // namespace sched_flow::ext
 
-namespace sched_flow::execution::detail {
+namespace sched_flow::native_detail::detail {
 
 template <bool Counting, class Env, bool InheritDependencies>
 struct stable_scope_plan<
@@ -676,6 +676,6 @@ struct operation_storage<ext::scope_detail::join_operation<R>> {
       ext::scope_detail::join_operation<R>::nested_storage;
 };
 
-} // namespace sched_flow::execution::detail
+} // namespace sched_flow::native_detail::detail
 
 #include <sched-flow/detail/scope-spawn.hpp>

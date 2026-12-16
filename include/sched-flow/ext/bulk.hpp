@@ -1,6 +1,6 @@
 #pragma once
 
-#include <sched-flow/execution.hpp>
+#include <sched-flow/detail/native-execution.hpp>
 
 #include <concepts>
 #include <cstdint>
@@ -19,7 +19,7 @@ enum class bulk_shape_error : std::uint8_t { negative };
 
 namespace detail {
 
-namespace ex = sched_flow::execution;
+namespace ex = sched_flow::native_detail;
 namespace core = ex::detail;
 
 enum class bulk_form : std::uint8_t { indexed, chunked, unchunked };
@@ -344,7 +344,7 @@ inline constexpr bulk_unchunked_t bulk_unchunked{};
 
 } // namespace sched_flow::ext
 
-namespace sched_flow::execution::detail {
+namespace sched_flow::native_detail::detail {
 
 template <ext::detail::bulk_form Form, class Child, class Data, class R>
 struct operation_storage<ext::detail::bulk_operation<Form, Child, Data, R>>
@@ -352,4 +352,4 @@ struct operation_storage<ext::detail::bulk_operation<Form, Child, Data, R>>
                                                              R>::Predecessor> {
 };
 
-} // namespace sched_flow::execution::detail
+} // namespace sched_flow::native_detail::detail

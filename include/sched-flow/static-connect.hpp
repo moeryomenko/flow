@@ -1,11 +1,11 @@
 #pragma once
 
-#include <sched-flow/execution.hpp>
+#include <sched-flow/detail/native-execution.hpp>
 
 #include <expected>
 #include <span>
 
-namespace sched_flow::execution {
+namespace sched_flow::native_detail {
 
 namespace detail {
 struct static_preparation;
@@ -64,7 +64,7 @@ private:
   template <class State>
   explicit static_operation(State &state) noexcept
       : anchor_(&state), start_([](detail::static_anchor &anchor) noexcept {
-          execution::start(static_cast<State &>(anchor).operation);
+          native_detail::start(static_cast<State &>(anchor).operation);
         }) {}
 
   detail::static_anchor *anchor_;
@@ -82,28 +82,28 @@ template <class R> struct static_receiver {
 
   auto get_env() const noexcept
       -> joined_env<static_storage_property, env_of_t<R>> {
-    return {backing, execution::get_env(receiver)};
+    return {backing, native_detail::get_env(receiver)};
   }
 
   template <class... Args>
     requires std::invocable<set_value_t, R, Args...>
   void set_value(Args &&...args) && noexcept {
     auto active = anchor->pin();
-    execution::set_value(std::move(receiver), std::forward<Args>(args)...);
+    native_detail::set_value(std::move(receiver), std::forward<Args>(args)...);
   }
 
   template <class E>
     requires std::invocable<set_error_t, R, E>
   void set_error(E &&error) && noexcept {
     auto active = anchor->pin();
-    execution::set_error(std::move(receiver), std::forward<E>(error));
+    native_detail::set_error(std::move(receiver), std::forward<E>(error));
   }
 
   void set_stopped() && noexcept
     requires std::invocable<set_stopped_t, R>
   {
     auto active = anchor->pin();
-    execution::set_stopped(std::move(receiver));
+    native_detail::set_stopped(std::move(receiver));
   }
 };
 
@@ -116,7 +116,7 @@ concept static_preparable =
     std::is_nothrow_constructible_v<std::remove_cvref_t<R>, R> &&
     requires(S &&source, static_receiver_t<R> &&receiver) {
       {
-        execution::connect(std::forward<S>(source), std::move(receiver))
+        native_detail::connect(std::forward<S>(source), std::move(receiver))
       } noexcept;
     };
 
@@ -124,7 +124,7 @@ template <class S, class R> struct static_root : static_anchor {
   using Operation = connect_result_t<S, static_receiver_t<R>>;
 
   static_root(static_reservation &storage, S &&source, R &&receiver) noexcept
-      : operation(execution::connect(
+      : operation(native_detail::connect(
             std::forward<S>(source),
             static_receiver_t<R>{
                 {&storage}, this, std::forward<R>(receiver)})) {}
@@ -183,6 +183,18 @@ struct static_preparation {
   template <class S, class R>
   static std::expected<static_operation, static_storage_error>
   bind(static_operation_storage &storage, S &&source, R &&receiver) noexcept {
+    return bind_as<S, R>(
+        storage, source, receiver,
+        [&]() noexcept -> S && { return std::forward<S>(source); },
+        [&]() noexcept -> R && { return std::forward<R>(receiver); });
+  }
+
+  // Check the original addresses and reserve the slot before taking ownership.
+  template <class S, class R, class Input, class Target, class MakeSource,
+            class MakeReceiver>
+  static std::expected<static_operation, static_storage_error>
+  bind_as(static_operation_storage &storage, Input &source, Target &receiver,
+          MakeSource make_source, MakeReceiver make_receiver) noexcept {
     if (auto reserved = claim(storage, requirements<S, R>, source, receiver);
         !reserved) {
       return std::unexpected(reserved.error());
@@ -191,7 +203,7 @@ struct static_preparation {
     auto &reservation = storage.reservation_;
 
     return static_operation(reservation.construct<static_root<S, R>>(
-        true, reservation, std::forward<S>(source), std::forward<R>(receiver)));
+        true, reservation, make_source(), make_receiver()));
   }
 };
 
@@ -205,6 +217,15 @@ struct static_split_preparation {
   template <class S>
   static std::expected<split_sender<State<S>>, static_storage_error>
   bind(static_operation_storage &storage, S &&source) noexcept {
+    return bind_as<S>(storage, source, [&]() noexcept -> S && {
+      return std::forward<S>(source);
+    });
+  }
+
+  template <class S, class Input, class MakeSource>
+  static std::expected<split_sender<State<S>>, static_storage_error>
+  bind_as(static_operation_storage &storage, Input &source,
+          MakeSource make_source) noexcept {
     if (auto reserved =
             static_preparation::claim(storage, requirements<S>, source);
         !reserved) {
@@ -213,9 +234,8 @@ struct static_split_preparation {
 
     auto &reservation = storage.reservation_;
 
-    return split_sender<State<S>>{
-        typename State<S>::Reference(reservation.construct<State<S>>(
-            true, std::forward<S>(source), &reservation))};
+    return split_sender<State<S>>{typename State<S>::Reference(
+        reservation.construct<State<S>>(true, make_source(), &reservation))};
   }
 };
 
@@ -264,4 +284,4 @@ template <class S>
                                                 std::forward<S>(source));
 }
 
-} // namespace sched_flow::execution
+} // namespace sched_flow::native_detail

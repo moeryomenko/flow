@@ -1,5 +1,4 @@
-#include <sched-flow/hosted.hpp>
-#include <sched-flow/sync_wait.hpp>
+#include <sched-flow/execution.hpp>
 
 #include <functional>
 #include <stop_token>
@@ -7,7 +6,7 @@
 #include <tuple>
 #include <utility>
 
-namespace ex = sched_flow::execution;
+namespace ex = flow::execution;
 
 int main() {
   // The threads drive the loops. when_all only joins the results.
@@ -24,7 +23,7 @@ int main() {
                            ex::starts_on(right.get_scheduler(), ex::just(22))) |
               ex::continues_on(left.get_scheduler()) |
               ex::then([](int x, int y) { return x + y; });
-  auto result = sched_flow::this_thread::sync_wait(std::move(work));
+  auto result = ex::sync_wait(std::move(work));
 
   return result && std::get<0>(*result) == 42 ? 0 : 1;
 }

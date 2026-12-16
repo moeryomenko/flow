@@ -1,13 +1,15 @@
 # Result normalization and synchronous waits
 
-Include `<sched-flow/execution.hpp>` for the three adaptors in
-`sched_flow::execution`. Include `<sched-flow/sync_wait.hpp>` for `sync_wait`,
-`sync_wait_with_variant`, and their corresponding `_t` types in
-`sched_flow::this_thread`.
+Include `<sched-flow/execution.hpp>` and link `sched_flow::execution`
+for both waits and the result normalization adaptors. Use the
+`flow::execution` namespace for all of them. The
+[C++26 reference](execution-v2.md) describes the active contract. The
+C++23 allocation and exception-disabled forms on this page refer to the
+native regression profile.
 
 ```cpp
-namespace ex = sched_flow::execution;
-auto result = sched_flow::this_thread::sync_wait(
+namespace ex = flow::execution;
+auto result = ex::sync_wait(
     ex::just(21) | ex::then([](int v) noexcept { return v * 2; }));
 // result is an engaged std::optional<std::tuple<int>> containing 42.
 ```

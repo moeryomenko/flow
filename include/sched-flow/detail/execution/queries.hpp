@@ -10,7 +10,7 @@
 #include <type_traits>
 #include <utility>
 
-namespace sched_flow::v2::execution {
+namespace flow::execution {
 
 using sched_flow::inplace_stop_callback;
 using sched_flow::inplace_stop_source;
@@ -271,4 +271,4 @@ template <class E>
 using stop_token_of_t =
     std::remove_cvref_t<decltype(get_stop_token(std::declval<E>()))>;
 
-} // namespace sched_flow::v2::execution
+} // namespace flow::execution

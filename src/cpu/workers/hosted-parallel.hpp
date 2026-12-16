@@ -5,7 +5,7 @@
 #include <atomic>
 #include <cstddef>
 
-namespace sched_flow::execution {
+namespace sched_flow::native_detail {
 
 struct hosted_parallel_work {
   void (*complete)(hosted_parallel_work &, void *agent) noexcept;
@@ -23,4 +23,4 @@ struct hosted_parallel_access {
   static void disarm(void *agent, std::atomic<unsigned> &event) noexcept;
 };
 
-} // namespace sched_flow::execution
+} // namespace sched_flow::native_detail

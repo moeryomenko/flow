@@ -43,7 +43,7 @@ int main() {
 #endif
 
   auto property =
-      mem::with_memory_resource(sched_flow::execution::empty_env{}, {});
+      mem::with_memory_resource(sched_flow::native_detail::empty_env{}, {});
   if (mem::get_memory_resource(property) ||
       &sched_flow::get_allocator(property).resource() !=
           &mem::default_resource())

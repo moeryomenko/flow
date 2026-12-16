@@ -5,7 +5,7 @@
 #include <optional>
 
 namespace cpu = sched_flow::cpu;
-namespace ex = sched_flow::execution;
+namespace ex = sched_flow::native_detail;
 
 struct observation {
   unsigned deliveries{};

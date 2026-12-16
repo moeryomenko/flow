@@ -4,7 +4,7 @@
 #include <cstdlib>
 #include <sched-flow/hosted.hpp>
 #include <sched-flow/memory/adaptive.hpp>
-#include <sched-flow/sync_wait.hpp>
+#include <sched-flow/detail/native-wait.hpp>
 #include <thread>
 
 namespace {
@@ -169,7 +169,7 @@ void test_disabled_statistics() {
 void test_hosted_service() {
   using namespace sched_flow::memory;
 
-  namespace ex = sched_flow::execution;
+  namespace ex = sched_flow::native_detail;
 
   using clock = std::chrono::steady_clock;
 
@@ -194,7 +194,7 @@ void test_hosted_service() {
   while (profile.usage().committed == 0 && clock::now() < deadline) {
     try {
       check(
-          sched_flow::this_thread::sync_wait(ex::schedule(pool.get_scheduler()))
+          sched_flow::wait_detail::sync_wait(ex::schedule(pool.get_scheduler()))
               .has_value());
     } catch (ex::fixed_pool_error error) {
       check(error == ex::fixed_pool_error::busy);

@@ -6,7 +6,7 @@
 #include <type_traits>
 #include <utility>
 
-namespace sched_flow::v2::execution {
+namespace flow::execution {
 
 template <class... Domains> struct indeterminate_domain {
   indeterminate_domain() = default;
@@ -187,4 +187,4 @@ apply_sender(D domain, Tag, S &&source, A &&...args) noexcept(
   }
 }
 
-} // namespace sched_flow::v2::execution
+} // namespace flow::execution

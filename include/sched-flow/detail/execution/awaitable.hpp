@@ -9,7 +9,7 @@
 #include <utility>
 #include <variant>
 
-namespace sched_flow::v2::execution {
+namespace flow::execution {
 
 struct get_await_completion_adaptor_t : forwarding_query_t {
   template <class E>
@@ -483,4 +483,4 @@ struct affine_t : sender_adaptor_closure<affine_t> {
 
 inline constexpr affine_t affine{};
 
-} // namespace sched_flow::v2::execution
+} // namespace flow::execution

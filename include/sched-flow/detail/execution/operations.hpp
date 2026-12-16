@@ -6,7 +6,7 @@
 #include <type_traits>
 #include <utility>
 
-namespace sched_flow::v2::execution {
+namespace flow::execution {
 
 struct receiver_tag {};
 struct operation_state_tag {};
@@ -93,4 +93,4 @@ concept operation_state = std::derived_from<typename O::operation_state_concept,
                                             operation_state_tag> &&
                           requires(O &operation) { start(operation); };
 
-} // namespace sched_flow::v2::execution
+} // namespace flow::execution

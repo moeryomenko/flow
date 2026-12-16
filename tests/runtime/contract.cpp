@@ -104,11 +104,11 @@ int main() {
   static_assert(
       noexcept(std::declval<sf::runtime const &>().shutdown_status()));
 
-  static_assert(sf::execution::scheduler<sf::cpu::task_scheduler>);
+  static_assert(sf::native_detail::scheduler<sf::cpu::task_scheduler>);
 
-  static_assert(sf::execution::scheduler<sf::cpu::vector_scheduler>);
+  static_assert(sf::native_detail::scheduler<sf::cpu::vector_scheduler>);
 
-  static_assert(sf::execution::scheduler<sf::io::scheduler>);
+  static_assert(sf::native_detail::scheduler<sf::io::scheduler>);
 
   const auto invalid = requirements_observing({});
   if (invalid || invalid.error().field != sf::runtime_field::agent_mode)

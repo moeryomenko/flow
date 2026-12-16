@@ -23,7 +23,7 @@ namespace native = io::uring;
 namespace workers = cpu::workers;
 namespace kernels = cpu::kernels;
 namespace admission = cpu::admission;
-namespace ex = execution;
+namespace ex = native_detail;
 
 inline constexpr unsigned drain_bit = 1U << 30U;
 inline constexpr unsigned cancel_bit = 1U << 31U;

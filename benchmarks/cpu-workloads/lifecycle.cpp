@@ -1,9 +1,9 @@
 #include "managed_lifecycle_probe.hpp"
 
-#include <sched-flow/execution.hpp>
+#include <sched-flow/detail/native-execution.hpp>
 #include <sched-flow/hosted.hpp>
 #include <sched-flow/runtime.hpp>
-#include <sched-flow/sync_wait.hpp>
+#include <sched-flow/detail/native-wait.hpp>
 
 #include <algorithm>
 #include <array>
@@ -30,7 +30,7 @@
 
 namespace {
 namespace sf = sched_flow;
-namespace ex = sched_flow::execution;
+namespace ex = sched_flow::native_detail;
 namespace dev = sf::runtime_detail;
 using clock_type = std::chrono::steady_clock;
 using ns = std::chrono::nanoseconds;
@@ -193,7 +193,7 @@ auto measure_scheduler(auto scheduler, std::uint32_t count, Execute execute)
                                [=]() noexcept { return execute(seed); });
 
         return std::get<0>(
-            sf::this_thread::sync_wait(std::move(source)).value());
+            sf::wait_detail::sync_wait(std::move(source)).value());
       } catch (ex::fixed_pool_error error) {
         const auto now = clock_type::now();
         if (deadline == clock_type::time_point{})
@@ -666,7 +666,7 @@ auto measure_affine(std::string_view path, std::uint32_t count,
           auto source =
               sf::cpu::dispatch(scheduler, *handle, bindings[(turn - 1) % 2],
                                 {.scale = 1.0F, .bias = 1.0F});
-          sf::this_thread::sync_wait(std::move(source)).value();
+          sf::wait_detail::sync_wait(std::move(source)).value();
 
           return turn;
         } catch (sf::cpu::dispatch_error error) {
@@ -851,7 +851,7 @@ auto measure_path(std::string_view path, std::uint32_t count,
                                [=]() noexcept { return direct(seed); });
 
         return std::get<0>(
-            sched_flow::this_thread::sync_wait(std::move(source)).value());
+            sched_flow::wait_detail::sync_wait(std::move(source)).value());
       });
       context.finish();
 

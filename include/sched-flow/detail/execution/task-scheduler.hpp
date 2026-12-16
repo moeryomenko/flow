@@ -8,7 +8,7 @@
 #include <typeinfo>
 #include <utility>
 
-namespace sched_flow::v2::execution {
+namespace flow::execution {
 
 namespace detail {
 
@@ -441,4 +441,4 @@ inline auto task_scheduler::schedule() const noexcept -> schedule_sender {
   return schedule_sender(*this);
 }
 
-} // namespace sched_flow::v2::execution
+} // namespace flow::execution

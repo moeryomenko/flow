@@ -17,7 +17,7 @@
 #include <optional>
 #include <span>
 
-namespace sched_flow::execution {
+namespace sched_flow::native_detail {
 struct hosted_parallel_access;
 }
 
@@ -236,7 +236,7 @@ public:
 private:
   friend struct slot::record;
   friend struct fabric_test_access;
-  friend struct sched_flow::execution::hosted_parallel_access;
+  friend struct sched_flow::native_detail::hosted_parallel_access;
 
   publication publish_callback(work const &item) noexcept;
   // Only for the private callback-only parallel pool, not timed admission.

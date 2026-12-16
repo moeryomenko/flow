@@ -1,4 +1,4 @@
-#include <sched-flow/v2/execution/hosted.hpp>
+#include <sched-flow/execution/hosted.hpp>
 
 #ifdef TEST_NATIVE_CPU_GATE
 #include "native-gates.hpp"
@@ -19,7 +19,7 @@
 namespace {
 
 namespace sf = sched_flow;
-namespace ex = sched_flow::v2::execution;
+namespace ex = flow::execution;
 using namespace std::chrono_literals;
 
 template <class Tag, class Q, class... E>
@@ -83,7 +83,7 @@ concept has_scheduler_adapter =
     requires(const S &scheduler) { ex::as_scheduler(scheduler); };
 
 using native_loop_scheduler =
-    decltype(std::declval<sf::execution::run_loop &>().get_scheduler());
+    decltype(std::declval<sf::native_detail::run_loop &>().get_scheduler());
 using loop_scheduler =
     decltype(ex::as_scheduler(std::declval<native_loop_scheduler>()));
 using native_loop_sender = ex::schedule_result_t<loop_scheduler>;
@@ -100,8 +100,8 @@ static_assert(ex::scheduler<loop_scheduler>);
 static_assert(ex::sender_in<task_sender>);
 static_assert(ex::sender_in<vector_sender>);
 static_assert(!ex::sender_in<task_sender, invalid_token_env>);
-static_assert(!has_scheduler_adapter<sf::cpu::task_scheduler>);
-static_assert(!has_scheduler_adapter<sf::cpu::vector_scheduler>);
+static_assert(has_scheduler_adapter<sf::cpu::task_scheduler>);
+static_assert(has_scheduler_adapter<sf::cpu::vector_scheduler>);
 static_assert(!ex::scheduler<ex::env_of_t<task_sender>>);
 static_assert(!has_completion_scheduler<
               ex::set_value_t, ex::env_of_t<vector_sender>, ex::env<>>);
@@ -110,11 +110,11 @@ static_assert(
                  ex::completion_signatures<ex::set_value_t(),
                                            ex::set_error_t(std::exception_ptr),
                                            ex::set_stopped_t()>>);
-static_assert(std::same_as<ex::completion_signatures_of_t<task_sender>,
-                           ex::completion_signatures<
-                               ex::set_value_t(),
-                               ex::set_error_t(sf::execution::fixed_pool_error),
-                               ex::set_stopped_t()>>);
+static_assert(
+    std::same_as<ex::completion_signatures_of_t<task_sender>,
+                 ex::completion_signatures<
+                     ex::set_value_t(), ex::set_error_t(ex::fixed_pool_error),
+                     ex::set_stopped_t()>>);
 
 enum class signal { none, value, stopped, full, busy, error };
 
@@ -138,9 +138,9 @@ template <class Token = ex::never_stop_token> struct receiver {
   void set_value() && noexcept { notify(signal::value); }
   void set_stopped() && noexcept { notify(signal::stopped); }
   void set_error(std::exception_ptr) && noexcept { notify(signal::error); }
-  void set_error(sf::execution::fixed_pool_error error) && noexcept {
-    notify(error == sf::execution::fixed_pool_error::queue_full ? signal::full
-                                                                : signal::busy);
+  void set_error(ex::fixed_pool_error error) && noexcept {
+    notify(error == ex::fixed_pool_error::queue_full ? signal::full
+                                                     : signal::busy);
   }
 
 private:
@@ -164,6 +164,37 @@ private:
   }
 };
 
+struct receiver_copy_error {};
+
+struct throwing_copy_receiver : receiver<> {
+  explicit throwing_copy_receiver(report &output) noexcept
+      : receiver{&output} {}
+  throwing_copy_receiver(const throwing_copy_receiver &) {
+    throw receiver_copy_error{};
+  }
+  throwing_copy_receiver(throwing_copy_receiver &&) noexcept = default;
+};
+
+bool lazy_throwing_capture() {
+  ex::fixed_thread_pool pool(1, 1);
+  auto source = ex::schedule(pool.get_scheduler());
+
+  report output;
+  throwing_copy_receiver receiver(output);
+
+  static_assert(!noexcept(ex::connect(source, receiver)));
+
+  static_assert(noexcept(ex::connect(source, std::move(receiver))));
+  try {
+    auto operation = ex::connect(source, receiver);
+    static_cast<void>(operation);
+
+    return false;
+  } catch (receiver_copy_error) {
+    return output.channel == signal::none;
+  }
+}
+
 template <class S, class R>
 void connect_retiring(S &&source, R receiver, auto &owner) {
   using Owner = std::remove_reference_t<decltype(owner)>;
@@ -180,14 +211,31 @@ void connect_retiring(S &&source, R receiver, auto &owner) {
   };
 }
 
+bool borrowed_loop() {
+  sf::native_detail::run_loop loop;
+  auto source = ex::enqueue(loop.get_scheduler());
+
+  report output;
+  auto operation = ex::connect(source, receiver{&output});
+  ex::start(operation);
+
+  loop.finish();
+  loop.run();
+
+  return output.channel == signal::value &&
+         output.thread == std::this_thread::get_id();
+}
+
 bool loop_agents_and_queries() {
-  sf::execution::run_loop loop;
+  ex::hosted_run_loop loop;
 
-  sf::execution::run_loop other;
+  ex::hosted_run_loop other;
 
-  const auto scheduler = ex::as_scheduler(loop.get_scheduler());
+  static_assert(std::same_as<decltype(other.get_scheduler()), loop_scheduler>);
 
-  const auto different = ex::as_scheduler(other.get_scheduler());
+  const auto scheduler = loop.get_scheduler();
+
+  const auto different = other.get_scheduler();
 
   std::stop_source shared;
   auto stoppable = ex::prop{ex::get_stop_token, shared.get_token()};
@@ -249,7 +297,7 @@ bool loop_agents_and_queries() {
 }
 
 template <bool VectorFirst> bool pool_capacity_and_stop() {
-  sf::execution::fixed_thread_pool pool(1, 1);
+  ex::fixed_thread_pool pool(1, 1);
   const auto schedulers =
       std::tuple{pool.get_scheduler(), pool.get_vector_scheduler()};
   const auto primary = std::get<VectorFirst ? 1 : 0>(schedulers);
@@ -374,7 +422,7 @@ template <bool VectorFirst> bool pool_capacity_and_stop() {
 }
 
 bool vector_success() {
-  sf::execution::fixed_thread_pool pool(1, 1);
+  ex::fixed_thread_pool pool(1, 1);
   auto vector = pool.get_vector_scheduler();
 
   for (int attempt = 0; attempt != 128; ++attempt) {
@@ -411,7 +459,8 @@ bool vector_success() {
 } // namespace
 
 int main() {
-  return loop_agents_and_queries() && pool_capacity_and_stop<false>() &&
+  return borrowed_loop() && loop_agents_and_queries() &&
+                 lazy_throwing_capture() && pool_capacity_and_stop<false>() &&
                  pool_capacity_and_stop<true>() && vector_success()
              ? 0
              : 1;

@@ -1,0 +1,108 @@
+#include <sched-flow/execution/hosted.hpp>
+
+#include <concepts>
+#include <optional>
+#include <thread>
+#include <tuple>
+
+namespace ex = flow::execution;
+
+template <class Tag, class Attributes>
+concept has_completion_scheduler = requires(const Attributes &attrs) {
+  ex::get_completion_scheduler<Tag>(attrs, ex::env<>{});
+};
+
+template <class Scheduler> bool exercise(const Scheduler &scheduler) {
+  static_assert(ex::scheduler<Scheduler>);
+
+  using Sender = decltype(ex::schedule(scheduler));
+
+  using Attributes = ex::env_of_t<Sender>;
+
+  static_assert(ex::sender<Sender>);
+
+  static_assert(!has_completion_scheduler<ex::set_error_t, Scheduler>);
+
+  static_assert(!has_completion_scheduler<ex::set_stopped_t, Scheduler>);
+
+  static_assert(!has_completion_scheduler<ex::set_error_t, Attributes>);
+  if (ex::get_completion_scheduler<ex::set_value_t>(
+          ex::get_env(ex::schedule(scheduler)), ex::env<>{}) != scheduler)
+    return false;
+
+  static_assert(!has_completion_scheduler<ex::set_stopped_t, Attributes>);
+
+  // The native fabric makes a single publication attempt and can be busy.
+  for (int attempt = 0; attempt != 128; ++attempt) {
+    try {
+      const auto caller = std::this_thread::get_id();
+      auto result = ex::sync_wait(ex::schedule(scheduler) |
+                                  ex::then([]() noexcept { return 42; }));
+
+      static_assert(
+          std::same_as<decltype(result), std::optional<std::tuple<int>>>);
+
+      auto started = ex::sync_wait(
+          ex::starts_on(scheduler, ex::just()) |
+          ex::then([]() noexcept { return std::this_thread::get_id(); }));
+
+      return result && std::get<0>(*result) == 42 && started &&
+             std::get<0>(*started) != caller;
+    } catch (ex::fixed_pool_error error) {
+      if (error != ex::fixed_pool_error::busy) {
+        return false;
+      }
+
+      std::this_thread::yield();
+    }
+  }
+
+  return false;
+}
+
+template <class Outer, class Inner>
+bool nested_wait(const Outer &outer, const Inner &inner) {
+  for (int attempt = 0; attempt != 128; ++attempt) {
+    try {
+      auto result = ex::sync_wait(ex::schedule(outer) | ex::then([&] {
+                                    auto nested = ex::sync_wait(
+                                        ex::schedule(inner) |
+                                        ex::then([]() noexcept { return 42; }));
+
+                                    return nested && std::get<0>(*nested) == 42;
+                                  }));
+
+      return result && std::get<0>(*result);
+    } catch (ex::fixed_pool_error error) {
+      if (error != ex::fixed_pool_error::busy) {
+        return false;
+      }
+
+      std::this_thread::yield();
+    }
+  }
+
+  return false;
+}
+
+int main() {
+  ex::fixed_thread_pool pool(1, 1, ex::fixed_pool_placement::portable);
+  auto task = pool.get_scheduler();
+  auto vector = pool.get_vector_scheduler();
+
+  static_assert(!std::same_as<decltype(task), decltype(vector)>);
+
+  auto unsupported = ex::register_kernel(vector, {});
+  if (unsupported ||
+      unsupported.error() != sched_flow::cpu::kernel_error::unsupported)
+    return 2;
+
+  using Dispatch = decltype(ex::dispatch(vector, *unsupported, {}));
+
+  static_assert(ex::sender_in<Dispatch, ex::env<>>);
+
+  return exercise(task) && exercise(vector) && nested_wait(task, vector) &&
+                 nested_wait(vector, task)
+             ? 0
+             : 1;
+}

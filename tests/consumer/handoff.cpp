@@ -16,7 +16,7 @@
 
 namespace {
 
-namespace ex = sched_flow::execution;
+namespace ex = sched_flow::native_detail;
 namespace ext = sched_flow::ext;
 namespace io = sched_flow::io;
 namespace memory = sched_flow::memory;

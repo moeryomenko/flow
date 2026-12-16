@@ -2,7 +2,7 @@
 
 #include <sched-flow/detail/fan-in.hpp>
 
-namespace sched_flow::execution {
+namespace sched_flow::native_detail {
 
 namespace detail {
 
@@ -94,7 +94,7 @@ struct split_control
       static_reservation *storage =
           nullptr) noexcept(nothrow_routed_sender<S, split_env<Static>>)
       : storage(storage),
-        child(execution::connect(
+        child(native_detail::connect(
             std::forward<S>(source),
             Input{this, &Input::template routes_for<split_control, true>})) {}
 
@@ -134,7 +134,7 @@ struct split_control
       if (stop.stop_requested()) {
         publish(); // The initial cached packet is stopped.
       } else {
-        execution::start(child);
+        native_detail::start(child);
       }
     } else {
       waiter.notify(waiter);
@@ -212,7 +212,7 @@ template <class State> struct stop_split_source {
 
 template <class R>
 using receiver_stop_token =
-    decltype(get_stop_token(execution::get_env(std::declval<R &>())));
+    decltype(get_stop_token(native_detail::get_env(std::declval<R &>())));
 
 template <class State, class R>
 using split_callback =
@@ -241,7 +241,7 @@ public:
       return;
     }
 
-    callback_.emplace(get_stop_token(execution::get_env(receiver_)),
+    callback_.emplace(get_stop_token(native_detail::get_env(receiver_)),
                       stop_split_source<State>{state.operator->()});
     state->subscribe(*this);
   }
@@ -309,4 +309,4 @@ struct split_t : sender_adaptor_closure<split_t> {
 
 inline constexpr split_t split{};
 
-} // namespace sched_flow::execution
+} // namespace sched_flow::native_detail

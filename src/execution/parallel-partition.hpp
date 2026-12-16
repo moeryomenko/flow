@@ -3,7 +3,7 @@
 #include <algorithm>
 #include <cstddef>
 
-namespace sched_flow::v2::execution::detail {
+namespace flow::execution::detail {
 
 enum class partition_kind { fixed, guided };
 
@@ -50,4 +50,4 @@ constexpr auto plan_bulk(std::size_t size, std::size_t width,
   return {size, participants, ceil_div(size, chunks), tuning.partition};
 }
 
-} // namespace sched_flow::v2::execution::detail
+} // namespace flow::execution::detail
