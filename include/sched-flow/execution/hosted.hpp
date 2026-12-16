@@ -64,6 +64,10 @@ private:
 template <>
 inline constexpr bool uniform_transfer_stops<hosted_loop_scheduler> = true;
 
+template <>
+inline constexpr bool
+    permits_completion_fallback<hosted_loop_scheduler, set_error_t> = false;
+
 template <class Resource> class hosted_pool_scheduler {
 public:
   using scheduler_concept = scheduler_tag;
@@ -193,11 +197,12 @@ class manual_execution_context {
     using Handle = decltype(std::declval<Resource &>().get_scheduler());
     Handle handle_;
 
-    template <class Source> static auto bind(Source source) noexcept {
+    template <class Source> auto bind(Source source) const noexcept {
       using Signatures = decltype(detail::public_signatures(
           typename Source::completion_signatures{}));
 
-      return detail::make_native_poll_sender<Signatures>(std::move(source));
+      return detail::make_native_poll_sender<Signatures>(std::move(source),
+                                                         *this);
     }
 
   public:
@@ -216,6 +221,11 @@ class manual_execution_context {
     }
 
     bool operator==(const scheduler_handle &) const noexcept = default;
+    scheduler_handle
+    query(get_completion_scheduler_t<set_value_t>) const noexcept {
+      return *this;
+    }
+
     forward_progress_guarantee
     query(get_forward_progress_guarantee_t) const noexcept {
       return forward_progress_guarantee::weakly_parallel;
@@ -243,6 +253,11 @@ public:
   void run_until_idle() noexcept { resource_.run_until_idle(); }
   void finish() noexcept { resource_.finish(); }
 };
+
+template <>
+inline constexpr bool detail::inline_rejection<
+    decltype(std::declval<manual_execution_context &>().get_scheduler())> =
+    true;
 
 using vector_scheduler =
     detail::hosted_pool_scheduler<::sched_flow::cpu::vector_scheduler>;

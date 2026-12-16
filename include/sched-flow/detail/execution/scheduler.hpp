@@ -298,8 +298,13 @@ constexpr auto resolve_completion_scheduler(S &&resource,
 }
 
 // A bounded binding may reject or stop inline before a worker can run.
-// Never infer worker placement for those completions (LWG 4657).
+// Do not infer either a worker or its domain for those completions.
+// This is a conservative departure from N5050 while LWG 4657 is open.
 template <class S> inline constexpr bool inline_rejection = false;
+
+template <class Q, class Tag>
+inline constexpr bool permits_completion_fallback =
+    std::same_as<Tag, set_value_t> || !inline_rejection<Q>;
 
 template <class Q, class Tag, class... Es>
 concept queries_completion =
@@ -321,14 +326,58 @@ template <class Env>
 inline constexpr bool projects_completion_environment<forwarding_env<Env>> =
     projects_completion_environment<std::remove_cvref_t<Env>>;
 
-template <class Attr, class E>
-constexpr decltype(auto) completion_environment(E &&environment) noexcept {
-  // Keep scheduler delegation and domain fallback in the environment seen
-  // by the adaptor's predecessor.
-  if constexpr (projects_completion_environment<std::remove_cvref_t<Attr>>) {
-    return forwarding_env<E &&>{std::forward<E>(environment)};
+template <class... Attrs, class Query, class Fn, class... E>
+constexpr decltype(auto)
+with_completion_environments(const env<Attrs...> &attributes,
+                             const Query &query, Fn &&fn,
+                             E &&...environments) noexcept;
+
+template <class Attr, class Query, class Fn, class... E>
+constexpr decltype(auto)
+with_completion_environments(const Attr &attributes, const Query &query,
+                             Fn &&fn, E &&...environments) noexcept {
+  // Keep intermediate environments alive through scheduler delegation.
+  if constexpr (!projects_completion_environment<std::remove_cvref_t<Attr>>) {
+    return std::forward<Fn>(fn)(std::forward<E>(environments)...);
+  } else if constexpr (requires {
+                         attributes.with_projected_completion_environments(
+                             query, std::forward<Fn>(fn),
+                             std::forward<E>(environments)...);
+                       }) {
+    return attributes.with_projected_completion_environments(
+        query, std::forward<Fn>(fn), std::forward<E>(environments)...);
   } else {
-    return std::forward<E>(environment);
+    return std::forward<Fn>(fn)(
+        forwarding_env<E &&>{std::forward<E>(environments)}...);
+  }
+}
+
+template <class Attr, class Query, class Fn, class... E>
+constexpr decltype(auto)
+with_completion_environments(const forwarding_env<Attr> &attributes,
+                             const Query &query, Fn &&fn,
+                             E &&...environments) noexcept {
+  return with_completion_environments(attributes.environment, query,
+                                      std::forward<Fn>(fn),
+                                      std::forward<E>(environments)...);
+}
+
+template <class... Attrs, class Query, class Fn, class... E>
+constexpr decltype(auto)
+with_completion_environments(const env<Attrs...> &attributes,
+                             const Query &query, Fn &&fn,
+                             E &&...environments) noexcept {
+  // Follow the same member that TRY-QUERY selected for the complete pack.
+  if constexpr (has_query<env<Attrs...>, Query, E...>) {
+    return with_completion_environments(
+        joined_env_access::select<Query, E...>(attributes), query,
+        std::forward<Fn>(fn), std::forward<E>(environments)...);
+  } else if constexpr (has_query<env<Attrs...>, Query>) {
+    return with_completion_environments(
+        joined_env_access::select<Query>(attributes), query,
+        std::forward<Fn>(fn), std::forward<E>(environments)...);
+  } else {
+    return std::forward<Fn>(fn)(std::forward<E>(environments)...);
   }
 }
 
@@ -339,8 +388,8 @@ template <class Tag> struct get_completion_scheduler_t : forwarding_query_t {
     requires detail::completion_tag<Tag> &&
              (detail::queries_completion<Q, Tag, Es...> ||
               (scheduler<Q> && sizeof...(Es) != 0 &&
-               (std::same_as<Tag, set_value_t> ||
-                !detail::inline_rejection<std::remove_cvref_t<Q>>)))
+               detail::permits_completion_fallback<std::remove_cvref_t<Q>,
+                                                   Tag>))
   constexpr decltype(auto) operator()(Q &&attributes,
                                       Es &&...environments) const
       noexcept(detail::queries_completion<Q, Tag, Es...> ||
@@ -354,16 +403,24 @@ template <class Tag> struct get_completion_scheduler_t : forwarding_query_t {
           decltype(detail::try_query(attributes, get_completion_scheduler<Tag>,
                                      std::forward<Es>(environments)...));
 
-      using Result = detail::completion_scheduler_result_t<
-          Initial,
-          decltype(detail::completion_environment<Q>(std::declval<Es>()))...>;
-
-      static_assert(scheduler<Result>);
-
-      return detail::resolve_completion_scheduler<Initial>(
+      auto &&initial =
           detail::try_query(attributes, get_completion_scheduler<Tag>,
-                            std::forward<Es>(environments)...),
-          detail::completion_environment<Q>(std::forward<Es>(environments))...);
+                            std::forward<Es>(environments)...);
+
+      return detail::with_completion_environments(
+          std::as_const(attributes), get_completion_scheduler<Tag>,
+          [&]<class... Projected>(
+              Projected &&...projected) noexcept -> decltype(auto) {
+            using Result =
+                detail::completion_scheduler_result_t<Initial, Projected...>;
+
+            static_assert(scheduler<Result>);
+
+            return detail::resolve_completion_scheduler<Initial>(
+                std::forward<Initial>(initial),
+                std::forward<Projected>(projected)...);
+          },
+          std::forward<Es>(environments)...);
     } else {
       return auto(std::forward<Q>(attributes));
     }
@@ -372,6 +429,41 @@ template <class Tag> struct get_completion_scheduler_t : forwarding_query_t {
 
 template <class Tag> struct get_completion_domain_t : forwarding_query_t {
 private:
+  template <class Q, class... Es>
+  static consteval auto scheduler_domain_type() {
+    using Attributes = const std::remove_reference_t<Q> &;
+    if constexpr (detail::queries_completion<Q, Tag, Es...> ||
+                  (scheduler<Q> && sizeof...(Es) != 0 &&
+                   detail::permits_completion_fallback<std::remove_cvref_t<Q>,
+                                                       Tag>)) {
+      using Scheduler = decltype(get_completion_scheduler<Tag>(
+          std::declval<Q>(), std::declval<Es>()...));
+
+      auto domain_of = []<class... Projected>(Projected &&...) noexcept {
+        if constexpr (requires {
+                        detail::try_query(
+                            std::declval<Scheduler>(),
+                            get_completion_domain<
+                                detail::dependent_t<Q, set_value_t>>,
+                            std::declval<Projected>()...);
+                      }) {
+          return std::type_identity<decltype(detail::try_query(
+              std::declval<Scheduler>(),
+              get_completion_domain<detail::dependent_t<Q, set_value_t>>,
+              std::declval<Projected>()...))>{};
+        } else {
+          return std::type_identity<void>{};
+        }
+      };
+
+      return decltype(detail::with_completion_environments(
+          std::declval<Attributes>(), get_completion_scheduler<Tag>, domain_of,
+          std::declval<Es>()...)){};
+    } else {
+      return std::type_identity<void>{};
+    }
+  }
+
   template <class Q, class... Es> static consteval auto domain_type() {
     using Attributes = const std::remove_reference_t<Q> &;
     if constexpr (requires {
@@ -394,21 +486,13 @@ private:
       } else {
         return std::type_identity<void>{};
       }
-    } else if constexpr (requires {
-                           detail::try_query(
-                               get_completion_scheduler<Tag>(
-                                   std::declval<Q>(), std::declval<Es>()...),
-                               get_completion_domain<
-                                   detail::dependent_t<Q, set_value_t>>,
-                               detail::completion_environment<Q>(
-                                   std::declval<Es>())...);
-                         }) {
-      return std::type_identity<decltype(detail::try_query(
-          get_completion_scheduler<Tag>(std::declval<Q>(),
-                                        std::declval<Es>()...),
-          get_completion_domain<detail::dependent_t<Q, set_value_t>>,
-          detail::completion_environment<Q>(std::declval<Es>())...))>{};
-    } else if constexpr (scheduler<Q> && sizeof...(Es) != 0) {
+    } else if constexpr (!std::same_as<typename decltype(scheduler_domain_type<
+                                                         Q, Es...>())::type,
+                                       void>) {
+      return scheduler_domain_type<Q, Es...>();
+    } else if constexpr (scheduler<Q> && sizeof...(Es) != 0 &&
+                         detail::permits_completion_fallback<
+                             std::remove_cvref_t<Q>, Tag>) {
       return std::type_identity<default_domain>{};
     } else {
       return std::type_identity<void>{};
@@ -448,6 +532,11 @@ template <class E> struct hide_scheduler {
 };
 
 template <class E, class Query>
+concept has_scheduler = requires(const E &environment, const Query &query) {
+  { environment.query(query) } noexcept -> scheduler;
+};
+
+template <class E, class Query>
 concept has_resolved_scheduler =
     requires(const E &environment, const Query &query) {
       get_completion_scheduler<set_value_t>(environment.query(query),
@@ -455,15 +544,19 @@ concept has_resolved_scheduler =
     };
 
 template <class E, class Query>
-concept has_scheduler = requires(const E &environment, const Query &query) {
-  { environment.query(query) } noexcept -> scheduler;
-};
+concept has_explicit_current_scheduler =
+    has_scheduler<E, Query> &&
+    !permits_completion_fallback<
+        std::remove_cvref_t<decltype(std::declval<const E &>().query(
+            std::declval<const Query &>()))>,
+        set_value_t>;
 
 } // namespace detail
 
 struct get_scheduler_t : forwarding_query_t {
   template <class E>
-    requires detail::has_resolved_scheduler<E, get_scheduler_t>
+    requires(detail::has_resolved_scheduler<E, get_scheduler_t> ||
+             detail::has_explicit_current_scheduler<E, get_scheduler_t>)
   constexpr decltype(auto) operator()(const E &environment) const noexcept;
 };
 
@@ -484,13 +577,21 @@ inline constexpr get_start_scheduler_t get_start_scheduler{};
 inline constexpr get_delegation_scheduler_t get_delegation_scheduler{};
 
 template <class E>
-  requires detail::has_resolved_scheduler<E, get_scheduler_t>
+  requires(detail::has_resolved_scheduler<E, get_scheduler_t> ||
+           detail::has_explicit_current_scheduler<E, get_scheduler_t>)
 constexpr decltype(auto)
 get_scheduler_t::operator()(const E &environment) const noexcept {
   static_assert(noexcept(environment.query(get_scheduler)));
 
-  return get_completion_scheduler<set_value_t>(
-      environment.query(get_scheduler), detail::hide_scheduler<E>{environment});
+  if constexpr (detail::has_resolved_scheduler<E, get_scheduler_t>) {
+    return get_completion_scheduler<set_value_t>(
+        environment.query(get_scheduler),
+        detail::hide_scheduler<E>{environment});
+  } else {
+    // An explicit environment property can identify the current scheduler
+    // even when that scheduler's own sender erases placement.
+    return auto(environment.query(get_scheduler));
+  }
 }
 
 template <class E>

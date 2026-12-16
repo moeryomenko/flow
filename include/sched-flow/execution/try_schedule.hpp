@@ -116,6 +116,11 @@ public:
   }
 };
 
+template <class Tag>
+inline constexpr bool
+    detail::permits_completion_fallback<signal_scheduler, Tag> =
+        std::same_as<Tag, set_value_t>;
+
 class signal_schedule_slot {
   detail::native::signal_schedule_slot slot_;
 

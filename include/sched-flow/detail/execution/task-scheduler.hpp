@@ -59,7 +59,31 @@ template <class Sch> struct task_bulk_source {
   using sender_concept = sender_tag;
   Sch scheduler;
 
-  const Sch &get_env() const noexcept { return scheduler; }
+  struct dispatch_attributes {
+    const Sch &scheduler;
+
+    template <class... E>
+    auto query(get_completion_scheduler_t<set_value_t>,
+               E &&...environments) const noexcept
+        -> decltype(get_completion_scheduler<set_value_t>(
+            scheduler, std::forward<E>(environments)...)) {
+      return get_completion_scheduler<set_value_t>(
+          scheduler, std::forward<E>(environments)...);
+    }
+
+    template <class... E>
+    auto query(get_completion_domain_t<set_value_t>,
+               E &&...environments) const noexcept
+        -> decltype(get_completion_domain<set_value_t>(
+            scheduler, std::forward<E>(environments)...)) {
+      return get_completion_domain<set_value_t>(
+          scheduler, std::forward<E>(environments)...);
+    }
+  };
+
+  // The backend uses this private sender to select the underlying bulk
+  // customization. The synthetic value is started by the backend itself.
+  dispatch_attributes get_env() const noexcept { return {scheduler}; }
 
   template <class Self, class... E>
   static consteval auto get_completion_signatures() {
@@ -323,6 +347,10 @@ private:
   friend struct detail::scheduler_bulk_backend<task_scheduler>;
   std::shared_ptr<const detail::task_schedule_backend> backend_;
 };
+
+template <class Tag>
+inline constexpr bool detail::permits_completion_fallback<task_scheduler, Tag> =
+    std::same_as<Tag, set_value_t>;
 
 template <> struct detail::scheduler_bulk_backend<task_scheduler> {
   static constexpr bool always_partition = true;

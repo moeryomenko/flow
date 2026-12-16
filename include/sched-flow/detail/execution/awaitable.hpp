@@ -396,17 +396,73 @@ template <scheduler Sch> struct unstoppable_scheduler {
         *this, unstoppable(execution::schedule(scheduler))};
   }
   bool operator==(const unstoppable_scheduler &) const noexcept = default;
-  bool operator==(const Sch &other) const noexcept {
+  template <class Other>
+    requires(!std::same_as<unstoppable_scheduler, Other>) &&
+            requires(const Sch &a, const Other &b) { a == b; }
+  bool operator==(const Other &other) const noexcept {
     return scheduler == other;
   }
 
+  template <class Query, class Fn, class... E>
+  constexpr decltype(auto)
+  with_projected_completion_environments(const Query &query, Fn &&fn,
+                                         E &&...environments) const noexcept {
+    const auto never = prop{get_stop_token, never_stop_token{}};
+
+    using Property = std::remove_cvref_t<decltype(never)>;
+
+    return with_completion_environments(
+        scheduler, query, std::forward<Fn>(fn),
+        written_environment<Property, E>{
+            never, forwarded_environment<E>{std::forward<E>(environments)}}...);
+  }
+
   template <class Query, class... A>
-    requires has_query<Sch, Query, A...>
+    requires(!completion_query<Query>) && has_query<Sch, Query, A...>
   decltype(auto) query(const Query &tag, A &&...args) const
       noexcept(noexcept(scheduler.query(tag, std::forward<A>(args)...))) {
     return scheduler.query(tag, std::forward<A>(args)...);
   }
+
+  template <completion_query Query, class... E>
+    requires std::same_as<typename completion_query_channel<Query>::type,
+                          set_value_t> &&
+             requires(const Sch &source, const Query &tag) {
+               try_query(
+                   source, tag,
+                   std::declval<written_environment<
+                       prop<get_stop_token_t, never_stop_token>, E>>()...);
+             }
+  decltype(auto) query(const Query &tag, E &&...environments) const noexcept {
+    const auto never = prop{get_stop_token, never_stop_token{}};
+
+    using Property = std::remove_cvref_t<decltype(never)>;
+
+    static_assert(
+        noexcept(try_query(scheduler, tag,
+                           written_environment<Property, E>{
+                               never, forwarded_environment<E>{
+                                          std::forward<E>(environments)}}...)));
+
+    return try_query(
+        scheduler, tag,
+        written_environment<Property, E>{
+            never, forwarded_environment<E>{std::forward<E>(environments)}}...);
+  }
 };
+
+template <class Sch, class Tag>
+inline constexpr bool
+    permits_completion_fallback<unstoppable_scheduler<Sch>, Tag> =
+        std::same_as<Tag, set_value_t> && permits_completion_fallback<Sch, Tag>;
+
+template <class Sch>
+inline constexpr bool
+    projects_completion_environment<unstoppable_scheduler<Sch>> = true;
+
+template <class Sch, completion_query Query>
+inline constexpr bool
+    permits_query_without_arguments<unstoppable_scheduler<Sch>, Query> = false;
 
 template <class Sch, class S> struct unstoppable_schedule_sender {
   using sender_concept = sender_tag;
@@ -448,6 +504,12 @@ template <class S, class E> consteval bool affine_transform_nothrow() {
 } // namespace detail
 
 struct affine_t : sender_adaptor_closure<affine_t> {
+  template <class Self>
+  static constexpr auto get_attrs(const Self &self) noexcept {
+    return detail::child_completion_attrs<detail::no_completion_placement>(
+        self);
+  }
+
   template <sender S>
   constexpr auto operator()(S &&source) const noexcept(noexcept(
       detail::make_sender<affine_t>(env<>{}, std::forward<S>(source)))) {

@@ -40,6 +40,15 @@ concept completion_query =
 
 template <class Env, class Policy>
 struct completion_attrs : forwarding_env<Env> {
+  template <class Query, class Fn, class... E>
+  constexpr decltype(auto)
+  with_projected_completion_environments(const Query &query, Fn &&fn,
+                                         E &&...environments) const noexcept {
+    return with_completion_environments(
+        this->environment, query, std::forward<Fn>(fn),
+        forwarding_env<E &&>{std::forward<E>(environments)}...);
+  }
+
   template <forwarding_query_type Query, class... E>
     requires(!completion_query<Query>) && has_query<Env, Query, E...>
   constexpr decltype(auto) query(const Query &key, E &&...environments) const
@@ -64,6 +73,23 @@ struct completion_attrs : forwarding_env<Env> {
                      forwarding_env<E &&>{std::forward<E>(environments)}...);
   }
 };
+
+template <class Env, class Policy, completion_query Query>
+inline constexpr bool
+    permits_query_without_arguments<completion_attrs<Env, Policy>, Query> =
+        false;
+
+struct no_completion_placement {
+  template <class Channel, class... E> static consteval bool forwards() {
+    return false;
+  }
+};
+
+template <class Policy, class Self>
+constexpr auto child_completion_attrs(const Self &self) noexcept {
+  using Env = decltype(get_env(self.template get<1>()));
+  return completion_attrs<Env, Policy>{{get_env(self.template get<1>())}};
+}
 
 template <class T, std::size_t I> struct capture {
   [[no_unique_address]] T value;
@@ -447,12 +473,36 @@ consteval bool uniform_completion_signatures() {
   }
 }
 
+template <class Channel, class S, class... E>
+consteval bool channel_not_known_absent() {
+  if constexpr (sender_in<S, E...>) {
+    return count_signatures<Channel, completion_signatures_of_t<S, E...>> != 0;
+  } else {
+    return true;
+  }
+}
+
+template <class Channel, class Child, class... E>
+consteval bool child_channel_can_be_present() {
+  if constexpr (sizeof...(E) > 1) {
+    return (child_channel_can_be_present<Channel, Child, E>() && ...);
+  } else {
+    return channel_not_known_absent<Channel, Child &&, E...>() &&
+           channel_not_known_absent<Channel, Child &, E...>() &&
+           channel_not_known_absent<Channel, const Child &&, E...>() &&
+           channel_not_known_absent<Channel, const Child &, E...>();
+  }
+}
+
 template <class Selected, class Fn, class Child> struct mapped_placement {
   template <class Channel, class... E> static consteval bool forwards() {
-    if constexpr (std::same_as<Channel, set_stopped_t>) {
-      return !std::same_as<Selected, Channel>;
-    } else if constexpr (std::same_as<Selected, Channel>) {
-      return true;
+    if constexpr (!child_channel_can_be_present<
+                      Channel, Child, forwarded_environment<E>...>()) {
+      return false;
+    } else if constexpr (std::same_as<Channel, set_stopped_t> ||
+                         std::same_as<Selected, Channel>) {
+      return !std::same_as<Channel, set_stopped_t> ||
+             !std::same_as<Selected, Channel>;
     } else if constexpr (std::same_as<Channel, set_error_t> &&
                          std::same_as<Selected, set_stopped_t>) {
       return std::is_nothrow_invocable_v<Fn>;
@@ -518,6 +568,61 @@ template <class Tag, class Selected> struct then_adaptor {
 template <class Local, class E>
 using written_environment = env<const Local &, forwarded_environment<E>>;
 
+template <class Local> struct written_completion_environment {
+  const Local &local;
+
+  template <class E>
+  constexpr auto
+  project_completion_environment(E &&environment) const noexcept {
+    return written_environment<Local, E &&>{
+        local, forwarded_environment<E &&>{std::forward<E>(environment)}};
+  }
+};
+
+template <class Env, class Projection>
+struct projected_completion_attrs : forwarding_env<Env>, Projection {
+  template <class Query, class Fn, class... E>
+    requires(requires(const Projection &projection) {
+      projection.project_completion_environment(std::declval<E>());
+    } && ...)
+  constexpr decltype(auto)
+  with_projected_completion_environments(const Query &query, Fn &&fn,
+                                         E &&...environments) const noexcept {
+    return with_completion_environments(
+        this->environment, query, std::forward<Fn>(fn),
+        this->project_completion_environment(std::forward<E>(environments))...);
+  }
+
+  template <forwarding_query_type Query, class... E>
+    requires(!completion_query<Query>) && has_query<Env, Query, E...>
+  constexpr decltype(auto) query(const Query &tag, E &&...environments) const
+      noexcept(noexcept(std::as_const(this->environment)
+                            .query(tag, std::forward<E>(environments)...))) {
+    return std::as_const(this->environment)
+        .query(tag, std::forward<E>(environments)...);
+  }
+
+  template <completion_query Query, class... E>
+    requires(sizeof...(E) != 0) && requires(const Env &attrs, const Query &tag,
+                                            const Projection &projection) {
+      try_query(
+          attrs, tag,
+          projection.project_completion_environment(std::declval<E>())...);
+    }
+  constexpr decltype(auto) query(const Query &tag, E &&...environments) const
+      noexcept(noexcept(try_query(this->environment, tag,
+                                  this->project_completion_environment(
+                                      std::forward<E>(environments))...))) {
+    return try_query(
+        this->environment, tag,
+        this->project_completion_environment(std::forward<E>(environments))...);
+  }
+};
+
+template <class Env, class Projection>
+inline constexpr bool projects_completion_environment<
+    projected_completion_attrs<Env, Projection>> = true;
+
 struct write_policy : forwarding_policy {
   template <class R, class Local>
   static constexpr auto
@@ -529,6 +634,17 @@ struct write_policy : forwarding_policy {
 };
 
 struct write_env_adaptor {
+  template <class Self>
+  static constexpr auto get_attrs(const Self &self) noexcept {
+    using Env = decltype(get_env(self.template get<1>()));
+
+    using Local = std::remove_cvref_t<expression_data_t<const Self &>>;
+
+    return projected_completion_attrs<Env,
+                                      written_completion_environment<Local>>{
+        {get_env(self.template get<1>())}, {self.template get<0>()}};
+  }
+
   template <sender S, movable_value E>
   constexpr auto operator()(S &&source, E &&environment) const
       noexcept(noexcept(make_sender<write_env_adaptor>(

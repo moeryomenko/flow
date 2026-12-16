@@ -12,6 +12,16 @@ concept has_completion_scheduler = requires(const Attributes &attrs) {
   ex::get_completion_scheduler<Tag>(attrs, ex::env<>{});
 };
 
+template <class Tag, class Attributes, class... E>
+concept has_completion_domain = requires(const Attributes &attrs, E &&...e) {
+  ex::get_completion_domain<Tag>(attrs, static_cast<E &&>(e)...);
+};
+
+template <class Q, class... E>
+constexpr bool rejects_domain_fallback =
+    !has_completion_domain<ex::set_error_t, Q, E...> &&
+    !has_completion_domain<ex::set_stopped_t, Q, E...>;
+
 template <class Scheduler> bool exercise(const Scheduler &scheduler) {
   static_assert(ex::scheduler<Scheduler>);
 
@@ -20,6 +30,28 @@ template <class Scheduler> bool exercise(const Scheduler &scheduler) {
   using Attributes = ex::env_of_t<Sender>;
 
   static_assert(ex::sender<Sender>);
+
+  static_assert(rejects_domain_fallback<Scheduler>);
+
+  static_assert(rejects_domain_fallback<Attributes>);
+
+  static_assert(rejects_domain_fallback<Scheduler, ex::env<>>);
+
+  static_assert(rejects_domain_fallback<Attributes, ex::env<>>);
+
+  static_assert(rejects_domain_fallback<Scheduler, ex::env<>, ex::env<>>);
+
+  static_assert(rejects_domain_fallback<Attributes, ex::env<>, ex::env<>>);
+
+  static_assert(
+      std::same_as<decltype(ex::get_completion_domain<ex::set_value_t>(
+                       scheduler, ex::env<>{})),
+                   ex::default_domain>);
+
+  static_assert(
+      std::same_as<decltype(ex::get_completion_domain<>(
+                       ex::get_env(ex::schedule(scheduler)), ex::env<>{})),
+                   ex::default_domain>);
 
   static_assert(!has_completion_scheduler<ex::set_error_t, Scheduler>);
 

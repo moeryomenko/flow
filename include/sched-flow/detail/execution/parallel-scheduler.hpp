@@ -82,6 +82,11 @@ private:
   std::shared_ptr<detail::parallel_scheduler_backend> backend_;
 };
 
+// Both the default pool and replacement backends may complete a rejected
+// or stopped schedule on its submitting agent.
+template <>
+inline constexpr bool detail::inline_rejection<parallel_scheduler> = true;
+
 class parallel_scheduler::schedule_sender {
 public:
   using sender_concept = sender_tag;

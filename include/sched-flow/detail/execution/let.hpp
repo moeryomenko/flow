@@ -293,7 +293,8 @@ template <class Selected, class Child> struct let_placement {
       using Sigs =
           completion_signatures_of_t<Child &&, forwarded_environment<E>...>;
 
-      return count_signatures<Selected, Sigs> == 0;
+      return count_signatures<Selected, Sigs> == 0 &&
+             count_signatures<Channel, Sigs> != 0;
     } else {
       return false;
     }
@@ -365,6 +366,24 @@ inline constexpr let_error_t let_error{};
 inline constexpr let_stopped_t let_stopped{};
 
 struct stopped_as_error_t {
+  template <class Child> struct placement {
+    template <class Channel, class... E> static consteval bool forwards() {
+      if constexpr (std::same_as<Channel, set_value_t>) {
+        return detail::child_channel_can_be_present<
+            Channel, Child, detail::forwarded_environment<E>...>();
+      } else {
+        return detail::let_placement<set_stopped_t,
+                                     Child>::template forwards<Channel, E...>();
+      }
+    }
+  };
+
+  template <class Self>
+  static constexpr auto get_attrs(const Self &self) noexcept {
+    using Child = std::remove_cvref_t<detail::expression_child_t<const Self &>>;
+    return detail::child_completion_attrs<placement<Child>>(self);
+  }
+
   template <sender S, detail::movable_value E>
   constexpr auto operator()(S &&source, E &&error) const
       noexcept(noexcept(detail::make_sender<stopped_as_error_t>(

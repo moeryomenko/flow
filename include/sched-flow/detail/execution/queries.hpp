@@ -98,8 +98,13 @@ concept simple_allocator =
       alloc.deallocate(alloc.allocate(n), n);
     };
 
+template <class E, class Q>
+inline constexpr bool permits_query_without_arguments = true;
+
 template <class E, class Q, class... A>
-  requires(has_query<E, Q, A...> || has_query<E, Q>)
+  requires(has_query<E, Q, A...> ||
+           (permits_query_without_arguments<std::remove_cvref_t<E>, Q> &&
+            has_query<E, Q>))
 constexpr decltype(auto) try_query(const E &e, const Q &q,
                                    A &&...args) noexcept([] {
   if constexpr (has_query<E, Q, A...>) {
@@ -127,6 +132,10 @@ template <class E> struct forwarding_env {
     return std::as_const(environment).query(q, std::forward<A>(args)...);
   }
 };
+
+template <class E, class Q>
+inline constexpr bool permits_query_without_arguments<forwarding_env<E>, Q> =
+    permits_query_without_arguments<std::remove_cvref_t<E>, Q>;
 
 } // namespace detail
 
@@ -156,7 +165,13 @@ private:
 
 template <class Q, class V> prop(Q, V) -> prop<Q, std::unwrap_reference_t<V>>;
 
+namespace detail {
+struct joined_env_access;
+}
+
 template <detail::queryable... Envs> class env {
+  friend struct detail::joined_env_access;
+
   template <class Q, class... A> static consteval std::size_t query_index() {
     std::size_t index = 0;
     static_cast<void>(
@@ -194,6 +209,33 @@ private:
 };
 
 template <class... Es> env(Es...) -> env<std::unwrap_reference_t<Es>...>;
+
+namespace detail {
+
+struct joined_env_access {
+  template <class Q, class... A, class... Envs>
+  static constexpr decltype(auto) select(const env<Envs...> &joined) noexcept {
+    constexpr auto index = env<Envs...>::template query_index<Q, A...>();
+    return std::as_const(std::get<index>(joined.environments_));
+  }
+
+  template <class Q, class... Envs>
+  static consteval bool permits(env<Envs...> *) {
+    constexpr auto index = env<Envs...>::template query_index<Q>();
+    if constexpr (index == sizeof...(Envs)) {
+      return true;
+    } else {
+      using Selected = std::tuple_element_t<index, std::tuple<Envs...>>;
+      return permits_query_without_arguments<std::remove_cvref_t<Selected>, Q>;
+    }
+  }
+};
+
+template <class... Envs, class Q>
+inline constexpr bool permits_query_without_arguments<env<Envs...>, Q> =
+    joined_env_access::permits<Q>(static_cast<env<Envs...> *>(nullptr));
+
+} // namespace detail
 
 struct get_env_t {
   template <class T>

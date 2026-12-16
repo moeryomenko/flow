@@ -22,6 +22,18 @@ template <class E>
 inline constexpr bool empty_bulk_attributes<forwarding_env<E>> =
     empty_bulk_attributes<std::remove_cvref_t<E>>;
 
+template <class Child> struct bulk_value_placement {
+  template <class Channel, class... E> static consteval bool forwards() {
+    return std::same_as<Channel, set_value_t> &&
+           child_channel_can_be_present<Channel, Child,
+                                        forwarded_environment<E>...>();
+  }
+};
+
+template <class E, class Policy>
+inline constexpr bool empty_bulk_attributes<completion_attrs<E, Policy>> =
+    empty_bulk_attributes<std::remove_cvref_t<E>>;
+
 template <class P>
 concept execution_policy = std::is_execution_policy_v<std::remove_cvref_t<P>>;
 
@@ -153,6 +165,12 @@ template <class Tag> struct bind_bulk {
 };
 
 template <class Tag, bulk_form Form> struct bulk_adaptor {
+  template <class Self>
+  static constexpr auto get_attrs(const Self &self) noexcept {
+    using Child = std::remove_cvref_t<expression_child_t<const Self &>>;
+    return child_completion_attrs<bulk_value_placement<Child>>(self);
+  }
+
   template <sender S, execution_policy P, std::integral N, bulk_function F>
   constexpr auto operator()(S &&source, P &&policy, N shape, F &&function) const
       noexcept(noexcept(make_sender<Tag>(

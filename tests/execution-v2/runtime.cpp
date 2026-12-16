@@ -76,12 +76,73 @@ static_assert(adapted_scheduler<sf::io::scheduler>);
 using io_scheduler =
     decltype(ex::as_scheduler(std::declval<sf::io::scheduler>()));
 static_assert(ex::scheduler<io_scheduler>);
-static_assert(!ex::scheduler<ex::env_of_t<io_source>>);
+
+template <class Q, class Tag, class... E>
+concept has_completion_scheduler = requires(Q &&q, const E &...e) {
+  ex::get_completion_scheduler<Tag>(std::forward<Q>(q), e...);
+};
+
+template <class Q, class Tag, class... E>
+concept has_completion_domain = requires(Q &&attributes, const E &...e) {
+  ex::get_completion_domain<Tag>(std::forward<Q>(attributes), e...);
+};
+
+template <class Q, class... E>
+constexpr bool rejects_io_affinity =
+    !has_completion_scheduler<Q, ex::set_error_t, E...> &&
+    !has_completion_scheduler<Q, ex::set_stopped_t, E...> &&
+    !has_completion_domain<Q, ex::set_error_t, E...> &&
+    !has_completion_domain<Q, ex::set_stopped_t, E...>;
+
+using io_attributes = ex::env_of_t<ex::schedule_result_t<io_scheduler>>;
+using stop_environment =
+    decltype(ex::prop{ex::get_stop_token, std::stop_token{}});
+using never_environment = ex::prop<ex::get_stop_token_t, ex::never_stop_token>;
+
+using io_immediate = ex::schedule_result_t<io_scheduler>;
+using io_at = decltype(std::declval<io_scheduler>().schedule_at(
+    io_scheduler::clock::time_point{}));
+using io_after = decltype(std::declval<io_scheduler>().schedule_after(
+    io_scheduler::clock::duration{1}));
+
+template <class S>
+constexpr bool io_signature_and_environment =
+    ex::sender_in<S, ex::env<>> && ex::sender_in<S, stop_environment> &&
+    !ex::sender_in<S, invalid_token_env> &&
+    std::same_as<ex::env_of_t<S>, io_attributes>;
+
+static_assert(io_signature_and_environment<io_immediate>);
+static_assert(io_signature_and_environment<io_at>);
+static_assert(io_signature_and_environment<io_after>);
+static_assert(ex::sends_stopped<io_at, stop_environment>);
+static_assert(ex::sends_stopped<io_after, stop_environment>);
+
+static_assert(rejects_io_affinity<io_scheduler>);
+static_assert(rejects_io_affinity<io_attributes>);
+static_assert(rejects_io_affinity<io_scheduler, ex::env<>>);
+static_assert(rejects_io_affinity<io_attributes, ex::env<>>);
+static_assert(rejects_io_affinity<io_scheduler &, never_environment>);
+static_assert(rejects_io_affinity<const io_attributes &, never_environment>);
+static_assert(rejects_io_affinity<const io_scheduler &, stop_environment>);
+static_assert(rejects_io_affinity<io_attributes &, stop_environment>);
+static_assert(rejects_io_affinity<io_scheduler, ex::env<>, stop_environment>);
+static_assert(rejects_io_affinity<io_attributes, ex::env<>, stop_environment>);
+using io_value_domain = decltype(ex::get_completion_domain<ex::set_value_t>(
+    std::declval<io_scheduler>(), ex::env<>{}));
+using io_void_domain = decltype(ex::get_completion_domain<>(
+    std::declval<io_attributes>(), ex::env<>{}));
+static_assert(std::same_as<io_value_domain, ex::default_domain>);
+static_assert(std::same_as<io_void_domain, ex::default_domain>);
+
+using raw_io_env = ex::env_of_t<io_source>;
+static_assert(ex::sender_in<io_source>);
+static_assert(std::same_as<raw_io_env, ex::env<>>);
 static_assert(
     std::same_as<ex::completion_signatures_of_t<io_source>,
                  ex::completion_signatures<ex::set_value_t(),
                                            ex::set_error_t(sf::runtime_error),
                                            ex::set_stopped_t()>>);
+static_assert(ex::sender_in<runtime_source>);
 static_assert(
     std::same_as<
         ex::completion_signatures_of_t<runtime_source>,

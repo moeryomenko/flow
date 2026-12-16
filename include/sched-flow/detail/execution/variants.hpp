@@ -155,9 +155,39 @@ template <class Tag> struct unary_adaptor : sender_adaptor_closure<Tag> {
   }
 };
 
+template <class Child, bool ConvertsStop> struct variant_placement {
+  template <class Channel, class... E> static consteval bool forwards() {
+    if constexpr (std::same_as<Channel, set_error_t>) {
+      // Storing a value may introduce an error on the value resource.
+      return false;
+    } else if constexpr (!ConvertsStop) {
+      return child_channel_can_be_present<Channel, Child,
+                                          forwarded_environment<E>...>();
+    } else if constexpr (std::same_as<Channel, set_value_t> &&
+                         uniform_completion_signatures<
+                             Child, forwarded_environment<E>...>()) {
+      using Sigs =
+          completion_signatures_of_t<Child &&, forwarded_environment<E>...>;
+
+      return count_signatures<set_value_t, Sigs> != 0 &&
+             count_signatures<set_stopped_t, Sigs> == 0;
+    } else {
+      return false;
+    }
+  }
+};
+
 } // namespace detail
 
 struct into_variant_t : detail::unary_adaptor<into_variant_t> {
+  template <class Self>
+  static constexpr auto get_attrs(const Self &self) noexcept {
+    using Child = std::remove_cvref_t<detail::expression_child_t<const Self &>>;
+
+    return detail::child_completion_attrs<
+        detail::variant_placement<Child, false>>(self);
+  }
+
   template <class Self, class... E> static consteval auto signatures() {
     return detail::map_signatures(
         [](auto child) { return detail::variant_signatures(child); },
@@ -180,6 +210,14 @@ struct into_variant_t : detail::unary_adaptor<into_variant_t> {
 };
 
 struct stopped_as_optional_t : detail::unary_adaptor<stopped_as_optional_t> {
+  template <class Self>
+  static constexpr auto get_attrs(const Self &self) noexcept {
+    using Child = std::remove_cvref_t<detail::expression_child_t<const Self &>>;
+
+    return detail::child_completion_attrs<
+        detail::variant_placement<Child, true>>(self);
+  }
+
   template <class Self, class... E> static consteval auto signatures() {
     return detail::map_signatures(
         [](auto child) { return detail::optional_signatures(child); },

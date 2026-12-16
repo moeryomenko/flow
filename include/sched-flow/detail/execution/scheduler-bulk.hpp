@@ -317,8 +317,13 @@ template <bulk_form Form> struct parallel_bulk_tag {
   }
 
   template <class Self> static auto get_attrs(const Self &self) noexcept {
-    return prop{get_completion_scheduler<set_value_t>,
-                self.template get<0>().scheduler};
+    using Child = std::remove_cvref_t<expression_child_t<const Self &>>;
+
+    auto placement = prop{get_completion_scheduler<set_value_t>,
+                          self.template get<0>().scheduler};
+
+    return completion_attrs<decltype(placement), bulk_value_placement<Child>>{
+        {std::move(placement)}};
   }
 
   template <class Self, receiver R>

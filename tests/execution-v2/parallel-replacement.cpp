@@ -3,6 +3,7 @@
 #include <array>
 #include <atomic>
 #include <barrier>
+#include <concepts>
 #include <cstddef>
 #include <cstdlib>
 #include <exception>
@@ -13,6 +14,7 @@
 #include <string_view>
 #include <thread>
 #include <utility>
+#include <variant>
 
 namespace ex = flow::execution;
 namespace th = flow::execution;
@@ -30,6 +32,7 @@ struct backend final : replacement::parallel_scheduler_backend {
   std::array<submission, 2> pending;
   bool supported_query = false;
   bool fail_inline = false;
+  bool stop_inline = false;
   unsigned calls = 0;
   unsigned bulk_calls = 0;
 
@@ -37,6 +40,11 @@ struct backend final : replacement::parallel_scheduler_backend {
                 std::span<std::byte> storage) noexcept override {
     if (fail_inline) {
       receiver.set_error(std::make_exception_ptr(42));
+      return;
+    }
+
+    if (stop_inline) {
+      receiver.set_stopped();
       return;
     }
 
@@ -126,18 +134,115 @@ std::weak_ptr<backend> current;
 std::mutex replacement_mutex;
 bool no_backend = false;
 
-template <class Sch, class... E>
-concept has_error_scheduler =
-    requires(const Sch &scheduler, E &&...environments) {
-      ex::get_completion_scheduler<ex::set_error_t>(
-          scheduler, std::forward<E>(environments)...);
+template <class Tag, class Q, class... E>
+concept has_scheduler = requires(Q &&attributes, E &&...environments) {
+  ex::get_completion_scheduler<Tag>(std::forward<Q>(attributes),
+                                    std::forward<E>(environments)...);
+};
+
+template <class Tag, class Q, class... E>
+concept has_domain = requires(Q &&attributes, E &&...environments) {
+  ex::get_completion_domain<Tag>(std::forward<Q>(attributes),
+                                 std::forward<E>(environments)...);
+};
+
+using scheduler_type = ex::parallel_scheduler;
+using sender_type = ex::schedule_result_t<scheduler_type>;
+using attributes = ex::env_of_t<sender_type>;
+using plain = ex::env<>;
+using stoppable = decltype(ex::prop{ex::get_stop_token, std::stop_token{}});
+
+struct invalid_stop_env {
+  int query(ex::get_stop_token_t) const noexcept;
+};
+
+template <class Q, class... E>
+constexpr bool unknown_affinity = !has_scheduler<ex::set_error_t, Q, E...> &&
+                                  !has_scheduler<ex::set_stopped_t, Q, E...> &&
+                                  !has_domain<ex::set_error_t, Q, E...> &&
+                                  !has_domain<ex::set_stopped_t, Q, E...>;
+
+template <class Q, class... E>
+concept parallel_placement =
+    unknown_affinity<Q, E...> && requires(Q &&q, E &&...e) {
+      {
+        ex::get_completion_scheduler<ex::set_value_t>(std::forward<Q>(q),
+                                                      std::forward<E>(e)...)
+      } noexcept -> std::same_as<scheduler_type>;
+      {
+        ex::get_completion_domain<ex::set_value_t>(std::forward<Q>(q),
+                                                   std::forward<E>(e)...)
+      } noexcept -> std::same_as<ex::detail::parallel_domain>;
+      {
+        ex::get_completion_domain<>(std::forward<Q>(q), std::forward<E>(e)...)
+      } noexcept -> std::same_as<ex::detail::parallel_domain>;
     };
 
-using attributes = ex::env_of_t<ex::schedule_result_t<ex::parallel_scheduler>>;
-static_assert(!has_error_scheduler<ex::parallel_scheduler> &&
-              !has_error_scheduler<attributes>);
-static_assert(has_error_scheduler<ex::parallel_scheduler, ex::env<>> &&
-              has_error_scheduler<attributes, ex::env<>>);
+template <class... E>
+constexpr bool paired_queries =
+    parallel_placement<scheduler_type, E...> &&
+    parallel_placement<scheduler_type &, E...> &&
+    parallel_placement<const scheduler_type &, E...> &&
+    parallel_placement<attributes, E...> &&
+    parallel_placement<attributes &, E...> &&
+    parallel_placement<const attributes &, E...>;
+
+static_assert(paired_queries<>);
+static_assert(paired_queries<plain>);
+static_assert(
+    paired_queries<ex::prop<ex::get_stop_token_t, ex::never_stop_token>>);
+static_assert(paired_queries<stoppable>);
+static_assert(paired_queries<plain, stoppable>);
+static_assert(paired_queries<const plain &, const stoppable &>);
+static_assert(!has_scheduler<int, scheduler_type, plain>);
+static_assert(!has_domain<int, attributes, plain>);
+// Both signature-discovery profiles must identify valid signatures, not
+// merely a callable get_completion_signatures returning an internal status.
+static_assert(ex::sender_in<sender_type, plain>);
+static_assert(ex::sender_in<sender_type, stoppable>);
+static_assert(!ex::sender_in<sender_type, invalid_stop_env>);
+static_assert(ex::sends_stopped<sender_type, stoppable>);
+static_assert(std::same_as<ex::error_types_of_t<sender_type, stoppable>,
+                           std::variant<std::exception_ptr>>);
+
+using continued =
+    decltype(ex::continues_on(ex::just(), std::declval<scheduler_type>()));
+using continued_attributes = ex::env_of_t<continued>;
+static_assert(ex::sender_in<continued, stoppable>);
+static_assert(ex::sends_stopped<continued, stoppable>);
+// continues_on must not propagate the target's false stopped placement.
+static_assert(
+    !has_scheduler<ex::set_stopped_t, continued_attributes, stoppable>);
+static_assert(!has_domain<ex::set_stopped_t, continued_attributes, stoppable>);
+
+using error_transfer = decltype(ex::continues_on(
+    ex::just_error(42), std::declval<scheduler_type>()));
+static_assert(ex::sender_in<error_transfer, plain>);
+static_assert(
+    !has_scheduler<ex::set_value_t, ex::env_of_t<error_transfer>, plain>);
+static_assert(!has_domain<void, ex::env_of_t<error_transfer>, plain>);
+
+template <class... E>
+bool value_queries(const scheduler_type &scheduler, const E &...environments) {
+  const auto attrs = ex::get_env(ex::schedule(scheduler));
+
+  static_assert(
+      std::same_as<decltype(ex::get_completion_domain<ex::set_value_t>(
+                       scheduler, environments...)),
+                   ex::detail::parallel_domain>);
+
+  static_assert(std::same_as<decltype(ex::get_completion_domain<>(
+                                 attrs, environments...)),
+                             ex::detail::parallel_domain>);
+
+  static_assert(noexcept(
+      ex::get_completion_scheduler<ex::set_value_t>(attrs, environments...)));
+
+  return ex::get_completion_scheduler<ex::set_value_t>(
+             scheduler, environments...) == scheduler &&
+         ex::get_completion_scheduler<ex::set_value_t>(
+             attrs, environments...) == scheduler;
+}
 
 struct outcome {
   unsigned count = 0;
@@ -165,7 +270,7 @@ struct receiver {
   }
 };
 
-bool submit(unsigned expected) {
+bool submit(unsigned expected, bool inline_stop = false) {
   std::stop_source stop;
 
   outcome result;
@@ -191,9 +296,14 @@ bool submit(unsigned expected) {
 
   before_start->fail_inline = expected == 2;
 
+  before_start->stop_inline = inline_stop;
+  if (inline_stop)
+    stop.request_stop();
+
   ex::start(*operation);
-  if (expected == 2) {
+  if (expected == 2 || inline_stop) {
     return !operation && result.count == 1 && result.channel == expected &&
+           before_start->calls == 0 &&
            result.agent == std::this_thread::get_id();
   }
   if (expected == 3) {
@@ -228,15 +338,150 @@ bool recovery_after_rejection() {
   auto recovered = ex::schedule(scheduler) |
                    ex::upon_error([](std::exception_ptr) noexcept {});
 
+  static_assert(ex::sender_in<decltype(recovered), ex::env<>>);
+
+  static_assert(ex::sender_in<decltype(recovered), ex::env_of_t<receiver>>);
+
   static_assert(!has_value_scheduler<decltype(recovered)>);
 
   static_assert(!has_value_scheduler<decltype(recovered), ex::env<>>);
+
+  static_assert(!has_domain<ex::set_value_t, ex::env_of_t<decltype(recovered)>,
+                            ex::env<>>);
 
   auto operation = ex::connect(std::move(recovered), receiver{&result, {}});
   ex::start(operation);
 
   return result.count == 1 && result.channel == 1 &&
          result.agent == std::this_thread::get_id();
+}
+
+struct caller_domain : ex::default_domain {};
+struct error_domain : ex::default_domain {};
+
+struct recovery_receiver : receiver {
+  auto get_env() const noexcept {
+    return ex::env{ex::prop{ex::get_start_scheduler, ex::inline_scheduler{}},
+                   ex::prop{ex::get_domain, caller_domain{}},
+                   ex::prop{ex::get_stop_token, token}};
+  }
+};
+
+template <bool Stop> bool let_rejection_environment() {
+  const auto scheduler = ex::get_parallel_scheduler();
+
+  auto state = current.lock();
+  state->fail_inline = !Stop;
+  state->stop_inline = Stop;
+
+  outcome result;
+  result.retire = [](void *) noexcept {};
+  bool caller_scheduler = false;
+
+  bool caller_domain_retained = false;
+  auto inspect = [&](auto &...) noexcept {
+    return ex::read_env(ex::get_start_scheduler) |
+           ex::then([&](auto start) noexcept {
+             caller_scheduler =
+                 std::same_as<decltype(start), ex::inline_scheduler>;
+           }) |
+           ex::let_value([&]() noexcept {
+             return ex::read_env(ex::get_domain) |
+                    ex::then([&](auto domain) noexcept {
+                      caller_domain_retained =
+                          std::same_as<decltype(domain), caller_domain>;
+                    });
+           });
+  };
+  auto source = [&] {
+    if constexpr (Stop)
+      return ex::let_stopped(ex::schedule(scheduler), inspect);
+    else
+      return ex::let_error(ex::schedule(scheduler), inspect);
+  }();
+
+  static_assert(
+      ex::sender_in<decltype(source), ex::env_of_t<recovery_receiver>>);
+
+  auto op = ex::connect(std::move(source), recovery_receiver{{&result, {}}});
+  ex::start(op);
+
+  return caller_scheduler && caller_domain_retained && result.count == 1 &&
+         result.channel == 1 && result.agent == std::this_thread::get_id();
+}
+
+struct domain_error_source {
+  using sender_concept = ex::sender_tag;
+
+  struct attributes {
+    error_domain
+    query(ex::get_completion_domain_t<ex::set_error_t>) const noexcept {
+      return {};
+    }
+  };
+
+  attributes get_env() const noexcept { return {}; }
+
+  template <class Self, class... E>
+  static consteval auto get_completion_signatures() {
+    return ex::completion_signatures<ex::set_error_t(int)>{};
+  }
+
+  template <class R> auto connect(R receiver) const {
+    return ex::connect(ex::just_error(42), std::move(receiver));
+  }
+};
+
+bool explicit_error_domain_overlay() {
+  bool selected = false;
+
+  outcome result;
+
+  result.retire = [](void *) noexcept {};
+
+  auto source = ex::let_error(domain_error_source{}, [&](int &) noexcept {
+    return ex::read_env(ex::get_domain) | ex::then([&](auto domain) noexcept {
+             selected = std::same_as<decltype(domain), error_domain>;
+           });
+  });
+
+  static_assert(
+      !has_scheduler<ex::set_error_t, ex::env_of_t<domain_error_source>,
+                     ex::env_of_t<recovery_receiver>>);
+
+  static_assert(
+      ex::sender_in<decltype(source), ex::env_of_t<recovery_receiver>>);
+
+  auto op = ex::connect(std::move(source), recovery_receiver{{&result, {}}});
+  ex::start(op);
+
+  return selected && result.count == 1 && result.channel == 1;
+}
+
+bool continued_value() {
+  auto scheduler = ex::get_parallel_scheduler();
+
+  auto state = current.lock();
+
+  outcome result;
+
+  result.retire = [](void *) noexcept {};
+
+  auto source = ex::continues_on(ex::just(), scheduler);
+
+  static_assert(ex::sender_in<decltype(source), ex::env_of_t<receiver>>);
+
+  auto op = ex::connect(std::move(source), receiver{&result, {}});
+  ex::start(op);
+
+  if (state->calls != 1 || result.count != 0)
+    return false;
+
+  std::thread driver([&] { state->drive(); });
+  const auto driver_id = driver.get_id();
+  driver.join();
+
+  return result.count == 1 && result.channel == 1 && result.agent == driver_id;
 }
 
 bool concurrent_submissions() {
@@ -338,11 +583,15 @@ bool bulk_dispatch() {
 
   std::array<std::atomic<unsigned>, 7> counts{};
   auto visitor = [&](int index) noexcept { ++counts[index]; };
-
   auto bulk = [&](unsigned result) {
     return ex::bulk_unchunked(selected_sender{scheduler, result},
                               std::execution::par, 7, visitor);
   };
+
+  static_assert(ex::sender_in<decltype(bulk(0)), ex::env<>>);
+
+  static_assert(ex::sender_in<decltype(bulk(0)), ex::detail::wait_environment>);
+
   if (!th::sync_wait(bulk(0)) || state->bulk_calls != 1)
     return false;
 
@@ -392,18 +641,23 @@ int main(int argc, char **argv) {
   }
   {
     auto scheduler = ex::get_parallel_scheduler();
-    auto attributes = ex::get_env(ex::schedule(scheduler));
-    if (ex::get_completion_scheduler<ex::set_error_t>(scheduler, ex::env<>{}) !=
-            scheduler ||
-        ex::get_completion_scheduler<ex::set_error_t>(
-            attributes, ex::env<>{}) != scheduler) {
+    if (!value_queries(scheduler) || !value_queries(scheduler, plain{}) ||
+        !value_queries(scheduler,
+                       stoppable{ex::get_stop_token, std::stop_token{}}) ||
+        !value_queries(scheduler, plain{},
+                       stoppable{ex::get_stop_token, std::stop_token{}})) {
       return EXIT_FAILURE;
     }
   }
   return submit(1) && current.expired() && submit(2) && current.expired() &&
-                 submit(3) && current.expired() && recovery_after_rejection() &&
-                 current.expired() && concurrent_submissions() &&
-                 current.expired() && bulk_dispatch()
+                 submit(3) && current.expired() && submit(3, true) &&
+                 current.expired() && recovery_after_rejection() &&
+                 current.expired() && let_rejection_environment<false>() &&
+                 current.expired() && let_rejection_environment<true>() &&
+                 current.expired() && explicit_error_domain_overlay() &&
+                 continued_value() && current.expired() &&
+                 concurrent_submissions() && current.expired() &&
+                 bulk_dispatch()
              ? 0
              : 1;
 }

@@ -90,17 +90,25 @@ inline constexpr bool uniform_transfer_stops =
 template <class Sch, class Child> struct transfer_attributes {
   Sch scheduler;
 
-  constexpr Sch query(get_completion_scheduler_t<set_value_t>) const noexcept {
+  template <class... E>
+    requires permits_completion_fallback<Sch, set_value_t> &&
+             (child_channel_can_be_present<set_value_t, Child,
+                                           forwarded_environment<E>...>())
+  constexpr Sch query(get_completion_scheduler_t<set_value_t>,
+                      E &&...) const noexcept {
     return scheduler;
   }
 
   template <class... E>
+    requires(child_channel_can_be_present<set_value_t, Child,
+                                          forwarded_environment<E>...>())
   constexpr auto query(get_completion_domain_t<set_value_t>,
                        E &&...environments) const noexcept
       -> decltype(get_completion_domain<set_value_t>(
-          scheduler, std::forward<E>(environments)...)) {
-    return get_completion_domain<set_value_t>(scheduler,
-                                              std::forward<E>(environments)...);
+          scheduler,
+          forwarded_environment<E>{std::forward<E>(environments)}...)) {
+    return get_completion_domain<set_value_t>(
+        scheduler, forwarded_environment<E>{std::forward<E>(environments)}...);
   }
 
 private:
@@ -127,28 +135,62 @@ private:
     }
   }
 
+  template <class E>
+  static constexpr bool has_explicit_schedule_stop =
+      queries_completion<Sch, set_stopped_t, forwarded_environment<E>>;
+
 public:
   template <class E>
-    requires(uses_schedule_stop<E>() &&
-             requires(const Sch &sch, E &&environment) {
-               get_completion_scheduler<set_stopped_t>(
-                   sch, std::forward<E>(environment));
-             })
+    requires(uses_schedule_stop<E>() && has_explicit_schedule_stop<E>)
   constexpr decltype(auto) query(get_completion_scheduler_t<set_stopped_t>,
                                  E &&environment) const
       noexcept(noexcept(get_completion_scheduler<set_stopped_t>(
-          scheduler, std::forward<E>(environment)))) {
+          scheduler, forwarded_environment<E>{std::forward<E>(environment)}))) {
     return get_completion_scheduler<set_stopped_t>(
-        scheduler, std::forward<E>(environment));
+        scheduler, forwarded_environment<E>{std::forward<E>(environment)});
   }
 
   template <class E>
-    requires(uses_captured_stop<E>())
-  constexpr Sch query(get_completion_scheduler_t<set_stopped_t>,
-                      E &&) const noexcept {
-    return scheduler;
+    requires(uses_captured_stop<E>() &&
+             requires(const Sch &sch, E &&environment) {
+               get_completion_scheduler<set_value_t>(
+                   sch, forwarded_environment<E>{std::forward<E>(environment)});
+             })
+  constexpr decltype(auto) query(get_completion_scheduler_t<set_stopped_t>,
+                                 E &&environment) const noexcept {
+    return get_completion_scheduler<set_value_t>(
+        scheduler, forwarded_environment<E>{std::forward<E>(environment)});
+  }
+
+  template <class E>
+    requires(uses_captured_stop<E>() ||
+             (uses_schedule_stop<E>() &&
+              (has_explicit_schedule_stop<E> ||
+               requires(const Sch &sch, forwarded_environment<E> environment) {
+                 try_query(sch, get_completion_domain<set_stopped_t>,
+                           std::move(environment));
+               })))
+  constexpr auto query(get_completion_domain_t<set_stopped_t>,
+                       E &&environment) const noexcept
+      -> decltype(get_completion_domain<std::conditional_t<
+                      uses_schedule_stop<E>(), set_stopped_t, set_value_t>>(
+          scheduler, forwarded_environment<E>{std::forward<E>(environment)})) {
+    using Channel =
+        std::conditional_t<uses_schedule_stop<E>(), set_stopped_t, set_value_t>;
+
+    return get_completion_domain<Channel>(
+        scheduler, forwarded_environment<E>{std::forward<E>(environment)});
   }
 };
+
+template <class Sch, class Child>
+inline constexpr bool
+    projects_completion_environment<transfer_attributes<Sch, Child>> = true;
+
+template <class Sch, class Child, completion_query Query>
+inline constexpr bool
+    permits_query_without_arguments<transfer_attributes<Sch, Child>, Query> =
+        false;
 
 template <class R, class Packet> struct transfer_delivery {
   using receiver_concept = receiver_tag;
@@ -330,6 +372,12 @@ struct continues_on_t {
 inline constexpr continues_on_t continues_on{};
 
 struct starts_on_t {
+  template <class Self>
+  static constexpr auto get_attrs(const Self &self) noexcept {
+    return detail::child_completion_attrs<detail::no_completion_placement>(
+        self);
+  }
+
   template <scheduler Sch, sender S>
   constexpr auto operator()(Sch &&scheduler, S &&source) const
       noexcept(noexcept(detail::make_sender<starts_on_t>(
@@ -359,6 +407,12 @@ struct starts_on_t {
 inline constexpr starts_on_t starts_on{};
 
 struct on_t {
+  template <class Self>
+  static constexpr auto get_attrs(const Self &self) noexcept {
+    return detail::child_completion_attrs<detail::no_completion_placement>(
+        self);
+  }
+
 private:
   template <class S, class E>
   using origin_scheduler =

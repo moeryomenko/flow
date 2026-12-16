@@ -313,6 +313,28 @@ template <class E>
 using scope_environment = env<prop<get_stop_token_t, fused_stop_token_t<E>>,
                               forwarded_environment<E>>;
 
+struct scope_completion_environment {
+  inplace_stop_token scope;
+
+  template <class E>
+    requires requires { typename stop_token_of_t<E>; }
+  auto project_completion_environment(E &&environment) const noexcept
+      -> scope_environment<E &&> {
+    using Token = fused_stop_token_t<E>;
+
+    using Property = prop<get_stop_token_t, Token>;
+    if constexpr (unstoppable_token<stop_token_of_t<E>>) {
+      return scope_environment<E &&>{
+          Property{get_stop_token, scope},
+          forwarded_environment<E &&>{std::forward<E>(environment)}};
+    } else {
+      return scope_environment<E &&>{
+          Property{get_stop_token, Token{scope, get_stop_token(environment)}},
+          forwarded_environment<E &&>{std::forward<E>(environment)}};
+    }
+  }
+};
+
 struct scope_stop_policy : forwarding_policy {
   template <class R>
   static auto
@@ -338,6 +360,13 @@ struct scope_stop_policy : forwarding_policy {
 };
 
 struct scope_stop_adaptor {
+  template <class Self> static auto get_attrs(const Self &self) noexcept {
+    using Env = decltype(get_env(self.template get<1>()));
+
+    return projected_completion_attrs<Env, scope_completion_environment>{
+        {get_env(self.template get<1>())}, {self.template get<0>()}};
+  }
+
   template <class Self, class... E> static consteval auto signatures() {
     return discover_signatures<expression_child_t<Self>,
                                scope_environment<E>...>();

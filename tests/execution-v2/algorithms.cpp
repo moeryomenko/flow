@@ -837,13 +837,44 @@ bool completion_placement() {
          ValueScheduler{}(ex::get_env(same), Plain{}) == pool;
 }
 
+bool nested_completion_projection() {
+  ex::run_loop loop;
+
+  ex::run_loop outer_loop;
+
+  const auto local = loop.get_scheduler();
+
+  const auto outer = ex::prop{ex::get_scheduler, outer_loop.get_scheduler()};
+
+  auto make_source = [&] {
+    return ex::write_env(ex::continues_on(ex::just(), ex::inline_scheduler{}),
+                         ex::prop{ex::get_scheduler, local});
+  };
+  auto direct = make_source();
+  auto mapped = ex::then(make_source(), []() noexcept {});
+  auto nested =
+      ex::write_env(std::move(mapped),
+                    ex::prop{ex::get_scheduler, outer_loop.get_scheduler()});
+
+  static_assert(ex::sender_in<decltype(nested), ex::env<>>);
+
+  const auto &query = ex::get_completion_scheduler<ex::set_value_t>;
+
+  static_assert(std::same_as<decltype(query(ex::get_env(nested), ex::env<>{})),
+                             decltype(loop.get_scheduler())>);
+
+  return query(ex::get_env(direct), outer) == local &&
+         query(ex::get_env(nested), outer) == local;
+}
+
 } // namespace
 
 int main() {
   return algorithms() && errors() && values_and_environments() && loops() &&
                  completion_placement() && ref_sensitive_placement() &&
                  forwarded_query_placement<false>() &&
-                 forwarded_query_placement<true>()
+                 forwarded_query_placement<true>() &&
+                 nested_completion_projection()
              ? 0
              : 1;
 }

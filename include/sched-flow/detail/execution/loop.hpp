@@ -85,6 +85,11 @@ public:
   }
 };
 
+template <class Tag>
+inline constexpr bool
+    detail::permits_completion_fallback<inline_scheduler, Tag> =
+        std::same_as<Tag, set_value_t>;
+
 constexpr inline_scheduler
 inline_scheduler::schedule_sender::get_env() const noexcept {
   return {};
@@ -167,9 +172,21 @@ class run_loop {
       return *this;
     }
 
-    constexpr scheduler_handle
-    query(get_completion_scheduler_t<set_stopped_t>) const noexcept {
+    template <class... E>
+      requires((requires { typename stop_token_of_t<E>; } && ...) &&
+               (!unstoppable_token<stop_token_of_t<E>> && ...))
+    constexpr scheduler_handle query(get_completion_scheduler_t<set_stopped_t>,
+                                     E &&...) const noexcept {
       return *this;
+    }
+
+    template <class... E>
+      requires(sizeof...(E) != 0 && (requires {
+                 typename stop_token_of_t<E>;
+               } && ...) && (!unstoppable_token<stop_token_of_t<E>> && ...))
+    constexpr default_domain query(get_completion_domain_t<set_stopped_t>,
+                                   E &&...) const noexcept {
+      return {};
     }
 
     constexpr forward_progress_guarantee
@@ -307,6 +324,22 @@ private:
   bool driver_entered_ = false;
   std::atomic<unsigned> *assist_event_ = nullptr;
 };
+
+namespace detail {
+
+using run_loop_scheduler = decltype(std::declval<run_loop &>().get_scheduler());
+
+template <class Tag>
+inline constexpr bool permits_completion_fallback<run_loop_scheduler, Tag> =
+    std::same_as<Tag, set_value_t>;
+
+// The no-environment stopped query is required for this scheduler. It cannot
+// stand in for the query in an environment whose signature excludes stopped.
+template <>
+inline constexpr bool permits_query_without_arguments<
+    run_loop_scheduler, get_completion_scheduler_t<set_stopped_t>> = false;
+
+} // namespace detail
 
 constexpr run_loop::scheduler_handle
 run_loop::schedule_sender::get_env() const noexcept {

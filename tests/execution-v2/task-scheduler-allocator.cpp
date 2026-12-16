@@ -28,14 +28,50 @@ namespace fixture = execution_test;
 
 using schedule_sender =
     decltype(ex::schedule(std::declval<ex::task_scheduler>()));
+static_assert(ex::sender_in<schedule_sender, ex::env<>>);
 static_assert(
     std::same_as<ex::completion_signatures_of_t<schedule_sender, ex::env<>>,
                  ex::completion_signatures<ex::set_value_t()>>);
 using foreign_environment = ex::prop<ex::get_stop_token_t, std::stop_token>;
+static_assert(ex::sender_in<schedule_sender, foreign_environment>);
 static_assert(
     std::same_as<
         ex::completion_signatures_of_t<schedule_sender, foreign_environment>,
         ex::completion_signatures<ex::set_value_t(), ex::set_stopped_t()>>);
+
+template <class Q, class... E>
+concept value_only_placement = requires(const Q &attributes, const E &...env) {
+  {
+    ex::get_completion_scheduler<ex::set_value_t>(attributes, env...)
+  } noexcept -> std::same_as<ex::task_scheduler>;
+  { ex::get_completion_domain<>(attributes, env...) } noexcept;
+  requires(!requires {
+    ex::get_completion_scheduler<ex::set_stopped_t>(attributes, env...);
+  });
+  requires(!requires {
+    ex::get_completion_domain<ex::set_stopped_t>(attributes, env...);
+  });
+  requires(!requires {
+    ex::get_completion_scheduler<ex::set_error_t>(attributes, env...);
+  });
+  requires(!requires {
+    ex::get_completion_domain<ex::set_error_t>(attributes, env...);
+  });
+};
+
+static_assert(value_only_placement<ex::task_scheduler>);
+using never_environment = ex::prop<ex::get_stop_token_t, ex::never_stop_token>;
+static_assert(value_only_placement<ex::task_scheduler &, never_environment>);
+static_assert(value_only_placement<const ex::env_of_t<schedule_sender> &,
+                                   never_environment>);
+static_assert(value_only_placement<ex::env_of_t<schedule_sender>, ex::env<>>);
+static_assert(value_only_placement<ex::task_scheduler, foreign_environment>);
+static_assert(
+    value_only_placement<ex::env_of_t<schedule_sender>, foreign_environment>);
+static_assert(
+    value_only_placement<ex::task_scheduler, ex::env<>, foreign_environment>);
+static_assert(value_only_placement<ex::env_of_t<schedule_sender>, ex::env<>,
+                                   foreign_environment>);
 
 void require(bool condition, const char *why) {
   if (!condition) {
@@ -113,6 +149,7 @@ struct result {
   unsigned calls = 0;
   disposition channel = disposition::none;
   std::exception_ptr error;
+  std::thread::id agent;
   void *owner = nullptr;
   void (*retire)(void *) noexcept = nullptr;
 };
@@ -131,6 +168,7 @@ template <class Token> struct receiver {
   void finish(disposition channel) noexcept {
     auto *r = out;
     r->channel = channel;
+    r->agent = std::this_thread::get_id();
 
     ++r->calls;
     if (r->retire)
@@ -182,6 +220,8 @@ void inline_case(const ex::task_scheduler &s, arena &a, const Token &token,
   ex::start(*op);
   require(!op && out.calls == 1 && out.channel == expected,
           "inline retirement");
+  require(out.agent == std::this_thread::get_id(), "inline completion agent");
+
   require(a.attempts == attempts, "schedule allocated during start");
   require(a.frees - freed == allocations, "operation allocations not freed");
 }
@@ -232,6 +272,7 @@ struct observing_loop_scheduler : fixture_scheduler {
     LoopScheduler loop;
 
     template <class Self, class E>
+      requires ex::sender_in<ex::schedule_result_t<LoopScheduler>, E>
     static consteval auto get_completion_signatures() {
       return ex::completion_signatures_of_t<
           decltype(ex::schedule(std::declval<LoopScheduler>())), E>{};
@@ -248,6 +289,55 @@ struct observing_loop_scheduler : fixture_scheduler {
   sender schedule() const noexcept { return {loop}; }
   bool operator==(const observing_loop_scheduler &) const noexcept = default;
 };
+
+struct inline_stop_scheduler : fixture_scheduler {
+  struct sender {
+    using sender_concept = ex::sender_tag;
+
+    template <class Self, class E>
+      requires requires { typename ex::stop_token_of_t<E>; }
+    static consteval auto get_completion_signatures() {
+      if constexpr (ex::unstoppable_token<ex::stop_token_of_t<E>>)
+        return ex::completion_signatures<ex::set_value_t()>{};
+      else
+        return ex::completion_signatures<ex::set_value_t(),
+                                         ex::set_stopped_t()>{};
+    }
+
+    template <class R> struct operation {
+      using operation_state_concept = ex::operation_state_tag;
+      R receiver;
+
+      void start() & noexcept {
+        using Token = ex::stop_token_of_t<ex::env_of_t<R>>;
+        if constexpr (!ex::unstoppable_token<Token>) {
+          if (ex::get_stop_token(ex::get_env(receiver)).stop_requested()) {
+            ex::set_stopped(std::move(receiver));
+            return;
+          }
+        }
+
+        ex::set_value(std::move(receiver));
+      }
+    };
+
+    template <class R> auto connect(R receiver) const {
+      return operation<R>{std::move(receiver)};
+    }
+  };
+
+  sender schedule() const noexcept { return {}; }
+};
+
+void inline_erased_stop() {
+  arena storage;
+  const ex::task_scheduler scheduler(inline_stop_scheduler{},
+                                     allocator<std::byte>{storage});
+
+  std::stop_source stop;
+  stop.request_stop();
+  inline_case(scheduler, storage, stop.get_token(), 2, disposition::stopped);
+}
 
 void throwing_connect() {
   arena a;
@@ -631,6 +721,8 @@ void bulk_failures() {
 
 int main() {
   allocation_and_failure();
+
+  inline_erased_stop();
 
   queued_stop(false);
 
