@@ -56,8 +56,10 @@ pipeline.
 ## Capture, completion and stop
 
 The adaptor owns decayed captures of the predecessor and the copy-constructible
-callable, and stores the integral shape and policy by value. Passing lvalues
-copies their captures; rvalues may move. Construction and connection can
+callable, and stores the integral shape by value. It copies copyable policies
+and borrows noncopyable standard policy objects, which have static storage
+duration. Passing lvalues copies the predecessor and callable captures.
+Rvalues may move. Construction and connection can
 throw if the operations they perform can throw, including capture and domain
 customization. The immovable operation owns the callable and the connected
 predecessor. `start` and completion are nonthrowing. Starting the operation

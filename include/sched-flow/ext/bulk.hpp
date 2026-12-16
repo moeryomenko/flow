@@ -31,6 +31,11 @@ concept bulk_policy =
     std::same_as<P, std::execution::parallel_policy> ||
     std::same_as<P, std::execution::parallel_unsequenced_policy>;
 
+template <class P, class Shape, class F>
+using bulk_data =
+    std::tuple<std::conditional_t<std::copy_constructible<P>, P, const P &>,
+               Shape, std::decay_t<F>>;
+
 template <class F>
 concept bulk_callable =
     core::sender_capture<F> && std::copy_constructible<std::decay_t<F>>;
@@ -262,13 +267,14 @@ public:
   using nonthrowing_connection = void;
 
   template <ex::sender S, bulk_policy P, std::integral Shape, bulk_callable F,
-            class Data = std::tuple<P, Shape, std::decay_t<F>>>
+            class Data = bulk_data<P, Shape, F>>
     requires requires {
       core::make_inline_adaptor<Tag>(std::declval<S>(), std::declval<Data>());
     } && (core::execution_exceptions ||
           noexcept(core::make_inline_adaptor<Tag>(
-              std::declval<S>(), Data{P{}, Shape{}, std::declval<F>()})))
-  constexpr auto operator()(S && source, P policy, Shape shape,
+              std::declval<S>(),
+              Data{std::declval<const P &>(), Shape{}, std::declval<F>()})))
+  constexpr auto operator()(S && source, const P & policy, Shape shape,
                             F && callable) const
       noexcept(noexcept(core::make_inline_adaptor<Tag>(
           std::forward<S>(source),
@@ -279,9 +285,9 @@ public:
   }
 
   template <bulk_policy P, std::integral Shape, bulk_callable F>
-  constexpr auto operator()(P policy, Shape shape, F &&callable) const
+  constexpr auto operator()(const P &policy, Shape shape, F &&callable) const
       noexcept(std::is_nothrow_constructible_v<std::decay_t<F>, F>) {
-    using Data = std::tuple<P, Shape, std::decay_t<F>>;
+    using Data = bulk_data<P, Shape, F>;
 
     return bulk_closure<Tag, Data>{{},
                                    {policy, shape, std::forward<F>(callable)}};
@@ -301,8 +307,10 @@ public:
   }
 
   template <class S, class R, class Child = core::sender_part_t<S, 2>,
-            class Captured = core::sender_part_t<S, 1>,
-            class Data = std::remove_cvref_t<Captured>,
+            class Data = std::remove_cvref_t<core::sender_part_t<S, 1>>,
+            class Captured =
+                std::conditional_t<std::is_lvalue_reference_v<S>, const Data &,
+                                   core::sender_part_t<S, 1>>,
             class Receiver = std::remove_cvref_t<R>>
     requires ex::receiver_of<R, signatures_for_env<S, ex::env_of_t<R>>> &&
              core::sender_capture<Captured> &&
@@ -319,7 +327,7 @@ public:
           bulk_operation<Form, Child, Data, Receiver>, Child, Captured, R>) {
     return bulk_operation<Form, Child, Data, Receiver>{
         std::forward_like<S>(source.template get<2>()),
-        std::forward_like<S>(source.template get<1>()),
+        std::forward_like<Captured>(source.template get<1>()),
         std::forward<R>(receiver)};
   }
 };

@@ -15,6 +15,14 @@ target_sources(sched-flow-extensions
       "${PROJECT_SOURCE_DIR}/include/sched-flow/ext/handoff.hpp"
 )
 if(SCHED_FLOW_ENABLE_BULK)
+  if(CMAKE_CXX_COMPILER_ID STREQUAL "Clang"
+     AND CMAKE_CXX_COMPILER_FRONTEND_VARIANT STREQUAL "GNU"
+     AND SCHED_FLOW_STANDARD_LIBRARY STREQUAL "libc++")
+    target_compile_options(sched-flow-extensions INTERFACE
+      "$<$<COMPILE_LANGUAGE:CXX>:-fexperimental-library>")
+    target_link_options(sched-flow-extensions INTERFACE
+      "$<$<LINK_LANGUAGE:CXX>:-fexperimental-library>")
+  endif()
   target_sources(sched-flow-extensions INTERFACE
     FILE_SET HEADERS
     FILES "${PROJECT_SOURCE_DIR}/include/sched-flow/ext/bulk.hpp"

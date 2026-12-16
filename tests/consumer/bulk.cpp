@@ -94,7 +94,7 @@ void check_result(const result &out, int value) {
   check(out.done.load() && out.completions == 1 && out.value == value);
 }
 
-template <class Policy> void coverage(Policy policy) {
+template <class Policy> void coverage(const Policy &policy) {
   constexpr int extent = 1027;
   std::array<unsigned, extent> visits{};
   result indexed;
@@ -227,9 +227,9 @@ struct bulk_domain {
   auto transform_sender(S &&work, const Envs &...) const noexcept {
     using Decomposition = ex::sender_decomposition<std::remove_cvref_t<S>>;
     const auto &data = Decomposition::template get<1>(work);
-    static_assert(std::same_as<
-                  std::tuple_element_t<0, std::remove_cvref_t<decltype(data)>>,
-                  policies::parallel_policy>);
+    using Policy = std::tuple_element_t<0, std::remove_cvref_t<decltype(data)>>;
+    static_assert(
+        std::same_as<std::remove_cvref_t<Policy>, policies::parallel_policy>);
     return ex::just(std::get<1>(data));
   }
 };
