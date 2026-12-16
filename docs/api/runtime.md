@@ -164,10 +164,16 @@ through joining.
   `capacity`. Successful completion has owner affinity. A stopped
   receiver token is sampled at start and delivery; it does not wake
   a timer or cancel its deadline early.
-  The owner rotates through the slots when choosing ready work. A timer
-  is eligible when its deadline arrives. With continued service and
-  returning callbacks, a continuously eligible entry is selected within
-  eight successful selections after it becomes visible under the queue lock.
+  The owner rotates through the slots when choosing ready work. With
+  continued service, an accepted entry that remains eligible is selected
+  within eight successful selections, starting with the first selection
+  that observes the entry as eligible. A timer
+  becomes eligible when its deadline arrives (or on a cancel turn).
+  This is a selection-count bound, not a wall-clock deadline or a callback
+  latency bound. Between selections, the owner can execute application
+  callbacks, managed work and native I/O phases. The owner must be scheduled
+  and, in caller-driven mode, the application must continue to drive I/O.
+  No maximum timer overshoot is guaranteed.
 - `when_quiescent()` has eight independent observer records. A full
   observer pool reports `capacity`, with no quiescence claim. Setup,
   connection, and destruction require no library heap allocation.

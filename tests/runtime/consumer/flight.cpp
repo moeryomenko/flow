@@ -5,6 +5,7 @@
 #include <sched-flow/static-connect.hpp>
 
 #include <fcntl.h>
+#include <linux/io_uring.h>
 #include <linux/perf_event.h>
 #include <pthread.h>
 #include <sched.h>
@@ -16,10 +17,13 @@
 #include <array>
 #include <atomic>
 #include <cerrno>
+#include <chrono>
+#include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <memory>
 #include <numeric>
+#include <optional>
 #include <semaphore>
 #include <source_location>
 #include <thread>
@@ -66,14 +70,41 @@ struct io_uring;
 struct io_uring_cqe;
 struct __kernel_timespec;
 thread_local handoff_boundary *handoff_owner{};
+// Correctness-only stimulus on the existing I/O owner, not a measurement.
+thread_local std::optional<std::chrono::steady_clock::time_point>
+    io_progress_ring_hold{};
+struct io_progress_cqe_crossing {
+  void *context{};
+  void (*cross)(void *) noexcept {};
+};
+thread_local io_progress_cqe_crossing io_progress_cqe_hook{};
 
 extern "C" {
 int __real_io_uring_get_events(io_uring *);
+unsigned __real_io_uring_peek_batch_cqe(io_uring *, io_uring_cqe **, unsigned);
 int __real_io_uring_wait_cqe_timeout(io_uring *, io_uring_cqe **,
                                      __kernel_timespec *);
 int __real_nanosleep(timespec const *, timespec *);
 
+unsigned __wrap_io_uring_peek_batch_cqe(io_uring *ring, io_uring_cqe **entries,
+                                        unsigned count) {
+  const auto found = __real_io_uring_peek_batch_cqe(ring, entries, count);
+  // Match a real positive native transfer result, not the notifier or a
+  // close result. The native identity namespace uses the high bit.
+  constexpr auto native_identity = std::uint64_t{1} << 63U;
+  if (found && io_progress_cqe_hook.cross &&
+      (entries[0]->user_data & native_identity) && entries[0]->res > 0) {
+    auto hook = std::exchange(io_progress_cqe_hook, io_progress_cqe_crossing{});
+    hook.cross(hook.context);
+  }
+  return found;
+}
+
 int __wrap_io_uring_get_events(io_uring *ring) {
+  if (const auto until = std::exchange(io_progress_ring_hold, std::nullopt))
+    while (std::chrono::steady_clock::now() < *until)
+      std::this_thread::sleep_until(*until);
+
   if (auto *probe = handoff.load();
       probe && probe->entered.load() &&
       probe->progress_retries < retry_status.size()) {
@@ -1138,12 +1169,21 @@ constexpr fl::route io_route{fl::domain::io, 0, 0};
 constexpr fl::route cpu_route{fl::domain::cpu, 0, 0};
 constexpr fl::route control_route{fl::domain::control, 0, 0};
 
+enum class io_progress_case {
+  immediate,
+  due,
+  future_callback,
+  future_ring,
+  future_cqe
+};
+
 struct io_progress_fixture {
   static constexpr std::size_t hot_count = 12;
   static constexpr std::size_t max_cold = 7;
 
   sf::runtime &runtime;
   std::size_t cold_count;
+  io_progress_case test;
   std::array<unsigned, hot_count + max_cold> deliveries{};
   std::size_t served{};
 
@@ -1160,16 +1200,113 @@ struct io_progress_fixture {
   using operation = ex::connect_result_t<io_sender, receiver>;
   operation *work{};
 
+  static constexpr auto future_layout =
+      *ex::static_connection_requirements<io_sender, receiver>();
+  alignas(future_layout.alignment)
+      std::array<std::byte, future_layout.bytes> future_bytes{};
+  ex::static_operation_storage future_storage{future_bytes};
+  std::optional<ex::static_operation> future_timer{};
+  sf::io::scheduler::clock::time_point future_due{};
+  static constexpr std::size_t native_bytes = 64;
+  std::optional<sf::runtime_file> native_file{};
+  sf::memory::lease native_lease{};
+  bool native_crossed{};
+  bool native_done{};
+
+  bool cqe() const noexcept { return test == io_progress_case::future_cqe; }
+
+  bool future() const noexcept {
+    return test == io_progress_case::future_callback ||
+           test == io_progress_case::future_ring || cqe();
+  }
+
+  void maybe_shutdown() noexcept {
+    if (served == hot_count + cold_count && (!cqe() || native_done))
+      runtime.request_shutdown(sf::shutdown_mode::drain);
+  }
+
+  void begin_native() noexcept {
+    check(native_file.has_value() && static_cast<bool>(native_lease));
+    check(!io_progress_cqe_hook.cross);
+    io_progress_cqe_hook = {this, +[](void *context) noexcept {
+                              auto &self =
+                                  *static_cast<io_progress_fixture *>(context);
+                              // A real CQE is visible, but not yet consumed.
+                              // Submit only; do not recursively drive the ring.
+                              self.native_crossed = true;
+                              ex::start(self.work[0]);
+                              self.arm_future();
+                            }};
+    const std::array accesses{
+        fl::access{0, 0, native_bytes, sf::memory::access_mode::read_write}};
+    const std::array nodes{fl::node{io_route, accesses}};
+    const std::array bindings{
+        fl::binding{&native_lease, native_lease.identity()}};
+    const std::array<sf::runtime_stage, 1> stages{sf::runtime_file_stage{
+        sf::runtime_file_action::read_exactly, 0, 0, 0, std::nullopt}};
+    const std::array files{*native_file};
+    const sf::runtime_flow_completion finish{
+        this, +[](void *context, sf::runtime_flow_result result) noexcept {
+          auto &self = *static_cast<io_progress_fixture *>(context);
+          check(self.native_crossed && !self.native_done);
+          check(result.nodes.size() == 1 &&
+                result.nodes[0].outcome == fl::outcome::success);
+          const auto *read =
+              std::get_if<sf::io::transfer_result>(&result.nodes[0].detail);
+          check(read && read->bytes == native_bytes);
+          check(result.file_close_errors.size() == 1 &&
+                !result.file_close_errors[0]);
+          self.native_done = true;
+          self.maybe_shutdown();
+        }};
+    check(runtime.try_submit({nodes, {}, bindings, {}}, stages, files, finish)
+              .has_value());
+  }
+
+  void arm_future() noexcept {
+    // At least one immediate operation is already queued. The owner itself
+    // publishes the timer, so no remote publisher races its queue admission.
+    future_due = actual_steady_now() + 100ms;
+    auto prepared = ex::try_prepare_static_connection(
+        future_storage, runtime.io_scheduler().schedule_at(future_due),
+        receiver{*this, hot_count});
+    check(prepared.has_value());
+    future_timer.emplace(std::move(*prepared));
+    ex::start(*future_timer);
+    check(actual_steady_now() < future_due, "test requires a future deadline");
+
+    // Make the normal timer deadline cross in a known serial owner
+    // segment. This proves a selection bound does not imply a time bound.
+    const auto release = future_due + 1ms;
+    if (test == io_progress_case::future_ring)
+      io_progress_ring_hold = release;
+    else
+      while (actual_steady_now() < release)
+        std::this_thread::sleep_until(release);
+  }
+
   void complete(std::size_t index) noexcept {
+    const auto entered = actual_steady_now();
     check(++deliveries[index] == 1);
     ++served;
-    if (index >= hot_count)
-      check(served <= 8, "ready I/O work exceeded eight queue selections");
-    else if (index + 1 < hot_count)
+    if (index >= hot_count) {
+      if (future()) {
+        check(!io_progress_ring_hold);
+        check(entered >= future_due + 1ms,
+              "timer delivered before the controlled owner segment ended");
+        const auto preceding = cqe() ? 0U : 1U;
+        check(served > preceding && served - preceding <= 8,
+              "eligible timer exceeded eight queue selections");
+      } else {
+        check(served <= 8, "ready I/O work exceeded eight queue selections");
+      }
+    } else if (index + 1 < hot_count) {
       ex::start(work[index + 1]);
+      if (index == 0 && future() && !cqe())
+        arm_future();
+    }
 
-    if (served == hot_count + cold_count)
-      runtime.request_shutdown(sf::shutdown_mode::drain);
+    maybe_shutdown();
   }
 
   struct kickoff_receiver {
@@ -1178,9 +1315,14 @@ struct io_progress_fixture {
     bool &busy;
 
     void set_value() && noexcept {
+      if (fixture.cqe()) {
+        fixture.begin_native();
+        return;
+      }
       ex::start(fixture.work[0]);
-      for (std::size_t n = 0; n != fixture.cold_count; ++n)
-        ex::start(fixture.work[hot_count + n]);
+      if (!fixture.future())
+        for (std::size_t n = 0; n != fixture.cold_count; ++n)
+          ex::start(fixture.work[hot_count + n]);
     }
 
     void set_error(sf::runtime_error error) && noexcept {
@@ -1195,7 +1337,13 @@ struct io_progress_fixture {
 int io_progress_flight(sf::runtime_agent_mode mode, int cpu) {
   const bool caller = mode == sf::runtime_agent_mode::caller_driven;
   for (const auto cold_count : {1U, 7U}) {
-    for (const bool timer : {false, true}) {
+    for (const auto test :
+         {io_progress_case::immediate, io_progress_case::due,
+          io_progress_case::future_callback, io_progress_case::future_ring,
+          io_progress_case::future_cqe}) {
+      if (cold_count != 1 && test != io_progress_case::immediate &&
+          test != io_progress_case::due)
+        continue;
       arenas memory;
       sf::runtime_control control;
       sf::runtime_config config{.agent_mode = mode,
@@ -1222,15 +1370,31 @@ int io_progress_flight(sf::runtime_agent_mode mode, int cpu) {
 
       auto &runtime = **owner;
       const auto io = runtime.io_scheduler();
-      io_progress_fixture fixture{runtime, cold_count};
+      io_progress_fixture fixture{runtime, cold_count, test};
       const auto due = sf::io::scheduler::clock::now();
       auto work = [&]<std::size_t... N>(std::index_sequence<N...>) {
         return std::array{
-            ex::connect(timer && N >= fixture.hot_count ? io.schedule_at(due)
-                                                        : io.schedule(),
+            ex::connect(test == io_progress_case::due && N >= fixture.hot_count
+                            ? io.schedule_at(due)
+                            : io.schedule(),
                         io_progress_fixture::receiver{fixture, N})...};
       }(std::make_index_sequence<fixture.hot_count + fixture.max_cold>{});
       fixture.work = work.data();
+
+      int native_fd = -1;
+      std::array<std::byte, io_progress_fixture::native_bytes> payload{};
+      if (fixture.cqe()) {
+        native_fd = ::memfd_create("sched-flow timer CQE test", MFD_CLOEXEC);
+        check(native_fd >= 0);
+        payload.fill(std::byte{0x5a});
+        check(::pwrite(native_fd, payload.data(), payload.size(), 0) ==
+              static_cast<ssize_t>(payload.size()));
+        auto file = sf::runtime_file::inspect(native_fd);
+        auto lease = memory.read.try_reserve(memory.read_generation);
+        check(file && lease);
+        fixture.native_file = *file;
+        fixture.native_lease = lease->materialize();
+      }
 
       bool accepted = false;
       for (unsigned attempt = 0; attempt != 128; ++attempt) {
@@ -1250,6 +1414,12 @@ int io_progress_flight(sf::runtime_agent_mode mode, int cpu) {
         break;
       }
       check(accepted && fixture.served == fixture.hot_count + cold_count);
+      if (fixture.cqe()) {
+        check(fixture.native_crossed && fixture.native_done);
+        check(std::ranges::equal(
+            fixture.native_lease.bytes().first(payload.size()), payload));
+        check(::fcntl(native_fd, F_GETFD) < 0 && errno == EBADF);
+      }
     }
   }
   return 0;

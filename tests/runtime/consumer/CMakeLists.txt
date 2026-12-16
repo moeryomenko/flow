@@ -39,6 +39,7 @@ target_link_options(sched-flow-runtime-flight-test PRIVATE
   "LINKER:--wrap=pthread_mutex_trylock"
   "LINKER:--wrap=nanosleep"
   "LINKER:--wrap=io_uring_get_events"
+  "LINKER:--wrap=io_uring_peek_batch_cqe"
   "LINKER:--wrap=io_uring_wait_cqe_timeout"
   "LINKER:--wrap=_ZN10sched_flow14runtime_detail5state7wake_ioEv"
   "LINKER:--wrap=_ZN10sched_flow3cpu7kernels11affine_avx2ESt4spanIKSt4byteLm18446744073709551615EES2_IS3_Lm18446744073709551615EENS0_16dispatch_optionsENS0_10store_modeE"

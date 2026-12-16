@@ -4,8 +4,10 @@
 #include <sched-flow/runtime.hpp>
 
 #include <array>
+#include <chrono>
 #include <cstdlib>
 #include <limits>
+#include <optional>
 #include <sched.h>
 #include <type_traits>
 
@@ -13,6 +15,105 @@ namespace sf = sched_flow;
 namespace dev = sf::runtime_detail;
 
 namespace {
+
+// Exercise every cursor, target slot and initial occupancy. The target is
+// initially in the future, then becomes due while hot work is being refilled.
+void scheduled_io_future_progress() {
+  using namespace std::chrono_literals;
+
+  using queue = dev::scheduled_io_queue;
+
+  constexpr auto due = queue::time_point{1s};
+
+  constexpr auto immediate = queue::time_point::min();
+
+  const auto complete = [](void *, std::optional<sf::runtime_error>,
+                           bool) noexcept {};
+
+  const auto stopping = [](void *) noexcept { return false; };
+
+  const auto all = (1U << queue::capacity) - 1U;
+
+  std::size_t worst_rank{};
+
+  for (std::size_t cursor = 0; cursor != queue::capacity; ++cursor) {
+    for (std::size_t target = 0; target != queue::capacity; ++target) {
+      for (unsigned mask = 0; mask <= all; ++mask) {
+        queue work;
+        const auto install = [&](std::size_t slot, queue::time_point time) {
+          auto &entry = work.entries[slot];
+
+          entry = {time, &entry, complete, stopping};
+        };
+        // Establish the requested cursor through a real selection.
+        const auto seed = (cursor + queue::capacity - 1) % queue::capacity;
+        install(seed, immediate);
+
+        std::optional<queue::time_point> next;
+        if (work.take(due - 2ns, false, next).context != &work.entries[seed] ||
+            next)
+          std::abort();
+
+        for (std::size_t slot = 0; slot != queue::capacity; ++slot) {
+          if (slot != target && (mask & (1U << slot)))
+            install(slot, immediate);
+        }
+
+        install(target, due);
+
+        // Just before expiry, the timer must remain queued even when the owner
+        // selects immediate work. An empty-ready scan must also report due.
+        std::optional<queue::time_point> future;
+
+        const auto before = work.take(due - 1ns, false, future);
+        if (before.context == &work.entries[target] || future != due ||
+            !work.entries[target].complete)
+          std::abort();
+
+        if (before.complete) {
+          for (std::size_t slot = 0; slot != queue::capacity; ++slot)
+            if (before.context == &work.entries[slot])
+              install(slot, immediate);
+        }
+
+        // Fill holes before the first eligible selection, then refill every
+        // selected hot slot. The target cannot disappear or be selected twice.
+        for (std::size_t slot = 0; slot != queue::capacity; ++slot)
+          if (slot != target && !work.entries[slot].complete)
+            install(slot, immediate);
+
+        std::size_t rank{};
+
+        for (std::size_t turn = 1; turn <= queue::capacity; ++turn) {
+          std::optional<queue::time_point> remaining;
+
+          const auto selected = work.take(due, false, remaining);
+          if (!selected.complete || remaining)
+            std::abort();
+
+          if (selected.context == &work.entries[target]) {
+            if (work.entries[target].complete)
+              std::abort();
+
+            rank = turn;
+
+            break;
+          }
+          for (std::size_t slot = 0; slot != queue::capacity; ++slot)
+            if (selected.context == &work.entries[slot])
+              install(slot, immediate);
+        }
+
+        if (!rank)
+          std::abort();
+        if (rank > worst_rank)
+          worst_rank = rank;
+      }
+    }
+  }
+  if (worst_rank != queue::capacity)
+    std::abort();
+}
 
 void scheduled_io_progress() {
   using namespace std::chrono_literals;
@@ -82,6 +183,8 @@ void scheduled_io_progress() {
 
 int main() {
   scheduled_io_progress();
+
+  scheduled_io_future_progress();
   // Synthetic close error, independent of provider support for fault injection.
   const std::array<std::optional<sf::io::io_error>, 2> errors{
       std::nullopt, sf::io::io_error{}};

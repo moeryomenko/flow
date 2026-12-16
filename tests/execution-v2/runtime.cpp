@@ -320,6 +320,67 @@ void io_scheduling(sf::runtime &runtime, void *native_state) {
   }
 }
 
+// The public C++26 adapter must preserve the native timed-queue fairness and
+// owner-affine value delivery, including when a future deadline crosses while
+// all seven other slots remain backlogged. This is a correctness stimulus.
+struct io_deadline_fixture {
+  using clock = io_scheduler::clock;
+  static constexpr std::size_t hot_count = 22;
+  clock::time_point due;
+  std::thread::id owner;
+  std::array<unsigned, hot_count + 1> deliveries{};
+  std::size_t served{};
+
+  struct receiver {
+    using receiver_concept = ex::receiver_tag;
+    io_deadline_fixture &fixture;
+    std::size_t index;
+
+    void set_value() && noexcept { fixture.complete(index); }
+    void set_error(sf::runtime_error) && noexcept { check(false); }
+    void set_stopped() && noexcept { check(false); }
+  };
+
+  using sender = decltype(ex::schedule(std::declval<io_scheduler>()));
+  using operation = ex::connect_result_t<sender, receiver>;
+  operation *work{};
+
+  void complete(std::size_t index) noexcept {
+    const auto entered = clock::now();
+    check(std::this_thread::get_id() == owner);
+    check(++deliveries[index] == 1);
+    ++served;
+    if (index == hot_count) {
+      check(entered >= due + 1ms && served > 1 && served - 1 <= 8);
+    } else if (index == 0) {
+      for (std::size_t hot = 1; hot <= 7; ++hot)
+        ex::start(work[hot]);
+      ex::start(work[hot_count]);
+      check(clock::now() < due); // The stimulus must arm a future timer.
+      while (clock::now() < due + 1ms)
+        std::this_thread::sleep_until(due + 1ms);
+    } else if (index + 7 < hot_count) {
+      ex::start(work[index + 7]);
+    }
+  }
+};
+
+void io_future_progress(sf::runtime &runtime) {
+  auto io = ex::as_scheduler(runtime.io_scheduler());
+  const auto due = io_scheduler::clock::now() + 100ms;
+  io_deadline_fixture fixture{due, std::this_thread::get_id()};
+  auto work = [&]<std::size_t... N>(std::index_sequence<N...>) {
+    return std::array{ex::connect(
+        N == fixture.hot_count ? io.schedule_at(due) : ex::schedule(io),
+        io_deadline_fixture::receiver{fixture, N})...};
+  }(std::make_index_sequence<fixture.hot_count + 1>{});
+  fixture.work = work.data();
+  ex::start(work[0]);
+  drive_until(runtime, [&] { return fixture.served == fixture.hot_count + 1; });
+  for (auto count : fixture.deliveries)
+    check(count == 1);
+}
+
 struct flow_result {
   unsigned calls = 0;
   bool stopped = false;
@@ -659,6 +720,7 @@ int main() {
         check(native_state != nullptr);
         io_pipeline(runtime);
         io_scheduling(runtime, native_state);
+        io_future_progress(runtime);
         closure(runtime);
       },
       [&](sf::memory::root_account &root,
