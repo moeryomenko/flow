@@ -1,3 +1,4 @@
+#include "../consumer/test-latch.hpp"
 #include "baseline.hpp"
 #include "poll/batch_issuer.hpp"
 #include "ring.hpp"
@@ -16,7 +17,6 @@
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
-#include <latch>
 #include <optional>
 #include <semaphore>
 #include <source_location>
@@ -32,6 +32,7 @@ using namespace sched_flow::io::linux_uring;
 using namespace std::chrono_literals;
 using time = sched_flow::io::uring::clock;
 using sched_flow::io::uring::stopped;
+using sched_flow_test::test_latch;
 constexpr auto requests = 4;
 
 void check(bool value,
@@ -48,10 +49,10 @@ struct fixture {
   bool fail_setup{};
   const std::thread::id owner = std::this_thread::get_id();
   std::array<int, requests> gates{};
-  std::latch batch_entered{1};
-  std::latch enter_kernel{1};
-  std::latch caller_at_park{1};
-  std::latch control_published{1};
+  test_latch batch_entered{1};
+  test_latch enter_kernel{1};
+  test_latch caller_at_park{1};
+  test_latch control_published{1};
   std::atomic<unsigned> waits{}, data_cqes{}, wake_cqes{}, cancels{};
   std::atomic<bool> in_wait{};
   std::atomic<bool> helper_exited{};
@@ -65,8 +66,8 @@ struct park_fixture {
   const bool before_arm;
   const bool idle_close;
   const std::thread::id owner = std::this_thread::get_id();
-  std::latch at_boundary{1};
-  std::latch resume{1};
+  test_latch at_boundary{1};
+  test_latch resume{1};
   std::counting_semaphore<> progress{0};
   unsigned events{}, writes{};
   bool wait_checked{};
@@ -80,8 +81,8 @@ park_fixture *park{};
 
 struct grant_fixture {
   std::array<int, requests> gates{};
-  std::latch at_first_wait{1}, resume_first_wait{1};
-  std::latch at_selection{1}, resume_selection{1};
+  test_latch at_first_wait{1}, resume_first_wait{1};
+  test_latch at_selection{1}, resume_selection{1};
   std::counting_semaphore<> progress{0};
   unsigned wake_reads{}, reads_at_first_wait{}, reads_at_selection{};
   unsigned owner_writes{}, native_waits{};
@@ -94,9 +95,9 @@ struct reverse_fixture {
   const std::string_view mode;
   const std::thread::id owner = std::this_thread::get_id();
   std::array<int, 2> gates{-1, -1};
-  std::latch at_submit{1}, allow_submit{1};
-  std::latch accepted_wait{1}, at_owner_wait{1};
-  std::latch at_delayed_write{1}, external_stop_written{1}, allow_write{1};
+  test_latch at_submit{1}, allow_submit{1};
+  test_latch accepted_wait{1}, at_owner_wait{1};
+  test_latch at_delayed_write{1}, external_stop_written{1}, allow_write{1};
   std::counting_semaphore<> progress{0};
   std::atomic<unsigned> helper_writes{}, cancels{};
   unsigned timed_waits{};
@@ -109,7 +110,7 @@ thread_local bool reverse_helper{};
 struct short_fixture {
   const std::thread::id owner = std::this_thread::get_id();
   std::array<int, 2> gates{};
-  std::latch staged{1}, first_enter{1}, suffix_enter{1}, release_suffix{1};
+  test_latch staged{1}, first_enter{1}, suffix_enter{1}, release_suffix{1};
   std::counting_semaphore<> progress{0};
   unsigned cancels{};
 };
@@ -457,8 +458,9 @@ extern "C" int __wrap_io_uring_wait_cqes_min_timeout(
   active->in_wait.store(true);
   active->enter = time::now();
   active->batch_entered.count_down();
-  if (active->retire)
-    active->enter_kernel.wait();
+  // Keep the batch owner parked at the native wait boundary until the caller
+  // has made progress and the producer has staged the readiness events.
+  active->enter_kernel.wait();
   active->kernel_enter = time::now();
   const auto rc = __real_io_uring_wait_cqes_min_timeout(ring, entry, count,
                                                         timeout, delay, mask);
@@ -832,7 +834,7 @@ void run(bool retire) {
                            receiver{&control, already_stopped.get_token()});
     auto closing = execution::connect(close(file), receiver{&closed});
     const auto limit = time::now() + 3s;
-    std::latch open_data{1};
+    test_latch open_data{1};
     time::time_point control_offer;
     std::jthread producer([&] {
       state.caller_at_park.wait();
@@ -845,6 +847,7 @@ void run(bool retire) {
         open_data.wait();
         for (const int gate : state.gates)
           release_gate(gate);
+        state.enter_kernel.count_down();
       }
     });
     execution::start(first);
@@ -852,8 +855,8 @@ void run(bool retire) {
     execution::start(third);
     execution::start(fourth);
 
-    // The test observes the ordinary caller owner adopting a remote command
-    // via its receiver while the data issuer is still inside the batch wait.
+    // The caller must adopt the remote command while the data issuer is
+    // blocked at the batch wait boundary, before any read gates open.
     while (!control.terminal.index() && time::now() < limit)
       context.wait_until(std::min(limit, time::now() + 20ms));
     check(std::holds_alternative<stopped>(control.terminal) && state.in_wait);

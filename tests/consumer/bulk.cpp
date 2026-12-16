@@ -1,3 +1,4 @@
+#include "test-latch.hpp"
 #include <sched-flow/ext/bulk.hpp>
 #include <sched-flow/ext/cleanup.hpp>
 #include <sched-flow/ext/scope.hpp>
@@ -12,7 +13,6 @@
 #include <cstdlib>
 #include <exception>
 #include <execution>
-#include <latch>
 #include <limits>
 #include <optional>
 #include <source_location>
@@ -338,10 +338,10 @@ struct scope_join_sink {
 template <bool Checked> void scoped_bulk_cleanup() {
   ex::manual_execution_context child_queue;
   ext::counting_scope scope;
-  std::latch entered{1};
-  std::latch resume{1};
-  std::latch cleanup_entered{1};
-  std::latch cleanup_resume{1};
+  sched_flow_test::test_latch entered{1};
+  sched_flow_test::test_latch resume{1};
+  sched_flow_test::test_latch cleanup_entered{1};
+  sched_flow_test::test_latch cleanup_resume{1};
   std::atomic<bool> joined = false;
   bool use_destroyed = false;
   bool released = false;
@@ -550,8 +550,8 @@ struct chunk_error : std::exception {
 template <bool Throw> void drain() {
   ex::manual_execution_context context;
   sched_flow::inplace_stop_source source;
-  std::latch started{1};
-  std::latch released{1};
+  sched_flow_test::test_latch started{1};
+  sched_flow_test::test_latch released{1};
   bool returned_from_chunk = false;
   result out;
   const auto body = [&](std::uint64_t first,

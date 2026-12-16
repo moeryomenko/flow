@@ -24,6 +24,11 @@ public:
     ready_.wait(lock, [this] { return remaining_ == 0; });
   }
 
+  bool try_wait() {
+    std::lock_guard lock(mutex_);
+    return remaining_ == 0;
+  }
+
   void arrive_and_wait() {
     count_down();
     wait();
