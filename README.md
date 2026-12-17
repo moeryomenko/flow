@@ -220,6 +220,18 @@ the runtime scheduler bindings, request `execution_runtime` and link
 `sched_flow::execution_runtime`. A package built without the execution
 option provides the C++23 resource components.
 
+The execution archive also needs the shared profile registry at runtime,
+even for inline-only consumers. Both installed manifests record
+`profile_registry` as `shared`. Ship the matching versioned library and
+SONAME link from the installed library directory. On Linux, configure the
+loader cache or set relative RUNPATHs in your application package. For
+example, with a registry in `lib`, use `$ORIGIN/../lib` for executables in
+`bin` and `$ORIGIN/..` for plugins in `lib/plugins`. Adjust for your install
+directories. Each plugin needs its own lookup path because the executable's
+RUNPATH does not cover indirect dependencies. See the
+[profile lifetime rules](docs/api/execution-v2.md#profile-selection-and-plugin-lifetime)
+before unloading or replacing plugins.
+
 For caller-backed root storage, request the `memory` component and link
 `sched_flow::memory`. For [bounded managed flow frontiers], request the `flow`
 component and link `sched_flow::flow`. For [portable I/O values], request the

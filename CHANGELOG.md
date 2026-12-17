@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- Linux execution builds now require linker support for `-z nodelete`.
+  Loaders honoring this flag retain the shared registry after all plugins
+  close. A later incompatible profile using that registry now aborts even
+  after a full plugin unload. Only the registry is pinned. Its internal
+  selector rejects invalid IDs and reads the selected ID on repeated calls.
+  Guard symbols, profile IDs, SONAME and consumer language requirements
+  remain unchanged.
+
 - Add a portable C++23 execution profile and explicit C++26 strict and
   Clang/libc++ compatibility profiles. Rebuild libraries and consumers
   together when changing profiles; incompatible profile guards add a

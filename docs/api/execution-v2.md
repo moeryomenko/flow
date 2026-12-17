@@ -23,13 +23,43 @@ profile selection to consumers without raising their language mode. Consumers
 of either C++26 profile must explicitly select C++26; a lower mode is
 diagnosed. Rebuild the library and all consumers when changing profiles.
 
-Mixing profiles in one static link fails with a profile symbol diagnostic.
-A shared profile registry also checks independently linked shared objects
-during loading and terminates on a mismatch, including ELF `-Bsymbolic`
-objects that share the same registry instance. Each translation unit including
-the protocol performs a small startup check. Separate dynamic loader namespaces
-or separately loaded registry instances do not share that check: all such
-objects must still use one profile.
+### Profile selection and plugin lifetime
+
+Every linked translation unit that includes the execution protocol contributes
+a startup check, including inline-only users. Keep the profile probe macro
+private to configure checks. CMake checks profile agreement within its target
+graph. Under normal static linking rules a wrong archive leaves an unresolved
+profile guard, and extracting two different guards produces a duplicate
+strong anchor. Unused archive members need never enter the link.
+
+The first valid registration selects one profile per loaded registry instance
+(portable 1, clang-compat 2, strict 3). Concurrent claims have one winner.
+The internal C entry point returns zero for that profile and one for any
+other or invalid ID. Invalid IDs cannot claim the selector. A relaxed atomic
+read suffices after selection because the ID never changes and publishes no
+other state. It says nothing about readiness of a scheduler or plugin.
+
+On Linux, configuration requires linker support for `-z nodelete`. Only the
+shared registry receives this flag. On ELF loaders honoring `DF_1_NODELETE`,
+its selection survives closing the last plugin and reopening it or another
+plugin in the same namespace using that registry. Even with `-Bsymbolic`,
+loading a conflicting plugin aborts the process with
+`Sched-Flow execution profiles are incompatible`. This includes sequential
+loads. There is no recoverable negotiation or guarantee that the check runs
+before arbitrary user initializers.
+
+A successful `dlclose` does not prove that an image was unloaded. Before
+closing a plugin, join its threads and destroy operations, senders, receivers,
+callbacks and other references to its code. Registry retention does not keep
+plugin code alive. On other platforms the guarantee lasts only while the
+registry remains loaded. A host requiring a longer lifetime must retain it.
+
+Deploy one matching registry. Independent copies and separate loader
+namespaces can make independent selections. Use the same profile everywhere
+and never transfer C++ objects across incompatible boundaries. Matching IDs
+or SONAMEs cannot establish ODR or ABI compatibility across header revisions,
+compilers, standard libraries or ABI flags. A mismatch diagnostic cannot
+undo effects of incompatible definitions.
 
 The execution target now depends on a first-party shared registry even when
 the execution backend is static. Deploy the registry with the application
