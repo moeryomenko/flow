@@ -314,3 +314,33 @@ if(TARGET sched_flow::try_schedule)
   add_test(NAME execution.consumer.signal COMMAND signal)
   set_tests_properties(execution.consumer.signal PROPERTIES TIMEOUT 10)
 endif()
+
+function(check_signature_query variant diagnostic)
+  try_compile(accepted
+    SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/signature-rejection.cpp"
+    COMPILE_DEFINITIONS "-D${variant}"
+    LINK_LIBRARIES sched_flow::execution
+    CXX_STANDARD ${execution_consumer_standard}
+    CXX_STANDARD_REQUIRED ON
+    CXX_EXTENSIONS OFF
+    NO_CACHE
+    OUTPUT_VARIABLE report)
+  if(diagnostic STREQUAL "")
+    if(NOT accepted)
+      message(FATAL_ERROR "Signature control failed\n${report}")
+    endif()
+  elseif(accepted OR NOT report MATCHES "signature-rejection[.]cpp[^\n]*[Ee]rror"
+      OR NOT report MATCHES "${diagnostic}"
+      OR report MATCHES "internal compiler error|PLEASE submit a bug report|Stack dump")
+    message(FATAL_ERROR "Missing signature diagnostic for ${variant}\n${report}")
+  endif()
+endfunction()
+
+check_signature_query(CONTROL "")
+if(execution_consumer_standard EQUAL 26)
+  check_signature_query(DIRECT_DEPENDENT "dependent_sender_error|signature_discovery_requires_environment")
+  check_signature_query(DIRECT_MALFORMED "invalid_signatures|signature_discovery_unavailable")
+  check_signature_query(RELAY_DEPENDENT "dependent_sender_error|signature_discovery_requires_environment")
+  check_signature_query(LOCAL_INITIALIZER "dependent_sender_error|signature_discovery_requires_environment")
+endif()
+check_signature_query(INVALID_ALIAS "constraint.*completion_signatures_of_t|completion_signatures_of_t.*constraint")

@@ -1,3 +1,4 @@
+#include "consumer/signature-fixtures.hpp"
 #include <sched-flow/execution.hpp>
 
 #include <array>
@@ -1181,3 +1182,129 @@ int main() {
              ? 0
              : 1;
 }
+
+namespace signature_test {
+struct any_void {
+  template <class T> void operator()(T &&) const noexcept;
+};
+struct not_invocable {
+  void operator()(int, int) const noexcept;
+};
+
+template <class A, class B> using fan = decltype(ex::when_all(A{}, B{}));
+
+struct nested_mixed {
+  dep operator()(int &) const noexcept;
+  bad operator()(double &) const noexcept;
+};
+struct nested_invalid_callback {
+  dep operator()(int &) const noexcept;
+  int operator()(double &) const noexcept;
+};
+
+using unary = decltype(ex::then(good{}, to_long{}));
+static_assert(std::same_as<ex::completion_signatures_of_t<unary, E>,
+                           ex::completion_signatures<ex::set_value_t(long)>>);
+using invalid = decltype(ex::then(good{}, not_invocable{}));
+static_assert(unusable<invalid> && unusable<invalid, E>);
+using nested = decltype(ex::then(ex::read_env(ex::get_stop_token), any_void{}));
+static_assert(ex::dependent_sender<nested> && unusable<nested>);
+static_assert(ex::sender_in<nested, E>);
+static_assert(std::same_as<ex::completion_signatures_of_t<nested, E>,
+                           ex::completion_signatures<ex::set_value_t()>>);
+using variant_pipeline =
+    decltype(ex::into_variant(dep{} | ex::then(to_long{})));
+static_assert(ex::dependent_sender<variant_pipeline> &&
+              unusable<variant_pipeline>);
+static_assert(ex::sender_in<variant_pipeline, E>);
+using all = fan<good, good>;
+static_assert(
+    std::same_as<ex::completion_signatures_of_t<all, E>,
+                 ex::completion_signatures<ex::set_value_t(int, int)>>);
+using allvar = decltype(ex::when_all_with_variant(multi{}, dep{}));
+static_assert(ex::dependent_sender<allvar> && ex::sender_in<allvar, E>);
+using written = decltype(ex::write_env(ex::read_env(ex::get_stop_token), E{}));
+static_assert(ex::sender_in<written, E>);
+// For nested discovery choose signature-list order after validating let
+// callbacks.
+using mixed = decltype(ex::let_value(multi{}, nested_mixed{}));
+using reversed = decltype(ex::let_value(reverse_multi{}, nested_mixed{}));
+using invalid_callback =
+    decltype(ex::let_value(multi{}, nested_invalid_callback{}));
+#if defined(SCHED_FLOW_EXECUTION_CXX26_PACKS)
+static_assert(ex::dependent_sender<mixed>);
+#else
+static_assert(!ex::dependent_sender<mixed>);
+#endif
+static_assert(!ex::dependent_sender<reversed>);
+static_assert(!ex::dependent_sender<invalid_callback>);
+static_assert(unusable<mixed, E> && unusable<reversed, E> &&
+              unusable<invalid_callback, E>);
+using valid_let =
+    decltype(ex::let_value(good{}, [](int &) noexcept { return ex::just(2); }));
+static_assert(ex::sender_in<valid_let, E>);
+using stopped = leaf<ex::set_value_t(int), ex::set_stopped_t()>;
+using optional = decltype(ex::stopped_as_optional(stopped{}));
+static_assert(ex::sender_in<optional, E>);
+using bulk = decltype(ex::bulk(good{}, ex::seq, 2, [](int, int &) noexcept {}));
+static_assert(ex::sender_in<bulk, E>);
+using invalid_bulk =
+    decltype(ex::bulk(good{}, ex::seq, 2, [](int) noexcept {}));
+static_assert(unusable<invalid_bulk, E>);
+using transition = decltype(ex::continues_on(dep{}, ex::inline_scheduler{}));
+static_assert(ex::dependent_sender<transition> && ex::sender_in<transition, E>);
+
+using errors = leaf<ex::set_error_t(int), ex::set_error_t(double)>;
+using reversed_errors = leaf<ex::set_error_t(double), ex::set_error_t(int)>;
+using stop = leaf<ex::set_stopped_t()>;
+template <class S> struct on_stop {
+  S operator()() const noexcept;
+};
+using error_mix = decltype(ex::let_error(errors{}, nested_mixed{}));
+using error_reverse =
+    decltype(ex::let_error(reversed_errors{}, nested_mixed{}));
+using error_invalid =
+    decltype(ex::let_error(errors{}, nested_invalid_callback{}));
+#if defined(SCHED_FLOW_EXECUTION_CXX26_PACKS)
+static_assert(ex::dependent_sender<error_mix>);
+#else
+static_assert(!ex::dependent_sender<error_mix>);
+#endif
+static_assert(unusable<error_mix, E>);
+static_assert(!ex::dependent_sender<error_reverse> &&
+              unusable<error_reverse, E>);
+static_assert(!ex::dependent_sender<error_invalid> &&
+              unusable<error_invalid, E>);
+using stopped_dep = decltype(ex::let_stopped(stop{}, on_stop<dep>{}));
+using stopped_bad = decltype(ex::let_stopped(stop{}, on_stop<bad>{}));
+using stopped_foreign =
+    decltype(ex::let_stopped(stop{}, on_stop<foreign_throw>{}));
+static_assert(ex::dependent_sender<stopped_dep> &&
+              ex::sender_in<stopped_dep, E>);
+static_assert(!ex::dependent_sender<stopped_bad> && unusable<stopped_bad, E>);
+static_assert(ex::dependent_sender<stopped_foreign> ==
+              ex::dependent_sender<foreign_throw>);
+static_assert(exact_int<decltype(ex::let_stopped(good{}, on_stop<bad>{})), E>);
+static_assert(exact_int<decltype(ex::let_error(good{}, not_invocable{})), E>);
+static_assert(
+    std::same_as<ex::completion_signatures_of_t<
+                     decltype(ex::let_value(stop{}, not_invocable{})), E>,
+                 ex::completion_signatures<ex::set_stopped_t()>>);
+static_assert(unusable<decltype(ex::upon_error(bad{}, to_long{})), E>);
+static_assert(unusable<decltype(ex::upon_stopped(bad{}, on_stop<int>{})), E>);
+static_assert(unusable<decltype(ex::unstoppable(bad{})), E>);
+static_assert(unusable<decltype(ex::write_env(bad{}, E{})), E>);
+static_assert(
+    unusable<decltype(ex::continues_on(bad{}, ex::inline_scheduler{})), E>);
+using join = decltype(std::declval<ex::counting_scope &>().join());
+static_assert(ex::dependent_sender<join> && unusable<join, E>);
+static_assert(ex::sender_in<
+              join, ex::prop<ex::get_start_scheduler_t, ex::inline_scheduler>>);
+
+using scheduled = ex::schedule_result_t<ex::parallel_scheduler>;
+using parallel_bulk = decltype(ex::bulk_chunked(
+    std::declval<scheduled>(), ex::par, 2, [](int, int) noexcept {}));
+using malformed_bulk = decltype(ex::bulk_chunked(
+    std::declval<scheduled>(), ex::par, 2, [](int) noexcept {}));
+static_assert(ex::sender_in<parallel_bulk, E> && unusable<malformed_bulk, E>);
+} // namespace signature_test

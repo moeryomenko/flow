@@ -1,3 +1,4 @@
+#include "consumer/signature-fixtures.hpp"
 #include <sched-flow/execution.hpp>
 
 #include <concepts>
@@ -465,3 +466,235 @@ int main() {
 
   return result == 42 && ex::dependent_sender<dependent_leaf> ? 0 : 1;
 }
+
+namespace signature_test {
+struct nonconstant {
+  using sender_concept = ex::sender_tag;
+  template <class Self, class... Env> static V get_completion_signatures() {
+    return {};
+  }
+};
+struct missing {
+  using sender_concept = ex::sender_tag;
+};
+struct direct_awaiter {
+  using sender_concept = ex::sender_tag;
+  bool await_ready() const noexcept { return true; }
+  void await_suspend(std::coroutine_handle<>) const noexcept {}
+  int await_resume() const noexcept { return 1; }
+};
+struct overrides_awaiter : direct_awaiter {
+  template <class Self, class... Env>
+  static consteval int get_completion_signatures() {
+    return 0;
+  }
+};
+struct wrong_type_throw {
+  using sender_concept = ex::sender_tag;
+  template <class Self, class... Env>
+  static consteval int get_completion_signatures() {
+    if constexpr (sizeof...(Env) == 0)
+      throw derived_dependency{};
+    else
+      return 0;
+  }
+};
+struct foreign_other_throw {
+  using sender_concept = ex::sender_tag;
+  template <class Self, class... Env>
+  static consteval V get_completion_signatures() {
+    if constexpr (sizeof...(Env) == 0)
+      throw 17;
+    else
+      return {};
+  }
+};
+template <class S, class Env>
+concept values_query = requires { typename ex::value_types_of_t<S, Env>; };
+template <class S, class Env>
+concept errors_query = requires { typename ex::error_types_of_t<S, Env>; };
+template <class S, class Env>
+concept stopped_query =
+    requires { typename std::bool_constant<ex::sends_stopped<S, Env>>; };
+struct receiving_int {
+  using receiver_concept = ex::receiver_tag;
+  void set_value(int) && noexcept;
+};
+struct wrong_receiver {
+  using receiver_concept = ex::receiver_tag;
+  void set_value() && noexcept;
+};
+template <class S, class R>
+concept connectable = requires(S &&s, R &&r) {
+  ex::connect(std::forward<S>(s), std::forward<R>(r));
+};
+template <class S, class... Env>
+concept syntactic_query =
+    requires { ex::get_completion_signatures<S, Env...>(); };
+template <class A, class B> struct same_set;
+template <class... A, class... B>
+struct same_set<ex::completion_signatures<A...>,
+                ex::completion_signatures<B...>> {
+  template <class T, class... Ts>
+  static constexpr bool contains = (std::same_as<T, Ts> || ...);
+  static constexpr bool value =
+      (contains<A, B...> && ...) && (contains<B, A...> && ...);
+};
+
+static_assert(exact_int<good> && exact_int<good, E>);
+static_assert(!ex::dependent_sender<good>);
+static_assert(ex::sender_in<dep, E> && !ex::sender_in<dep>);
+static_assert(ex::dependent_sender<dep>);
+static_assert(std::same_as<ex::completion_signatures_of_t<const dep &, E>,
+                           ex::completion_signatures<ex::set_value_t(int &)>>);
+static_assert(unusable<bad> && unusable<bad, E> && !ex::dependent_sender<bad>);
+static_assert(unusable<nonconstant> && unusable<nonconstant, E> &&
+              !ex::dependent_sender<nonconstant>);
+static_assert(exact_int<fallback> &&
+              unusable<fallback, E>);    // no fallback on bad selected member
+static_assert(exact_int<fallback, int>); // int is queryable; one-env overload
+                                         // constrained out
+static_assert(ex::dependent_sender<missing> && unusable<missing, E>);
+static_assert(!syntactic_query<good, E, E>);
+static_assert(!alias_query<good, E, E>);
+static_assert(std::same_as<ex::completion_signatures_of_t<leaf<>>, Empty>);
+static_assert(!ex::dependent_sender<leaf<>>);
+static_assert(ex::sender_in<direct_awaiter, E>);
+static_assert(
+    same_set<ex::completion_signatures_of_t<direct_awaiter, E>,
+             ex::completion_signatures<ex::set_value_t(int),
+                                       ex::set_error_t(std::exception_ptr),
+                                       ex::set_stopped_t()>>::value);
+static_assert(unusable<overrides_awaiter, E>); // selected static query wins
+// A direct unevaluated expression is not an alias/SFINAE success criterion.
+static_assert(ex::dependent_sender<relay<dep>>);
+static_assert(unusable<relay<dep>> && exact_int<relay<dep>, E>);
+static_assert(unusable<relay<bad>, E> && !ex::dependent_sender<relay<bad>>);
+static_assert(exact_int<relay<good>, E> && constant_query<relay<good>, E>);
+#if !defined(SCHED_FLOW_EXECUTION_STRICT_CXX26)
+constexpr bool supports_throwing_queries = false;
+#else
+constexpr bool supports_throwing_queries = true;
+#endif
+static_assert(ex::dependent_sender<foreign_throw> == supports_throwing_queries);
+static_assert(unusable<foreign_throw> && exact_int<foreign_throw, E>);
+static_assert(!ex::dependent_sender<foreign_other_throw> &&
+              unusable<foreign_other_throw>);
+static_assert(ex::dependent_sender<wrong_type_throw> ==
+              supports_throwing_queries);
+static_assert(!ex::sender_in<wrong_type_throw, E>);
+#if defined(SCHED_FLOW_EXECUTION_STRICT_CXX26)
+consteval bool catch_foreign() {
+  try {
+    (void)ex::get_completion_signatures<foreign_throw>();
+  } catch (const derived_dependency &) {
+    return true;
+  }
+  return false;
+}
+consteval bool catch_other() {
+  try {
+    (void)ex::get_completion_signatures<foreign_other_throw>();
+  } catch (int value) {
+    return value == 17;
+  }
+  return false;
+}
+static_assert(catch_foreign() && catch_other());
+#endif
+#if defined(SCHED_FLOW_EXECUTION_CXX26_PACKS)
+static_assert(!constant_query<dep> && !constant_query<bad>);
+static_assert(!constant_query<relay<dep>> && !constant_query<relay<bad>>);
+#else
+static_assert(constant_query<dep> && constant_query<bad>);
+#endif
+static_assert(constant_query<leaf<>>); // empty signatures are not a failure
+// Strict CHECKED-COMPLSIGS must have empty result type for rejected expression.
+#if defined(SCHED_FLOW_EXECUTION_STRICT_CXX26)
+static_assert(std::same_as<
+              decltype(ex::get_completion_signatures<foreign_throw>()), Empty>);
+static_assert(
+    std::same_as<decltype(ex::get_completion_signatures<foreign_other_throw>()),
+                 Empty>);
+static_assert(std::same_as<
+              decltype(ex::get_completion_signatures<nonconstant>()), Empty>);
+#endif
+using foreign_nested = decltype(ex::then(foreign_throw{}, to_long{}));
+static_assert(ex::dependent_sender<foreign_nested> ==
+              supports_throwing_queries);
+static_assert(ex::sender_in<foreign_nested, E>);
+static_assert(values_query<good, E> && errors_query<good, E> &&
+              stopped_query<good, E>);
+static_assert(!values_query<bad, E> && !errors_query<bad, E> &&
+              !stopped_query<bad, E>);
+static_assert(!values_query<relay<bad>, E> && !errors_query<relay<bad>, E> &&
+              !stopped_query<relay<bad>, E>);
+static_assert(
+    std::same_as<ex::value_types_of_t<good, E>, std::variant<std::tuple<int>>>);
+static_assert(!ex::sends_stopped<good, E>);
+using just = decltype(ex::just(2));
+static_assert(connectable<just, receiving_int> &&
+              !connectable<just, wrong_receiver>);
+static_assert(!connectable<bad, receiving_int> &&
+              !connectable<relay<bad>, receiving_int>);
+
+template <class S, bool Available, bool WithEnv, bool Dependent>
+consteval bool check_category() {
+  using Once = decltype(ex::then(std::declval<S>(), to_long{}));
+
+  using Twice = decltype(ex::into_variant(std::declval<Once>()));
+
+  static_assert(ex::sender_in<S> == Available &&
+                ex::sender_in<S, E> == WithEnv);
+
+  static_assert(alias_query<S> == Available && alias_query<S, E> == WithEnv);
+
+#if defined(SCHED_FLOW_EXECUTION_CXX26_PACKS)
+  static_assert(constant_query<S> == Available &&
+                constant_query<S, E> == WithEnv);
+#endif
+
+  static_assert(values_query<S, E> == WithEnv &&
+                errors_query<S, E> == WithEnv &&
+                stopped_query<S, E> == WithEnv);
+
+  static_assert(ex::dependent_sender<S> == Dependent);
+  // Adaptors store a decayed child and forward an environment wrapper.
+  constexpr bool forwarded =
+      WithEnv || std::same_as<std::remove_cvref_t<S>, fallback>;
+
+  static_assert(ex::sender_in<Once, E> == forwarded &&
+                ex::sender_in<Twice, E> == forwarded);
+
+  static_assert(ex::sender_in<Once> == Available &&
+                ex::sender_in<Twice> == Available);
+
+  static_assert(ex::dependent_sender<Once> == Dependent &&
+                ex::dependent_sender<Twice> == Dependent);
+  if constexpr (forwarded) {
+    static_assert(
+        std::same_as<ex::completion_signatures_of_t<Once, E>,
+                     ex::completion_signatures<ex::set_value_t(long)>>);
+
+    static_assert(
+        std::same_as<ex::value_types_of_t<Twice, E>,
+                     std::variant<std::tuple<std::variant<std::tuple<long>>>>>);
+  }
+
+  return true;
+}
+template <class S, bool A, bool B, bool D> consteval bool categories() {
+  return check_category<S, A, B, D>() && check_category<S &, A, B, D>() &&
+         check_category<const S &, A, B, D>() &&
+         check_category<S &&, A, B, D>();
+}
+static_assert(categories<good, true, true, false>());
+static_assert(categories<dep, false, true, true>());
+static_assert(categories<missing, false, false, true>());
+static_assert(categories<bad, false, false, false>());
+static_assert(categories<nonconstant, false, false, false>());
+static_assert(categories<fallback, true, false, false>());
+static_assert(categories<relay<dep>, false, true, true>());
+static_assert(categories<relay<bad>, false, false, false>());
+static_assert(!ex::sender_in<decltype(ex::read_env(missing_query_t{})), E>);
+} // namespace signature_test

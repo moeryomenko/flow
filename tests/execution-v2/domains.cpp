@@ -1,3 +1,4 @@
+#include "consumer/signature-fixtures.hpp"
 #include <sched-flow/execution.hpp>
 
 #include <array>
@@ -589,3 +590,81 @@ int main() {
              ? 0
              : 1;
 }
+
+namespace signature_test {
+struct domain_env;
+struct end_source {
+  using sender_concept = ex::sender_tag;
+  template <class Self, class Env>
+    requires std::same_as<Self, end_source> && std::same_as<Env, domain_env>
+  static consteval auto get_completion_signatures() {
+    return ex::completion_signatures<ex::set_value_t(long)>{};
+  }
+};
+struct intermediate;
+struct original;
+struct completion_domain {
+  constexpr intermediate transform_sender(ex::set_value_t, original,
+                                          const auto &) const noexcept;
+};
+struct start_domain {
+  constexpr end_source transform_sender(ex::start_t, intermediate,
+                                        const auto &) const noexcept;
+};
+struct domain_env {
+  constexpr start_domain query(ex::get_domain_t) const noexcept { return {}; }
+};
+struct domain_attrs {
+  constexpr completion_domain
+  query(ex::get_completion_domain_t<>) const noexcept {
+    return {};
+  }
+};
+struct original {
+  using sender_concept = ex::sender_tag;
+  constexpr domain_attrs get_env() const noexcept { return {}; }
+  // With no environment transforms do not occur.
+  template <class Self> static consteval V get_completion_signatures() {
+    return {};
+  }
+};
+struct intermediate {
+  using sender_concept = ex::sender_tag;
+  template <class Self, class... Env>
+  static consteval int get_completion_signatures() {
+    return 0;
+  }
+};
+constexpr intermediate
+completion_domain::transform_sender(ex::set_value_t, original,
+                                    const auto &) const noexcept {
+  return {};
+}
+constexpr end_source
+start_domain::transform_sender(ex::start_t, intermediate,
+                               const auto &) const noexcept {
+  return {};
+}
+
+struct bad_domain {
+  constexpr bad transform_sender(ex::start_t, good,
+                                 const auto &) const noexcept {
+    return {};
+  }
+};
+struct bad_env {
+  constexpr bad_domain query(ex::get_domain_t) const noexcept { return {}; }
+};
+
+static_assert(exact_int<original>);
+static_assert(
+    std::same_as<decltype(ex::transform_sender(original{}, domain_env{})),
+                 end_source>);
+static_assert(std::same_as<ex::completion_signatures_of_t<original, domain_env>,
+                           ex::completion_signatures<ex::set_value_t(long)>>);
+static_assert(unusable<original, E>); // completion transform alone selects
+                                      // malformed member
+static_assert(
+    unusable<good, bad_env>); // start transform selects malformed member
+static_assert(!ex::dependent_sender<original>);
+} // namespace signature_test

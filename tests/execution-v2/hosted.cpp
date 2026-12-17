@@ -700,3 +700,19 @@ int main() {
              ? 0
              : 1;
 }
+
+namespace {
+template <class S, class Env>
+concept has_signature_aliases = requires {
+  typename ex::value_types_of_t<S, Env>;
+  typename ex::error_types_of_t<S, Env>;
+  typename std::bool_constant<ex::sends_stopped<S, Env>>;
+};
+static_assert(!has_signature_aliases<task_sender, invalid_token_env>);
+static_assert(!has_signature_aliases<vector_sender, invalid_token_env>);
+static_assert(!has_signature_aliases<native_loop_sender, invalid_token_env>);
+static_assert(
+    has_signature_aliases<ex::schedule_result_t<ex::task_scheduler>, stop_env>);
+static_assert(!has_completion_scheduler<
+              ex::set_stopped_t, ex::env_of_t<task_sender>, invalid_token_env>);
+} // namespace

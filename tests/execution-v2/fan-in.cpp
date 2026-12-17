@@ -1,3 +1,4 @@
+#include "consumer/signature-fixtures.hpp"
 #include <sched-flow/execution.hpp>
 
 #include <array>
@@ -367,3 +368,80 @@ int main() {
              ? 0
              : 1;
 }
+
+namespace signature_test {
+template <class A, class B> using fan = decltype(ex::when_all(A{}, B{}));
+
+#if defined(SCHED_FLOW_EXECUTION_CXX26_PACKS)
+// Ordered child validation per [exec.when.all]/9.
+static_assert(ex::dependent_sender<fan<dep, bad>>,
+              "first dependency must survive");
+static_assert(!ex::dependent_sender<fan<bad, dep>>,
+              "first unavailable must survive");
+static_assert(!ex::dependent_sender<fan<multi, dep>>,
+              "first invalid fan child must survive");
+static_assert(ex::dependent_sender<fan<dep, multi>>,
+              "first dependency precedes invalid fan child");
+#else
+static_assert(!ex::dependent_sender<fan<dep, bad>>);
+static_assert(ex::dependent_sender<fan<multi, dep>>);
+#endif
+static_assert(unusable<fan<dep, bad>, E> && unusable<fan<bad, dep>, E>);
+static_assert(unusable<fan<multi, dep>, E> && unusable<fan<dep, multi>, E>);
+
+struct immovable {
+  immovable(const immovable &) = delete;
+};
+using uncapturable = leaf<ex::set_value_t(immovable &)>;
+template <class A, class B> consteval bool check_pair() {
+  constexpr bool first_dep = std::same_as<A, dep>;
+  constexpr bool second_dep = std::same_as<B, dep>;
+  constexpr bool valid_a = std::same_as<A, good> || first_dep;
+  constexpr bool valid_b = std::same_as<B, good> || second_dep;
+
+  using F = fan<A, B>;
+
+#if defined(SCHED_FLOW_EXECUTION_CXX26_PACKS)
+  static_assert(ex::dependent_sender<F> ==
+                (first_dep || (valid_a && second_dep)));
+
+#else
+  constexpr bool typed_dependency = (first_dep || second_dep) &&
+                                    !std::same_as<A, bad> &&
+                                    !std::same_as<B, bad>;
+
+  static_assert(ex::dependent_sender<F> == typed_dependency);
+#endif
+  static_assert(ex::sender_in<F, E> == (valid_a && valid_b));
+
+  static_assert(ex::sender_in<F> ==
+                (valid_a && valid_b && !first_dep && !second_dep));
+
+  using Variant = decltype(ex::when_all_with_variant(A{}, B{}));
+
+#if defined(SCHED_FLOW_EXECUTION_CXX26_PACKS)
+  static_assert(ex::dependent_sender<Variant> ==
+                (first_dep || (!std::same_as<A, bad> && second_dep)));
+
+#else
+  static_assert(ex::dependent_sender<Variant> == typed_dependency);
+#endif
+  static_assert(ex::sender_in<Variant, E> ==
+                (!std::same_as<A, bad> && !std::same_as<B, bad>));
+
+  return true;
+}
+template <class... S> consteval bool pairs() {
+  return (check_pair<S, good>() && ...) && (check_pair<S, dep>() && ...) &&
+         (check_pair<S, multi>() && ...) && (check_pair<S, bad>() && ...);
+}
+static_assert(pairs<good, dep, multi, bad>());
+#if defined(SCHED_FLOW_EXECUTION_CXX26_PACKS)
+static_assert(!ex::dependent_sender<fan<uncapturable, dep>>);
+static_assert(ex::dependent_sender<fan<dep, uncapturable>>);
+static_assert(!ex::dependent_sender<fan<multi, foreign_throw>>);
+static_assert(ex::dependent_sender<fan<dep, foreign_throw>>);
+#else
+static_assert(ex::dependent_sender<fan<uncapturable, dep>>);
+#endif
+} // namespace signature_test
