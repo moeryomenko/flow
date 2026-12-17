@@ -11,6 +11,11 @@ import stat
 VIRTUAL_ROOT = Path("/src")
 DATABASE_NAME = "compile_commands.json"
 SELECTED_OUTPUTS = {
+    "/src/tests/execution-v2/profile-dso/main.cpp": "/tests/execution-v2/CMakeFiles/sched-flow-profile-dso-test.dir/profile-dso/main.cpp.o",
+    "/src/src/execution/profile-guard.cpp": "/src/execution/CMakeFiles/sched-flow-execution.dir/profile-guard.cpp.o",
+    "/src/tests/execution-v2/let-incomplete.cpp": "/tests/execution-v2/CMakeFiles/sched-flow-execution-let-incomplete.dir/let-incomplete.cpp.o",
+    "/src/tests/execution-v2/profile-mix/mixed-26.cpp": "/tests/execution-v2/CMakeFiles/sched-flow-execution-mix-26.dir/profile-mix/mixed-26.cpp.o",
+    "/src/tests/stop/constant-queries.cpp": "/tests/stop/CMakeFiles/sched-flow-stop-constant-queries-23.dir/constant-queries.cpp.o",
     "/src/tests/consumer/erased-allocation.cpp": "/tests/CMakeFiles/sched-flow-erased-test.dir/consumer/erased-allocation.cpp.o",
 }
 PATH_FLAGS = frozenset(

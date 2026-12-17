@@ -61,12 +61,24 @@ class Fixture(unittest.TestCase):
 
 
 class ContextTests(Fixture):
-    def test_mixed_execution_consumer_uses_both_dialects(self):
+    def test_existing_consumer_sources_use_cxx23_default(self):
         consumer = Path("tests/execution-v2/consumer")
-        for source, standard in (("mixed.cpp", "c++26"), ("legacy.cpp", "c++23")):
+        for source, standard in (("mixed.cpp", "c++23"), ("legacy.cpp", "c++23")):
             with self.subTest(source=source):
                 _, flags = DRIVER["context_for"](consumer / source, set(), None)
                 self.assertIn(f"-std={standard}", flags)
+
+    def test_execution_profile_sources_use_their_language_contract(self):
+        for source, standard in (("mixed-23.cpp", "c++23"), ("mixed-26.cpp", "c++26")):
+            with self.subTest(source=source):
+                _, flags = DRIVER["context_for"](
+                    Path("tests/execution-v2/profile-mix") / source, set(), None
+                )
+                self.assertIn(f"-std={standard}", flags)
+        _, flags = DRIVER["context_for"](
+            Path("tests/execution-v2/profile.cpp"), set(), None
+        )
+        self.assertIn("-DEXPECT_CXX26", flags)
 
     def test_execution_headers_use_the_public_dialect(self):
         legacy = Path("include/sched-flow/detail/native-execution.hpp")
@@ -110,6 +122,38 @@ class ContextTests(Fixture):
         expected = self.load([other, self.build])
         self.write_database([self.entry, entry], other)
         self.assertEqual(self.load([self.build, other]), expected)
+
+    def test_constant_queries_selects_cxx23_command(self):
+        source = self.root / "tests/stop/constant-queries.cpp"
+        source.parent.mkdir(parents=True)
+        source.write_text("int main() {}\n")
+        entries = []
+        for standard in (23, 26):
+            output = (
+                self.build
+                / "tests/stop/CMakeFiles"
+                / f"sched-flow-stop-constant-queries-{standard}.dir"
+                / "constant-queries.cpp.o"
+            )
+            entries.append(
+                {
+                    "directory": str(self.build),
+                    "file": str(source),
+                    "arguments": [
+                        "clang++",
+                        f"-std=c++{standard}",
+                        "-o",
+                        str(output),
+                        "-c",
+                        str(source),
+                    ],
+                }
+            )
+        self.write_database(entries)
+        commands = self.load()
+        self.assertEqual(len(commands), 1)
+        self.assertIn("-std=c++23", commands[0]["arguments"])
+        self.assertNotIn("-std=c++26", commands[0]["arguments"])
 
     def test_conflicting_compile_flags(self):
         divergent = dict(self.entry, arguments=[*self.entry["arguments"], "-mno-avx"])

@@ -109,7 +109,14 @@ def context_for(path, known, recipe):
         )
     ):
         std = "-std=c++26"
+    if path in {
+        Path("tests/execution-v2/consumer/mixed.cpp"),
+        Path("tests/execution-v2/profile-mix/mixed-23.cpp"),
+    }:
+        std = "-std=c++23"
     flags = ["-x", language, std, "-I/src/include", f"-I/src/{BUILD}/include"]
+    if path == Path("tests/execution-v2/profile.cpp"):
+        flags.append("-DEXPECT_CXX26")
     if "consumer" not in path.parts:
         flags.extend(f"-I/src/{include}" for include in PRIVATE_INCLUDES)
     flags.append(f"-I/src/{BUILD}/tests/uring-fixture")
