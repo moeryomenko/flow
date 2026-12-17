@@ -1,6 +1,7 @@
 #include <sched-flow/execution.hpp>
 
 #include <concepts>
+#include <exception>
 #include <functional>
 #include <memory>
 #include <stop_token>
@@ -190,6 +191,40 @@ struct malformed_leaf {
   }
 };
 
+struct nonconstant_leaf {
+  using sender_concept = ex::sender_tag;
+
+  template <class Self, class... Env> static auto get_completion_signatures() {
+    return ex::completion_signatures<ex::set_value_t(int)>{};
+  }
+};
+
+struct unrelated_discovery_error : std::exception {};
+
+struct throw_dependent_leaf {
+  using sender_concept = ex::sender_tag;
+  template <class Self, class... Env>
+  static consteval auto get_completion_signatures()
+      -> ex::completion_signatures<ex::set_value_t(int)> {
+    if constexpr (sizeof...(Env) == 0)
+      throw ex::dependent_sender_error{};
+
+    return {};
+  }
+};
+
+struct throw_unrelated_leaf {
+  using sender_concept = ex::sender_tag;
+  template <class Self, class... Env>
+  static consteval auto get_completion_signatures()
+      -> ex::completion_signatures<ex::set_value_t(int)> {
+    if constexpr (sizeof...(Env) == 0)
+      throw unrelated_discovery_error{};
+
+    return {};
+  }
+};
+
 struct typed_leaf {
   using sender_concept = ex::sender_tag;
 
@@ -248,7 +283,7 @@ struct move_only_leaf {
   }
 };
 
-#if !defined(SCHED_FLOW_EXECUTION_CLANG_COMPAT)
+#if defined(SCHED_FLOW_EXECUTION_STRICT_CXX26)
 consteval bool catches_dependency() {
   try {
     static_cast<void>(ex::get_completion_signatures<dependent_leaf>());
@@ -308,13 +343,14 @@ static_assert(!noexcept(ex::connect(leaf{},
                                     std::declval<throwing_copy_receiver &>())));
 // The CTest target always evaluates these assertions. A syntax-only tool
 // can parse the test without constexpr exception support.
-#if !defined(SCHED_FLOW_EXECUTION_CLANG_COMPAT) &&                             \
-    (defined(SCHED_FLOW_CHECK_CONSTEXPR) ||                                    \
-     defined(__cpp_constexpr_exceptions))
+#if defined(SCHED_FLOW_EXECUTION_STRICT_CXX26)
 static_assert(catches_dependency() && catches_malformed_answer());
 static_assert(ex::dependent_sender<dependent_leaf>);
 #endif
-#if defined(SCHED_FLOW_EXECUTION_CLANG_COMPAT)
+#if !defined(SCHED_FLOW_EXECUTION_STRICT_CXX26)
+static_assert(
+    std::same_as<decltype(ex::get_completion_signatures<malformed_leaf>()),
+                 ex::detail::invalid_signature_result>);
 using environment_sender = decltype(ex::read_env(ex::get_stop_token));
 using nested_environment_sender =
     decltype(ex::read_env(ex::get_stop_token) | ex::then([](auto) noexcept {}));
@@ -328,6 +364,20 @@ static_assert(!ex::sender_in<dependent_leaf>);
 static_assert(ex::sender_in<dependent_leaf, ex::env<>>);
 static_assert(!ex::sender_in<malformed_leaf, ex::env<>>);
 static_assert(!ex::dependent_sender<malformed_leaf>);
+static_assert(!ex::sender_in<nonconstant_leaf, ex::env<>>);
+static_assert(!ex::dependent_sender<nonconstant_leaf>);
+#if defined(SCHED_FLOW_EXECUTION_STRICT_CXX26)
+static_assert(ex::dependent_sender<throw_dependent_leaf>);
+#else
+static_assert(!ex::dependent_sender<throw_dependent_leaf>);
+#endif
+static_assert(!ex::dependent_sender<throw_unrelated_leaf>);
+static_assert(!ex::sender_in<throw_dependent_leaf>);
+static_assert(ex::sender_in<throw_dependent_leaf, ex::env<>>);
+using malformed_composition =
+    decltype(malformed_leaf{} | ex::then([](auto) noexcept {}));
+static_assert(!ex::sender_in<malformed_composition, ex::env<>>);
+static_assert(!ex::dependent_sender<malformed_composition>);
 static_assert(!legal_discovery_arity<ex::env<>, ex::env<>>);
 static_assert(!well_formed_signature<ex::set_error_t()>);
 static_assert(!well_formed_signature<ex::set_stopped_t(int)>);

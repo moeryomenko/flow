@@ -1,6 +1,7 @@
 #include <sched-flow/execution.hpp>
 
 #include "custom-stop.hpp"
+#include "coroutine-unwind.hpp"
 
 #include <array>
 #include <concepts>
@@ -10,9 +11,14 @@
 #include <memory>
 #include <stop_token>
 #include <thread>
+#include <stdexcept>
 #include <tuple>
 #include <type_traits>
 #include <utility>
+
+// Escape task storage to a separate translation unit. This prevents the
+// tested builds from eliding the allocator accounting below.
+void observe_task_storage(const void *) noexcept;
 
 namespace {
 
@@ -141,7 +147,7 @@ static_assert(
         await_signatures<long>>);
 #if defined(SCHED_FLOW_CHECK_CONSTEXPR) ||                                     \
     defined(__cpp_constexpr_exceptions) ||                                     \
-    defined(SCHED_FLOW_EXECUTION_CLANG_COMPAT)
+    !defined(SCHED_FLOW_EXECUTION_STRICT_CXX26)
 static_assert(ex::dependent_sender<stopped_awaitable>);
 static_assert(ex::dependent_sender<explicit_mixed_awaitable>);
 #endif
@@ -619,7 +625,7 @@ bool task_scheduler_bulk() {
       std::execution::par, 1, [](int, int &value) noexcept { ++value; });
 #if defined(SCHED_FLOW_CHECK_CONSTEXPR) ||                                     \
     defined(__cpp_constexpr_exceptions) ||                                     \
-    defined(SCHED_FLOW_EXECUTION_CLANG_COMPAT)
+    !defined(SCHED_FLOW_EXECUTION_STRICT_CXX26)
   static_assert(ex::dependent_sender<decltype(selected)>);
 #endif
   static_assert(std::same_as<
@@ -1110,15 +1116,76 @@ template <class T> struct frame_allocator {
   }
 };
 
+struct failing_allocator_state {
+  frame_counts counts;
+  bool fail_copy = false;
+};
+
+template <class T> struct failing_frame_allocator {
+  using value_type = T;
+  failing_allocator_state *state;
+
+  explicit failing_frame_allocator(failing_allocator_state &record) noexcept
+      : state(&record) {}
+  template <class U>
+  failing_frame_allocator(const failing_frame_allocator<U> &other) noexcept
+      : state(other.state) {}
+  failing_frame_allocator(const failing_frame_allocator &other)
+      : state(other.state) {
+    if (state->fail_copy)
+      throw std::runtime_error("allocator copy");
+  }
+  T *allocate(std::size_t n) {
+    auto *memory = std::allocator<T>{}.allocate(n);
+    ++state->counts.allocated;
+    state->fail_copy = true;
+
+    return memory;
+  }
+  void deallocate(T *memory, std::size_t n) noexcept {
+    ++state->counts.deallocated;
+    std::allocator<T>{}.deallocate(memory, n);
+  }
+};
+
+bool coroutine_frame_allocation_failure() {
+  failing_allocator_state state;
+  try {
+    static_cast<void>(ex::detail::task_frame::allocate(
+        64, failing_frame_allocator<std::byte>(state)));
+  } catch (const std::runtime_error &) {
+    return state.counts.allocated == 1 && state.counts.deallocated == 1;
+  }
+
+  return false;
+}
+
 ex::task<int, inline_task_environment>
 allocated_task(std::allocator_arg_t, frame_allocator<std::byte>, int value) {
   co_return value;
+}
+
+bool coroutine_argument_unwind() {
+  coroutine_unwind_test::counts counts;
+
+  coroutine_unwind_test::throwing_move argument;
+  try {
+    auto work = coroutine_unwind_test::make_task(
+        std::allocator_arg, coroutine_unwind_test::allocator<std::byte>(counts),
+        argument);
+    static_cast<void>(work);
+  } catch (const std::runtime_error &) {
+    return counts.allocated == 1 && counts.deallocated == 1;
+  }
+
+  return false;
 }
 
 bool coroutine_frame_allocation() {
   frame_counts counts;
   auto work = allocated_task(std::allocator_arg,
                              frame_allocator<std::byte>(counts), 42);
+  observe_task_storage(std::addressof(work));
 
   const bool created = counts.allocated == 1 && counts.deallocated == 0;
 
@@ -1137,7 +1204,10 @@ int main() {
   return ex::dependent_sender<stopped_awaitable> && connect_awaitables() &&
                  connect_explicit_awaiters() && tasks() && task_scheduler() &&
                  task_scheduler_bulk() && forwarded_stop() && custom_stop() &&
-                 await_completion_adaptation() && coroutine_frame_allocation()
+                 await_completion_adaptation() &&
+                 coroutine_frame_allocation() &&
+                 coroutine_frame_allocation_failure() &&
+                 coroutine_argument_unwind()
              ? 0
              : 1;
 }

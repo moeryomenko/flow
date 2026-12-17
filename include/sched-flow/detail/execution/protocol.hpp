@@ -11,13 +11,43 @@
 #include <utility>
 #include <variant>
 
-#if defined(SCHED_FLOW_EXECUTION_CLANG_COMPAT) &&                              \
-    (!defined(__clang__) || !defined(_LIBCPP_VERSION))
-#error                                                                         \
-    "The Sched-Flow Clang execution compatibility profile requires Clang and libc++."
+#if defined(SCHED_FLOW_EXECUTION_CXX26_PACKS)
+#if defined(_MSVC_LANG)
+#if _MSVC_LANG <= 202302L
+#error "The selected Sched-Flow execution profile requires C++26"
+#endif
+#elif __cplusplus <= 202302L
+#error "The selected Sched-Flow execution profile requires C++26"
+#endif
 #endif
 
 namespace flow::execution {
+
+namespace detail {
+#if defined(SCHED_FLOW_EXECUTION_STRICT_CXX26) &&                              \
+    !defined(SCHED_FLOW_EXECUTION_CXX26_PACKS)
+#error "The strict execution profile requires C++26 packs"
+#endif
+#if defined(SCHED_FLOW_EXECUTION_STRICT_CXX26)
+int require_strict_execution_profile() noexcept;
+#elif defined(SCHED_FLOW_EXECUTION_CXX26_PACKS)
+int require_compat_execution_profile() noexcept;
+#else
+int require_portable_execution_profile() noexcept;
+#endif
+#if !defined(SCHED_FLOW_EXECUTION_PROFILE_PROBE)
+#if defined(SCHED_FLOW_EXECUTION_STRICT_CXX26)
+[[maybe_unused]] static const int execution_profile_guard =
+    require_strict_execution_profile();
+#elif defined(SCHED_FLOW_EXECUTION_CXX26_PACKS)
+[[maybe_unused]] static const int execution_profile_guard =
+    require_compat_execution_profile();
+#else
+[[maybe_unused]] static const int execution_profile_guard =
+    require_portable_execution_profile();
+#endif
+#endif
+} // namespace detail
 
 namespace detail {
 
@@ -62,6 +92,7 @@ template <class T>
 concept valid_signatures = is_signatures<T>;
 
 struct invalid_signatures : std::exception {};
+struct invalid_signature_result {};
 struct dependent_signatures {};
 struct unavailable_signatures {};
 
@@ -80,7 +111,7 @@ template <class S, class... E> consteval auto checked_static_signatures() {
   if constexpr (valid_signatures<Result> ||
                 std::same_as<Result, dependent_signatures> ||
                 std::same_as<Result, unavailable_signatures>) {
-#if defined(SCHED_FLOW_EXECUTION_CLANG_COMPAT)
+#if !defined(SCHED_FLOW_EXECUTION_STRICT_CXX26)
     if constexpr (!requires {
                     typename constant_value<std::remove_reference_t<
                         S>::template get_completion_signatures<S, E...>()>;
@@ -91,12 +122,12 @@ template <class S, class... E> consteval auto checked_static_signatures() {
       return std::remove_reference_t<S>::template get_completion_signatures<
           S, E...>();
   } else {
-#if !defined(SCHED_FLOW_EXECUTION_CLANG_COMPAT)
+#if defined(SCHED_FLOW_EXECUTION_STRICT_CXX26)
     static_cast<void>(
         std::remove_reference_t<S>::template get_completion_signatures<S,
                                                                        E...>());
 #endif
-    return unavailable_signatures{};
+    return invalid_signature_result{};
   }
 }
 
@@ -132,7 +163,9 @@ consteval auto discover_signatures() {
 
 template <class F, class... Results>
 consteval auto map_signatures(F map, Results... results) {
-  if constexpr ((std::same_as<Results, unavailable_signatures> || ...)) {
+  if constexpr ((std::same_as<Results, invalid_signature_result> || ...)) {
+    return invalid_signature_result{};
+  } else if constexpr ((std::same_as<Results, unavailable_signatures> || ...)) {
     return unavailable_signatures{};
   } else if constexpr ((std::same_as<Results, dependent_signatures> || ...)) {
     return dependent_signatures{};
@@ -143,7 +176,7 @@ consteval auto map_signatures(F map, Results... results) {
 
 } // namespace detail
 
-#if defined(SCHED_FLOW_EXECUTION_CLANG_COMPAT)
+#if !defined(SCHED_FLOW_EXECUTION_STRICT_CXX26)
 template <class S, class... E>
   requires(sizeof...(E) <= 1)
 consteval auto get_completion_signatures() {
@@ -169,7 +202,7 @@ consteval auto get_completion_signatures() -> detail::valid_signatures auto {
 
 namespace detail {
 template <class S> consteval bool has_dependent_signatures() {
-#if defined(SCHED_FLOW_EXECUTION_CLANG_COMPAT)
+#if !defined(SCHED_FLOW_EXECUTION_STRICT_CXX26)
   return std::same_as<decltype(discover_signatures<S>()), dependent_signatures>;
 #else
   try {

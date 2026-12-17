@@ -30,6 +30,83 @@ struct void_elements {
   template <std::size_t Index> void get() const noexcept {}
 };
 
+struct void_tuple_element {
+  using sender_concept = flow::execution::sender_tag;
+  template <std::size_t Index> int get() const noexcept { return 0; }
+};
+struct missing_tuple_element {
+  using sender_concept = flow::execution::sender_tag;
+  template <std::size_t Index> int get() const noexcept { return 0; }
+};
+struct negative_tuple_size {
+  using sender_concept = flow::execution::sender_tag;
+};
+struct runtime_tuple_size {
+  using sender_concept = flow::execution::sender_tag;
+};
+struct fractional_tuple_size {
+  using sender_concept = flow::execution::sender_tag;
+};
+struct adl_leaf {
+  using sender_concept = flow::execution::sender_tag;
+};
+template <std::size_t Index> auto get(adl_leaf) noexcept {
+  if constexpr (Index == 0)
+    return tuple_tag{};
+  else
+    return 42;
+}
+struct deleted_member_leaf {
+  using sender_concept = flow::execution::sender_tag;
+  template <std::size_t Index> void get() = delete;
+};
+template <std::size_t Index> auto get(deleted_member_leaf) noexcept {
+  if constexpr (Index == 0)
+    return tuple_tag{};
+  else
+    return 42;
+}
+struct private_member_leaf {
+  using sender_concept = flow::execution::sender_tag;
+
+private:
+  template <std::size_t Index> void get();
+};
+template <std::size_t Index> auto get(private_member_leaf) noexcept {
+  if constexpr (Index == 0)
+    return tuple_tag{};
+  else
+    return 42;
+}
+struct inherited_probe_leaf : flow::execution::detail::tuple_get_fallback {
+  using sender_concept = flow::execution::sender_tag;
+};
+template <std::size_t Index> auto get(inherited_probe_leaf) noexcept {
+  if constexpr (Index == 0)
+    return tuple_tag{};
+  else
+    return 42;
+}
+struct polymorphic_adl_leaf {
+  using sender_concept = flow::execution::sender_tag;
+  virtual ~polymorphic_adl_leaf() = default;
+};
+template <std::size_t Index> auto get(polymorphic_adl_leaf) noexcept {
+  if constexpr (Index == 0)
+    return tuple_tag{};
+  else
+    return 42;
+}
+struct final_adl_leaf final {
+  using sender_concept = flow::execution::sender_tag;
+};
+template <std::size_t Index> auto get(final_adl_leaf) noexcept {
+  if constexpr (Index == 0)
+    return tuple_tag{};
+  else
+    return 42;
+}
+
 } // namespace execution_domain_test
 
 namespace std {
@@ -47,6 +124,66 @@ struct tuple_element<Index, execution_domain_test::tuple_leaf> {
 template <size_t Index>
 struct tuple_element<Index, execution_domain_test::void_elements>
     : tuple_element<Index, execution_domain_test::tuple_leaf> {};
+
+template <>
+struct tuple_size<execution_domain_test::void_tuple_element>
+    : integral_constant<size_t, 2> {};
+template <>
+struct tuple_size<execution_domain_test::missing_tuple_element>
+    : integral_constant<size_t, 2> {};
+template <size_t I>
+struct tuple_element<I, execution_domain_test::void_tuple_element> {
+  using type = void;
+};
+template <>
+struct tuple_element<0, execution_domain_test::missing_tuple_element> {
+  using type = int;
+};
+template <> struct tuple_size<execution_domain_test::negative_tuple_size> {
+  static constexpr int value = -1;
+};
+template <> struct tuple_size<execution_domain_test::runtime_tuple_size> {
+  static int value;
+};
+template <> struct tuple_size<execution_domain_test::fractional_tuple_size> {
+  static constexpr double value = 2.5;
+};
+template <>
+struct tuple_size<execution_domain_test::adl_leaf>
+    : integral_constant<size_t, 2> {};
+template <>
+struct tuple_size<execution_domain_test::deleted_member_leaf>
+    : integral_constant<size_t, 2> {};
+template <>
+struct tuple_size<execution_domain_test::private_member_leaf>
+    : integral_constant<size_t, 2> {};
+template <>
+struct tuple_size<execution_domain_test::inherited_probe_leaf>
+    : integral_constant<size_t, 2> {};
+template <>
+struct tuple_size<execution_domain_test::polymorphic_adl_leaf>
+    : integral_constant<size_t, 2> {};
+template <>
+struct tuple_size<execution_domain_test::final_adl_leaf>
+    : integral_constant<size_t, 2> {};
+template <size_t I>
+struct tuple_element<I, execution_domain_test::adl_leaf>
+    : tuple_element<I, execution_domain_test::tuple_leaf> {};
+template <size_t I>
+struct tuple_element<I, execution_domain_test::deleted_member_leaf>
+    : tuple_element<I, execution_domain_test::tuple_leaf> {};
+template <size_t I>
+struct tuple_element<I, execution_domain_test::private_member_leaf>
+    : tuple_element<I, execution_domain_test::tuple_leaf> {};
+template <size_t I>
+struct tuple_element<I, execution_domain_test::inherited_probe_leaf>
+    : tuple_element<I, execution_domain_test::tuple_leaf> {};
+template <size_t I>
+struct tuple_element<I, execution_domain_test::polymorphic_adl_leaf>
+    : tuple_element<I, execution_domain_test::tuple_leaf> {};
+template <size_t I>
+struct tuple_element<I, execution_domain_test::final_adl_leaf>
+    : tuple_element<I, execution_domain_test::tuple_leaf> {};
 
 } // namespace std
 
@@ -221,6 +358,20 @@ static_assert(!has_expression_tag<opaque_leaf>);
 static_assert(std::same_as<ex::tag_of_t<execution_domain_test::tuple_leaf>,
                            execution_domain_test::tuple_tag>);
 static_assert(!has_expression_tag<execution_domain_test::void_elements>);
+static_assert(!has_expression_tag<execution_domain_test::void_tuple_element>);
+static_assert(
+    !has_expression_tag<const execution_domain_test::missing_tuple_element &>);
+static_assert(!has_expression_tag<execution_domain_test::negative_tuple_size>);
+static_assert(!has_expression_tag<execution_domain_test::runtime_tuple_size>);
+static_assert(
+    !has_expression_tag<execution_domain_test::fractional_tuple_size>);
+static_assert(std::same_as<ex::tag_of_t<execution_domain_test::adl_leaf>,
+                           execution_domain_test::tuple_tag>);
+static_assert(!has_expression_tag<execution_domain_test::deleted_member_leaf>);
+static_assert(!has_expression_tag<execution_domain_test::private_member_leaf>);
+static_assert(!has_expression_tag<execution_domain_test::final_adl_leaf>);
+static_assert(!has_expression_tag<execution_domain_test::polymorphic_adl_leaf>);
+static_assert(!has_expression_tag<execution_domain_test::inherited_probe_leaf>);
 
 struct aggregate_tag {
   template <class S>
@@ -242,6 +393,37 @@ static_assert(ex::sender_in<aggregate_leaf, ex::env<>>);
 static_assert(
     std::same_as<ex::completion_signatures_of_t<aggregate_leaf, ex::env<>>,
                  ex::completion_signatures<ex::set_value_t(int)>>);
+
+struct aggregate_four {
+  using sender_concept = ex::sender_tag;
+  aggregate_tag tag;
+  int value;
+  std::unique_ptr<int> extra;
+  int more;
+};
+struct aggregate_apply_tag {
+  template <class S> constexpr int apply_sender(S &&source) const noexcept {
+    return source.value;
+  }
+};
+struct aggregate_sixteen {
+  using sender_concept = ex::sender_tag;
+  aggregate_tag tag;
+  int a, b, c, d, e, f, g, h, i, j, k, l, m, n, o;
+};
+struct aggregate_seventeen {
+  using sender_concept = ex::sender_tag;
+  aggregate_tag tag;
+  int a, b, c, d, e, f, g, h, i, j, k, l, m, n, o, p;
+};
+static_assert(std::same_as<ex::tag_of_t<aggregate_four>, aggregate_tag>);
+static_assert(std::same_as<ex::tag_of_t<aggregate_sixteen>, aggregate_tag>);
+#if !defined(SCHED_FLOW_EXECUTION_CXX26_PACKS)
+static_assert(!has_expression_tag<aggregate_seventeen>);
+#else
+static_assert(std::same_as<ex::tag_of_t<aggregate_seventeen>, aggregate_tag>);
+#endif
+static_assert(ex::sender_in<aggregate_four, ex::env<>>);
 
 struct aggregate_base {
   [[no_unique_address]] aggregate_tag tag;
@@ -393,8 +575,13 @@ int main() {
 
   auto aggregate_result = flow::execution::sync_wait(
       ex::transform_sender(aggregate_leaf{{}, 42, {}}, ex::env<>{}));
+  auto four_result = ex::sync_wait(
+      ex::transform_sender(aggregate_four{{}, 43, {}, 7}, ex::env<>{}));
 
-  return domain_order() && aggregate_result &&
+  return ex::apply_sender(ex::default_domain{}, aggregate_apply_tag{},
+                          aggregate_four{{}, 44, {}, 7}) == 44 &&
+                 four_result && std::get<0>(*four_result) == 43 &&
+                 domain_order() && aggregate_result &&
                  std::get<0>(*aggregate_result) == 42 &&
                  (opaque_leaf{40} | closure).value == 42 &&
                  (opaque_leaf{19} | closure).value == 21 &&

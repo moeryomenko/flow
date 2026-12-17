@@ -8,10 +8,17 @@
 #endif
 
 #ifdef _MSVC_LANG
-static_assert(_MSVC_LANG >= 202400L);
+#define EXECUTION_CONSUMER_LANGUAGE _MSVC_LANG
 #else
-static_assert(__cplusplus >= 202400L);
+#define EXECUTION_CONSUMER_LANGUAGE __cplusplus
 #endif
+#if defined(EXPECT_EXECUTION_CXX26)
+static_assert(EXECUTION_CONSUMER_LANGUAGE >= 202400L);
+#else
+static_assert(EXECUTION_CONSUMER_LANGUAGE >= 202100L &&
+              EXECUTION_CONSUMER_LANGUAGE <= 202302L);
+#endif
+#undef EXECUTION_CONSUMER_LANGUAGE
 
 bool configure_legacy(sched_flow::memory::root_account &);
 bool check_reversed();

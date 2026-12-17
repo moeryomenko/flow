@@ -1,24 +1,30 @@
-if(NOT "cxx_std_26" IN_LIST CMAKE_CXX_COMPILE_FEATURES)
-  message(FATAL_ERROR
-    "SCHED_FLOW_ENABLE_EXECUTION requires a compiler with CMake C++26 support.")
+set(execution_default_profile "portable")
+if(SCHED_FLOW_ENABLE_CLANG_EXECUTION_COMPAT)
+  set(execution_default_profile "clang-compat")
+endif()
+set(SCHED_FLOW_EXECUTION_PROFILE "${execution_default_profile}" CACHE STRING
+  "Execution semantics: portable, strict, or clang-compat")
+set_property(CACHE SCHED_FLOW_EXECUTION_PROFILE PROPERTY STRINGS portable strict clang-compat)
+if(NOT SCHED_FLOW_EXECUTION_PROFILE MATCHES "^(portable|strict|clang-compat)$")
+  message(FATAL_ERROR "Unknown SCHED_FLOW_EXECUTION_PROFILE: ${SCHED_FLOW_EXECUTION_PROFILE}")
+endif()
+set(execution_libcxx_policies OFF)
+if(CMAKE_CXX_COMPILER_ID STREQUAL "Clang" AND
+   CMAKE_CXX_COMPILER_FRONTEND_VARIANT STREQUAL "GNU" AND
+   SCHED_FLOW_STANDARD_LIBRARY STREQUAL "libc++")
+  set(execution_libcxx_policies ON)
+endif()
+if((SCHED_FLOW_ENABLE_CLANG_EXECUTION_COMPAT OR
+    SCHED_FLOW_EXECUTION_PROFILE STREQUAL "clang-compat") AND
+   NOT execution_libcxx_policies)
+  message(FATAL_ERROR "The Clang compatibility profile requires Clang with libc++.")
 endif()
 
-set(execution_probe_compile_options -DSCHED_FLOW_CHECK_CONSTEXPR)
+set(execution_probe_compile_options)
 set(execution_probe_link_options)
-set(execution_probe_requirement
-  "requires C++26 constexpr throwing and catching of a std::exception-derived type, structured binding packs, execution policies, exceptions and RTTI")
-if(SCHED_FLOW_ENABLE_CLANG_EXECUTION_COMPAT)
-  if(NOT CMAKE_CXX_COMPILER_ID STREQUAL "Clang"
-     OR NOT CMAKE_CXX_COMPILER_FRONTEND_VARIANT STREQUAL "GNU"
-     OR NOT SCHED_FLOW_STANDARD_LIBRARY STREQUAL "libc++")
-    message(FATAL_ERROR
-      "SCHED_FLOW_ENABLE_CLANG_EXECUTION_COMPAT requires Clang with libc++.")
-  endif()
-  set(execution_probe_compile_options
-    -DSCHED_FLOW_EXECUTION_CLANG_COMPAT=1 -fexperimental-library)
+if(execution_libcxx_policies)
+  list(APPEND execution_probe_compile_options -fexperimental-library)
   set(execution_probe_link_options LINK_OPTIONS -fexperimental-library)
-  set(execution_probe_requirement
-    "requires Clang C++26 structured binding packs, libc++ experimental execution policies, type-based signature discovery, exceptions and RTTI")
 endif()
 
 try_compile(execution_foundations
@@ -27,31 +33,79 @@ try_compile(execution_foundations
   ${execution_probe_link_options}
   CMAKE_FLAGS "-DCMAKE_CXX_SCAN_FOR_MODULES=OFF" "-DCMAKE_CXX_MODULE_STD=OFF"
     "-DINCLUDE_DIRECTORIES:STRING=${PROJECT_SOURCE_DIR}/include"
-  CXX_STANDARD 26
-  CXX_STANDARD_REQUIRED ON
-  CXX_EXTENSIONS OFF
-  LOG_DESCRIPTION "Check the execution compiler and standard library foundations"
-  OUTPUT_VARIABLE execution_probe_output
-  NO_CACHE
-)
+  CXX_STANDARD 23 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF
+  LOG_DESCRIPTION "Check C++23 execution foundations"
+  OUTPUT_VARIABLE execution_probe_output NO_CACHE)
 if(NOT execution_foundations)
-  message(FATAL_ERROR
-    "SCHED_FLOW_ENABLE_EXECUTION ${execution_probe_requirement}.\n${execution_probe_output}")
+  message(FATAL_ERROR "C++23 execution foundations failed:\n${execution_probe_output}")
+endif()
+
+set(execution_standard 23)
+set(execution_profile_definitions)
+if(NOT SCHED_FLOW_EXECUTION_PROFILE STREQUAL "portable")
+  if(NOT "cxx_std_26" IN_LIST CMAKE_CXX_COMPILE_FEATURES)
+    message(FATAL_ERROR "The selected execution profile requires C++26 support.")
+  endif()
+  set(execution_standard 26)
+  list(APPEND execution_profile_definitions SCHED_FLOW_EXECUTION_CXX26_PACKS=1)
+  if(SCHED_FLOW_EXECUTION_PROFILE STREQUAL "strict")
+    list(APPEND execution_profile_definitions SCHED_FLOW_EXECUTION_STRICT_CXX26=1)
+    list(APPEND execution_probe_compile_options -DSCHED_FLOW_EXECUTION_STRICT_CXX26=1
+      -DSCHED_FLOW_CHECK_CONSTEXPR=1)
+  endif()
+  list(APPEND execution_probe_compile_options -DSCHED_FLOW_EXECUTION_CXX26_PACKS=1)
+  try_compile(execution_extended_foundations
+    SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/constexpr.cpp"
+    COMPILE_DEFINITIONS ${execution_probe_compile_options}
+    ${execution_probe_link_options}
+    CMAKE_FLAGS "-DCMAKE_CXX_SCAN_FOR_MODULES=OFF" "-DCMAKE_CXX_MODULE_STD=OFF"
+      "-DINCLUDE_DIRECTORIES:STRING=${PROJECT_SOURCE_DIR}/include"
+    CXX_STANDARD 26 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF
+    LOG_DESCRIPTION "Check C++26 execution profile capabilities"
+    OUTPUT_VARIABLE execution_extended_probe_output NO_CACHE)
+  if(NOT execution_extended_foundations)
+    message(FATAL_ERROR "C++26 execution profile capabilities failed:\n${execution_extended_probe_output}")
+  endif()
 endif()
 
 find_package(Threads REQUIRED)
 
-add_library(sched-flow-execution STATIC parallel-scheduler.cpp parallel-pool.cpp)
+include(GenerateExportHeader)
+add_library(sched-flow-execution-profile-registry SHARED profile-registry.cpp)
+set_target_properties(sched-flow-execution-profile-registry PROPERTIES
+  EXPORT_NAME _execution_profile_registry CXX_EXTENSIONS OFF
+  CXX_SCAN_FOR_MODULES OFF COMPILE_WARNING_AS_ERROR ON
+  CXX_VISIBILITY_PRESET hidden VISIBILITY_INLINES_HIDDEN ON
+  VERSION "${PROJECT_VERSION}" SOVERSION "${PROJECT_VERSION_MAJOR}")
+target_compile_features(sched-flow-execution-profile-registry PRIVATE cxx_std_23)
+target_compile_options(sched-flow-execution-profile-registry PRIVATE
+  "$<$<CXX_COMPILER_FRONTEND_VARIANT:GNU>:-Wall;-Wextra;-Wpedantic>"
+  "$<$<CXX_COMPILER_FRONTEND_VARIANT:MSVC>:/W4>")
+generate_export_header(sched-flow-execution-profile-registry
+  BASE_NAME SCHED_FLOW_EXECUTION_PROFILE_REGISTRY
+  EXPORT_FILE_NAME "${CMAKE_CURRENT_BINARY_DIR}/execution-registry-export.hpp")
+target_include_directories(sched-flow-execution-profile-registry PRIVATE
+  "${CMAKE_CURRENT_BINARY_DIR}")
+
+add_library(sched-flow-execution STATIC parallel-scheduler.cpp parallel-pool.cpp profile-guard.cpp)
 add_library(sched_flow::execution ALIAS sched-flow-execution)
+set_property(TARGET sched-flow-execution PROPERTY
+  INTERFACE_SCHED_FLOW_EXECUTION_PROFILE "${SCHED_FLOW_EXECUTION_PROFILE}")
+set_property(TARGET sched-flow-execution APPEND PROPERTY
+  COMPATIBLE_INTERFACE_STRING SCHED_FLOW_EXECUTION_PROFILE)
 set_target_properties(sched-flow-execution PROPERTIES
   EXPORT_NAME execution CXX_EXTENSIONS OFF CXX_SCAN_FOR_MODULES OFF
   COMPILE_WARNING_AS_ERROR ON POSITION_INDEPENDENT_CODE ON)
-target_compile_features(sched-flow-execution PRIVATE cxx_std_23 INTERFACE cxx_std_26)
-if(SCHED_FLOW_ENABLE_CLANG_EXECUTION_COMPAT)
-  target_compile_definitions(sched-flow-execution INTERFACE SCHED_FLOW_EXECUTION_CLANG_COMPAT=1)
-  target_compile_options(sched-flow-execution INTERFACE
+target_include_directories(sched-flow-execution PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
+target_compile_features(sched-flow-execution
+  PUBLIC cxx_std_23 PRIVATE cxx_std_${execution_standard})
+if(execution_profile_definitions)
+  target_compile_definitions(sched-flow-execution PUBLIC ${execution_profile_definitions})
+endif()
+if(execution_libcxx_policies)
+  target_compile_options(sched-flow-execution PUBLIC
     "$<$<COMPILE_LANGUAGE:CXX>:-fexperimental-library>")
-  target_link_options(sched-flow-execution INTERFACE
+  target_link_options(sched-flow-execution PUBLIC
     "$<$<LINK_LANGUAGE:CXX>:-fexperimental-library>")
 endif()
 target_compile_options(sched-flow-execution PRIVATE
@@ -59,7 +113,7 @@ target_compile_options(sched-flow-execution PRIVATE
   "$<$<CXX_COMPILER_FRONTEND_VARIANT:MSVC>:/W4>")
 target_link_libraries(sched-flow-execution
   PUBLIC Threads::Threads
-  PRIVATE sched_flow::hosted)
+  PRIVATE sched_flow::hosted sched-flow-execution-profile-registry)
 target_sources(sched-flow-execution
   PUBLIC
     FILE_SET HEADERS

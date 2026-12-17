@@ -168,6 +168,39 @@ template <class State, class E> struct predecessor_receiver {
   }
 };
 
+template <class R> struct let_receiver_storage {
+  [[no_unique_address]] R value;
+
+  template <class Receiver>
+  constexpr explicit let_receiver_storage(Receiver &&receiver) noexcept(
+      std::is_nothrow_constructible_v<R, Receiver>)
+      : value(std::forward<Receiver>(receiver)) {}
+};
+
+template <class State, class R, class E> struct let_predecessor_receiver {
+  using receiver_concept = receiver_tag;
+
+  let_receiver_storage<R> *state;
+
+  constexpr forwarded_environment<E> get_env() const noexcept {
+    return {execution::get_env(state->value)};
+  }
+
+  template <class... A> constexpr void set_value(A &&...args) && noexcept {
+    static_cast<State *>(state)->complete(execution::set_value,
+                                          std::forward<A>(args)...);
+  }
+
+  template <class Error> constexpr void set_error(Error &&error) && noexcept {
+    static_cast<State *>(state)->complete(execution::set_error,
+                                          std::forward<Error>(error));
+  }
+
+  constexpr void set_stopped() && noexcept {
+    static_cast<State *>(state)->complete(execution::set_stopped);
+  }
+};
+
 template <class Factory> struct emplace_operation {
   [[no_unique_address]] Factory factory;
 
@@ -177,16 +210,17 @@ template <class Factory> struct emplace_operation {
   }
 };
 
-template <class Selected, class Fn, class R, class Child> class let_operation {
-  [[no_unique_address]] R receiver_;
+template <class Selected, class Fn, class R, class Child>
+class let_operation : private let_receiver_storage<R> {
+  template <class, class, class> friend struct let_predecessor_receiver;
 
 public:
-  constexpr const R &receiver() const noexcept { return receiver_; }
+  constexpr const R &receiver() const noexcept { return this->value; }
 
 private:
   using E = env_of_t<R>;
   using Overlay = let_overlay<Selected, Child, E>;
-  using Predecessor = predecessor_receiver<let_operation, E>;
+  using Predecessor = let_predecessor_receiver<let_operation, R, E>;
   using PredecessorOp = connect_result_t<Child, Predecessor>;
   using Nested = nested_let_receiver<R, Overlay>;
   using SourceSigs =
@@ -218,9 +252,9 @@ public:
                                    std::declval<const R &>()))) &&
       noexcept(execution::connect(std::forward<Child>(source),
                                   Predecessor{nullptr})))
-      : receiver_(std::forward<Receiver>(receiver)),
-        fn_(receiver_capture(std::forward<F>(fn), receiver_)),
-        overlay_(let_env<Selected>(source, get_env(receiver_))),
+      : let_receiver_storage<R>(std::forward<Receiver>(receiver)),
+        fn_(receiver_capture(std::forward<F>(fn), this->value)),
+        overlay_(let_env<Selected>(source, get_env(this->value))),
         operations_(std::in_place_type<PredecessorOp>,
                     emplace_operation{
                         [&]() noexcept(noexcept(execution::connect(
@@ -255,14 +289,15 @@ public:
                 [&]() noexcept(noexcept(execution::connect(
                     std::forward<Next>(next), Nested{nullptr, nullptr}))) {
                   return execution::connect(std::forward<Next>(next),
-                                            Nested{&receiver_, &overlay_});
+                                            Nested{&this->value, &overlay_});
                 }}));
       } catch (...) {
         if constexpr (!std::is_nothrow_constructible_v<Args, A...> ||
                       !std::is_nothrow_invocable_v<Fn, std::decay_t<A> &...> ||
                       !noexcept(execution::connect(std::declval<Next>(),
                                                    Nested{nullptr, nullptr}))) {
-          execution::set_error(std::move(receiver_), std::current_exception());
+          execution::set_error(std::move(this->value),
+                               std::current_exception());
 
           return;
         } else {
@@ -272,7 +307,7 @@ public:
 
       execution::start(*operation);
     } else {
-      signal(std::move(receiver_), std::forward<A>(args)...);
+      signal(std::move(this->value), std::forward<A>(args)...);
     }
   }
 

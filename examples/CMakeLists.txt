@@ -54,3 +54,13 @@ if(TARGET sched_flow::execution)
     set_tests_properties(sched-flow-execution-example PROPERTIES LABELS integration TIMEOUT 10)
   endif()
 endif()
+
+# An explicitly selected C++26 profile must not raise consumer language levels.
+if(TARGET sched_flow::execution AND NOT SCHED_FLOW_EXECUTION_PROFILE STREQUAL "portable")
+  foreach(execution_example IN ITEMS hosted pipe scheduling managed execution)
+    if(TARGET sched-flow-${execution_example}-example)
+      set_target_properties(sched-flow-${execution_example}-example PROPERTIES
+        CXX_STANDARD 26 CXX_STANDARD_REQUIRED ON)
+    endif()
+  endforeach()
+endif()

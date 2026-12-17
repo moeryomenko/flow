@@ -44,8 +44,8 @@ get_target_property(new_features sched_flow::execution INTERFACE_COMPILE_FEATURE
 get_target_property(new_links sched_flow::execution INTERFACE_LINK_LIBRARIES)
 get_target_property(hosted_links sched_flow::execution_hosted INTERFACE_LINK_LIBRARIES)
 get_target_property(hosted_features sched_flow::hosted INTERFACE_COMPILE_FEATURES)
-if(NOT core_features STREQUAL "cxx_std_23" OR NOT new_features STREQUAL "cxx_std_26" OR
-   NOT new_links STREQUAL "Threads::Threads;$<LINK_ONLY:sched_flow::hosted>" OR
+if(NOT core_features STREQUAL "cxx_std_23" OR NOT new_features STREQUAL "cxx_std_23" OR
+   NOT new_links STREQUAL "Threads::Threads;$<LINK_ONLY:sched_flow::hosted>;$<LINK_ONLY:sched_flow::_execution_profile_registry>" OR
    "cxx_std_26" IN_LIST hosted_features OR
    NOT hosted_links STREQUAL "sched_flow::execution;sched_flow::hosted")
   message(FATAL_ERROR "Unexpected profile usage requirements")
@@ -54,22 +54,82 @@ endif()
 get_target_property(execution_definitions sched_flow::execution INTERFACE_COMPILE_DEFINITIONS)
 get_target_property(execution_options sched_flow::execution INTERFACE_COMPILE_OPTIONS)
 get_target_property(execution_link_options sched_flow::execution INTERFACE_LINK_OPTIONS)
+file(READ "${sched-flow_TOOLCHAIN_MANIFEST}" execution_toolchain)
+string(JSON recorded_minimum GET "${execution_toolchain}" compiled_components execution minimum_cxx_standard)
+string(JSON recorded_profile GET "${execution_toolchain}" compiled_components execution profile)
+string(JSON registry_linkage GET "${execution_toolchain}" compiled_components execution profile_registry)
+string(JSON feature_registry GET "${features}" execution profile_registry)
+if(NOT registry_linkage STREQUAL "shared" OR NOT feature_registry STREQUAL "shared")
+  message(FATAL_ERROR "Execution registry linkage metadata is missing")
+endif()
+string(JSON feature_profile GET "${features}" execution language_profile)
+get_target_property(target_profile sched_flow::execution INTERFACE_SCHED_FLOW_EXECUTION_PROFILE)
+get_target_property(profile_compatibility sched_flow::execution COMPATIBLE_INTERFACE_STRING)
+if(NOT target_profile STREQUAL recorded_profile OR
+   NOT "SCHED_FLOW_EXECUTION_PROFILE" IN_LIST profile_compatibility)
+  message(FATAL_ERROR "Execution target profile requirement is missing")
+endif()
+if(recorded_profile STREQUAL "portable")
+  set(conflicting_profile strict)
+else()
+  set(conflicting_profile portable)
+endif()
+execute_process(
+  COMMAND "${CMAKE_COMMAND}" -S "${CMAKE_CURRENT_SOURCE_DIR}/profile-graph"
+    -B "${CMAKE_CURRENT_BINARY_DIR}/profile-graph"
+    "-Dsched-flow_DIR=${sched-flow_DIR}" "-Dconflicting_profile=${conflicting_profile}"
+    "-DCMAKE_CXX_COMPILER=${CMAKE_CXX_COMPILER}" "-DCMAKE_CXX_FLAGS=${CMAKE_CXX_FLAGS}"
+  RESULT_VARIABLE graph_result OUTPUT_VARIABLE graph_output ERROR_VARIABLE graph_error)
+if(graph_result EQUAL 0 OR NOT "${graph_output}\n${graph_error}" MATCHES
+   "INTERFACE_SCHED_FLOW_EXECUTION_PROFILE" OR
+   NOT "${graph_output}\n${graph_error}" MATCHES
+   "not agree with the value of SCHED_FLOW_EXECUTION_PROFILE")
+  message(FATAL_ERROR "Incompatible transitive execution profiles were not diagnosed:\n${graph_output}\n${graph_error}")
+endif()
+
+if(NOT recorded_profile STREQUAL feature_profile)
+  message(FATAL_ERROR "Execution profile metadata differs between manifests")
+endif()
+if(recorded_profile STREQUAL "portable" AND NOT recorded_minimum EQUAL 23 OR
+   NOT recorded_profile STREQUAL "portable" AND NOT recorded_minimum EQUAL 26)
+  message(FATAL_ERROR "Execution minimum standard differs from the target")
+endif()
 string(JSON signature_profile ERROR_VARIABLE signature_profile_error
   GET "${features}" execution signature_discovery)
-if("SCHED_FLOW_EXECUTION_CLANG_COMPAT=1" IN_LIST execution_definitions)
-  if(NOT signature_profile STREQUAL "clang-compat"
-     OR NOT "$<$<COMPILE_LANGUAGE:CXX>:-fexperimental-library>" IN_LIST execution_options
-     OR NOT "$<$<LINK_LANGUAGE:CXX>:-fexperimental-library>" IN_LIST execution_link_options)
-    message(FATAL_ERROR "Clang signature discovery usage requirements are incomplete")
+if("SCHED_FLOW_EXECUTION_CXX26_PACKS=1" IN_LIST execution_definitions)
+  set(execution_consumer_standard 26)
+  if("SCHED_FLOW_EXECUTION_STRICT_CXX26=1" IN_LIST execution_definitions)
+    if(signature_profile_error STREQUAL "NOTFOUND")
+      message(FATAL_ERROR "Strict execution reports incompatible discovery")
+    endif()
+  elseif(NOT signature_profile STREQUAL "clang-compat")
+    message(FATAL_ERROR "C++26 compatibility discovery is missing")
   endif()
-elseif(signature_profile_error STREQUAL "NOTFOUND"
-       OR execution_options MATCHES "-fexperimental-library"
-       OR execution_link_options MATCHES "-fexperimental-library")
-  message(FATAL_ERROR "Clang compatibility requirements leaked into strict execution")
+else()
+  if(NOT signature_profile STREQUAL "type-based")
+    message(FATAL_ERROR "Portable execution signature profile is missing")
+  endif()
+  set(execution_consumer_standard 23)
+endif()
+if(execution_options MATCHES "-fexperimental-library" AND
+   NOT execution_link_options MATCHES "-fexperimental-library")
+  message(FATAL_ERROR "Experimental libc++ compile and link options differ")
+endif()
+
+if(execution_consumer_standard EQUAL 26)
+  try_compile(profile_accepts_cxx23
+    SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/profile-mode.cpp"
+    LINK_LIBRARIES sched_flow::execution
+    CXX_STANDARD 23 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF
+    NO_CACHE OUTPUT_VARIABLE profile_mode_report)
+  if(profile_accepts_cxx23 OR NOT profile_mode_report MATCHES
+     "selected Sched-Flow execution profile requires C[+][+]26")
+    message(FATAL_ERROR "C++26 profile must reject a C++23 consumer without upgrading it:\n${profile_mode_report}")
+  endif()
 endif()
 
 include(CheckCXXSourceCompiles)
-set(CMAKE_CXX_STANDARD 26)
+set(CMAKE_CXX_STANDARD ${execution_consumer_standard})
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 set(CMAKE_REQUIRED_LIBRARIES sched_flow::execution_hosted)
@@ -145,6 +205,18 @@ set_target_properties(legacy PROPERTIES
 add_executable(mixed mixed.cpp reversed.cpp)
 target_link_libraries(mixed PRIVATE legacy sched_flow::memory sched_flow::execution_hosted)
 set_target_properties(mixed PROPERTIES CXX_EXTENSIONS OFF CXX_SCAN_FOR_MODULES OFF)
+if(execution_consumer_standard EQUAL 26)
+  target_compile_definitions(mixed PRIVATE EXPECT_EXECUTION_CXX26)
+endif()
+if(execution_consumer_standard EQUAL 23 AND "cxx_std_26" IN_LIST CMAKE_CXX_COMPILE_FEATURES)
+  add_executable(mixed-cxx26 mixed.cpp reversed.cpp)
+  target_link_libraries(mixed-cxx26 PRIVATE legacy sched_flow::memory sched_flow::execution_hosted)
+  set_target_properties(mixed-cxx26 PROPERTIES CXX_STANDARD 26 CXX_STANDARD_REQUIRED ON
+    CXX_EXTENSIONS OFF CXX_SCAN_FOR_MODULES OFF)
+  target_compile_definitions(mixed-cxx26 PRIVATE EXPECT_EXECUTION_CXX26)
+  add_test(NAME execution.consumer.mixed-cxx26 COMMAND mixed-cxx26)
+  set_tests_properties(execution.consumer.mixed-cxx26 PROPERTIES TIMEOUT 10)
+endif()
 add_test(NAME execution.consumer.mixed COMMAND mixed)
 set_tests_properties(execution.consumer.mixed PROPERTIES TIMEOUT 10)
 
@@ -162,6 +234,10 @@ if(sched-flow_execution_runtime_FOUND)
   target_link_libraries(mixed PRIVATE sched_flow::execution_runtime)
   target_compile_definitions(legacy PRIVATE HAS_NATIVE_RUNTIME)
   target_compile_definitions(mixed PRIVATE HAS_NATIVE_RUNTIME)
+  if(TARGET mixed-cxx26)
+    target_link_libraries(mixed-cxx26 PRIVATE sched_flow::execution_runtime)
+    target_compile_definitions(mixed-cxx26 PRIVATE HAS_NATIVE_RUNTIME)
+  endif()
 else()
   find_package(sched-flow CONFIG QUIET COMPONENTS execution_runtime)
   if(sched-flow_FOUND OR TARGET sched_flow::execution_runtime)
@@ -186,7 +262,7 @@ function(check_wait_mandate variant diagnostic)
     SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/wait-mandates.cpp"
     COMPILE_DEFINITIONS "-D${variant}"
     LINK_LIBRARIES sched_flow::execution
-    CXX_STANDARD 26
+    CXX_STANDARD ${execution_consumer_standard}
     CXX_STANDARD_REQUIRED ON
     CXX_EXTENSIONS OFF
     NO_CACHE

@@ -1,10 +1,15 @@
+set(execution_test_standard 23)
+if(NOT SCHED_FLOW_EXECUTION_PROFILE STREQUAL "portable")
+  set(execution_test_standard 26)
+endif()
+
 function(check_native_await variant diagnostic)
   set(CMAKE_TRY_COMPILE_TARGET_TYPE STATIC_LIBRARY)
   try_compile(accepted
     SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/native-await-fail.cpp"
     COMPILE_DEFINITIONS "-D${variant}"
     CMAKE_FLAGS "-DCMAKE_CXX_SCAN_FOR_MODULES=OFF"
-    CXX_STANDARD 26
+    CXX_STANDARD ${execution_test_standard}
     CXX_STANDARD_REQUIRED ON
     CXX_EXTENSIONS OFF
     LOG_DESCRIPTION "Check native co_await: ${variant}"
@@ -32,7 +37,7 @@ check_native_await(AMBIGUOUS_INHERITED "[Aa]mbiguous|more than one")
 check_native_await(AMBIGUOUS_ADL "[Aa]mbiguous|more than one")
 check_native_await(INVALID_TRANSFORM "await_transform|conversion|convert")
 
-foreach(case IN ITEMS protocol domains algorithms inline-cost transitions fan-in bulk scope coroutine
+foreach(case IN ITEMS protocol domains algorithms inline-cost transitions fan-in bulk scope coroutine let-incomplete
     parallel parallel-replacement task-scheduler-allocator)
   set(target "sched-flow-execution-${case}")
   add_executable("${target}" "${case}.cpp")
@@ -85,11 +90,100 @@ target_compile_options(sched-flow-parallel-benchmark PRIVATE
   "$<$<CXX_COMPILER_FRONTEND_VARIANT:GNU>:-Wall;-Wextra;-Wpedantic>"
   "$<$<CXX_COMPILER_FRONTEND_VARIANT:MSVC>:/W4>")
 
-if(NOT SCHED_FLOW_ENABLE_CLANG_EXECUTION_COMPAT)
+# The observer must remain opaque even when the coroutine test uses IPO.
+add_library(sched-flow-coroutine-observer OBJECT
+  coroutine-observer.cpp coroutine-unwind.cpp)
+target_link_libraries(sched-flow-coroutine-observer PRIVATE sched_flow::execution)
+set_target_properties(sched-flow-coroutine-observer PROPERTIES
+  INTERPROCEDURAL_OPTIMIZATION OFF CXX_EXTENSIONS OFF CXX_SCAN_FOR_MODULES OFF
+  COMPILE_WARNING_AS_ERROR ON)
+target_compile_options(sched-flow-coroutine-observer PRIVATE
+  "$<$<CXX_COMPILER_FRONTEND_VARIANT:GNU>:-Wall;-Wextra;-Wpedantic>"
+  "$<$<CXX_COMPILER_FRONTEND_VARIANT:MSVC>:/W4>")
+target_sources(sched-flow-execution-coroutine PRIVATE
+  $<TARGET_OBJECTS:sched-flow-coroutine-observer>)
+
+if(SCHED_FLOW_EXECUTION_PROFILE STREQUAL "strict")
   target_compile_definitions(sched-flow-execution-protocol PRIVATE
     SCHED_FLOW_CHECK_CONSTEXPR)
   target_compile_definitions(sched-flow-execution-coroutine PRIVATE
     SCHED_FLOW_CHECK_CONSTEXPR)
+endif()
+
+# Verify independently linked ELF DSOs cannot isolate incompatible profiles
+# with -Bsymbolic. The common registry is linked exactly as for consumers.
+set(profile_packs_probe FALSE)
+if("cxx_std_26" IN_LIST CMAKE_CXX_COMPILE_FEATURES)
+  set(profile_packs_probe_definitions -DSCHED_FLOW_EXECUTION_CXX26_PACKS=1)
+  set(profile_packs_probe_link_options)
+  if(CMAKE_CXX_COMPILER_ID STREQUAL "Clang" AND SCHED_FLOW_STANDARD_LIBRARY STREQUAL "libc++")
+    list(APPEND profile_packs_probe_definitions -fexperimental-library)
+    set(profile_packs_probe_link_options LINK_OPTIONS -fexperimental-library)
+  endif()
+  try_compile(profile_packs_probe
+    SOURCES "${PROJECT_SOURCE_DIR}/src/execution/constexpr.cpp"
+    COMPILE_DEFINITIONS ${profile_packs_probe_definitions}
+    ${profile_packs_probe_link_options}
+    CMAKE_FLAGS "-DCMAKE_CXX_SCAN_FOR_MODULES=OFF" "-DCMAKE_CXX_MODULE_STD=OFF"
+      "-DINCLUDE_DIRECTORIES:STRING=${PROJECT_SOURCE_DIR}/include"
+    CXX_STANDARD 26 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF
+    LOG_DESCRIPTION "Check C++26 capabilities for profile mixing tests"
+    OUTPUT_VARIABLE profile_packs_probe_output NO_CACHE)
+  if(NOT profile_packs_probe)
+    message(STATUS "C++26 profile mixing tests unavailable: capability probe failed; see CMake configure log")
+  endif()
+else()
+  message(STATUS "C++26 profile mixing tests unavailable: compiler has no C++26 mode")
+endif()
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND
+   CMAKE_CXX_COMPILER_FRONTEND_VARIANT STREQUAL "GNU")
+  set(profile_dso_variants portable portable2)
+  if(profile_packs_probe)
+    list(APPEND profile_dso_variants compat)
+  endif()
+  foreach(profile IN LISTS profile_dso_variants)
+    add_library(sched-flow-profile-dso-${profile} SHARED
+      "profile-dso/${profile}.cpp" "${PROJECT_SOURCE_DIR}/src/execution/profile-guard.cpp")
+    target_include_directories(sched-flow-profile-dso-${profile} PRIVATE
+      "${PROJECT_SOURCE_DIR}/include" "${PROJECT_BINARY_DIR}/src/execution")
+    target_link_libraries(sched-flow-profile-dso-${profile} PRIVATE
+      sched-flow-execution-profile-registry)
+    target_link_options(sched-flow-profile-dso-${profile} PRIVATE "LINKER:-Bsymbolic")
+    set_target_properties(sched-flow-profile-dso-${profile} PROPERTIES
+      CXX_EXTENSIONS OFF CXX_SCAN_FOR_MODULES OFF COMPILE_WARNING_AS_ERROR ON)
+    target_compile_options(sched-flow-profile-dso-${profile} PRIVATE -Wall -Wextra -Wpedantic)
+    if(CMAKE_CXX_COMPILER_ID STREQUAL "Clang" AND SCHED_FLOW_STANDARD_LIBRARY STREQUAL "libc++")
+      target_compile_options(sched-flow-profile-dso-${profile} PRIVATE -fexperimental-library)
+      target_link_options(sched-flow-profile-dso-${profile} PRIVATE -fexperimental-library)
+    endif()
+  endforeach()
+  target_compile_features(sched-flow-profile-dso-portable PRIVATE cxx_std_23)
+  target_compile_features(sched-flow-profile-dso-portable2 PRIVATE cxx_std_23)
+  if(profile_packs_probe)
+    target_compile_features(sched-flow-profile-dso-compat PRIVATE cxx_std_26)
+    target_compile_definitions(sched-flow-profile-dso-compat PRIVATE SCHED_FLOW_EXECUTION_CXX26_PACKS=1)
+    add_executable(sched-flow-profile-dso-test profile-dso/main.cpp)
+    set_target_properties(sched-flow-profile-dso-test PROPERTIES
+      CXX_EXTENSIONS OFF CXX_SCAN_FOR_MODULES OFF)
+    target_link_libraries(sched-flow-profile-dso-test PRIVATE
+      sched-flow-profile-dso-portable sched-flow-profile-dso-compat)
+  endif()
+  add_executable(sched-flow-profile-dso-compatible profile-dso/main.cpp)
+  set_target_properties(sched-flow-profile-dso-compatible PROPERTIES
+    CXX_EXTENSIONS OFF CXX_SCAN_FOR_MODULES OFF)
+  target_link_libraries(sched-flow-profile-dso-compatible PRIVATE
+    sched-flow-profile-dso-portable sched-flow-profile-dso-portable2)
+  add_test(NAME sched-flow.execution.profile-dso-compatible
+    COMMAND sched-flow-profile-dso-compatible)
+  set_tests_properties(sched-flow.execution.profile-dso-compatible
+    PROPERTIES LABELS integration TIMEOUT 15)
+  if(profile_packs_probe)
+    add_test(NAME sched-flow.execution.profile-dso-mismatch
+      COMMAND "${CMAKE_COMMAND}" "-DPROGRAM=$<TARGET_FILE:sched-flow-profile-dso-test>"
+        -P "${CMAKE_CURRENT_SOURCE_DIR}/profile-dso/expect-mismatch.cmake")
+    set_tests_properties(sched-flow.execution.profile-dso-mismatch
+      PROPERTIES LABELS integration TIMEOUT 15)
+  endif()
 endif()
 
 add_test(NAME sched-flow.execution.scope.unjoined
@@ -168,3 +262,69 @@ add_test(NAME sched-flow.execution.installed-consumer
     -P "${PROJECT_SOURCE_DIR}/tests/installed-consumer.cmake")
 set_tests_properties(sched-flow.execution.installed-consumer PROPERTIES
   LABELS consumer TIMEOUT 90)
+
+add_executable(sched-flow-execution-profile profile.cpp)
+target_link_libraries(sched-flow-execution-profile PRIVATE sched_flow::execution)
+set_target_properties(sched-flow-execution-profile PROPERTIES
+  CXX_STANDARD ${execution_test_standard} CXX_STANDARD_REQUIRED ON
+  CXX_EXTENSIONS OFF CXX_SCAN_FOR_MODULES OFF)
+target_compile_definitions(sched-flow-execution-profile PRIVATE
+  EXPECT_CXX${execution_test_standard})
+add_test(NAME sched-flow.execution.profile COMMAND sched-flow-execution-profile)
+set_tests_properties(sched-flow.execution.profile PROPERTIES LABELS unit TIMEOUT 15)
+# Select the language level for this profile's own tests explicitly.
+get_property(execution_test_targets DIRECTORY PROPERTY BUILDSYSTEM_TARGETS)
+foreach(execution_test_target IN LISTS execution_test_targets)
+  set_target_properties("${execution_test_target}" PROPERTIES
+    CXX_STANDARD ${execution_test_standard} CXX_STANDARD_REQUIRED ON)
+endforeach()
+
+# Exercise a common profile across language modes and reject mismatched profiles.
+if(SCHED_FLOW_EXECUTION_PROFILE STREQUAL "portable" AND
+   "cxx_std_26" IN_LIST CMAKE_CXX_COMPILE_FEATURES)
+  add_library(sched-flow-execution-mix-23 OBJECT profile-mix/mixed-23.cpp)
+  target_link_libraries(sched-flow-execution-mix-23 PRIVATE sched_flow::execution)
+  set_target_properties(sched-flow-execution-mix-23 PROPERTIES
+    CXX_STANDARD 23 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF CXX_SCAN_FOR_MODULES OFF)
+  add_library(sched-flow-execution-mix-26 OBJECT profile-mix/mixed-26.cpp)
+  target_link_libraries(sched-flow-execution-mix-26 PRIVATE sched_flow::execution)
+  set_target_properties(sched-flow-execution-mix-26 PROPERTIES
+    CXX_STANDARD 26 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF CXX_SCAN_FOR_MODULES OFF)
+  add_executable(sched-flow-execution-profile-mix
+    $<TARGET_OBJECTS:sched-flow-execution-mix-23> $<TARGET_OBJECTS:sched-flow-execution-mix-26>)
+  target_link_libraries(sched-flow-execution-profile-mix PRIVATE sched_flow::execution)
+  add_test(NAME sched-flow.execution.profile-mix COMMAND sched-flow-execution-profile-mix)
+  set_tests_properties(sched-flow.execution.profile-mix PROPERTIES LABELS integration TIMEOUT 20)
+
+  if(profile_packs_probe)
+    add_library(sched-flow-execution-mix-incompatible OBJECT profile-mix/mixed-26.cpp)
+    set_target_properties(sched-flow-execution-mix-incompatible PROPERTIES EXCLUDE_FROM_ALL TRUE)
+    target_link_libraries(sched-flow-execution-mix-incompatible PRIVATE sched_flow::execution)
+    target_compile_definitions(sched-flow-execution-mix-incompatible PRIVATE SCHED_FLOW_EXECUTION_CXX26_PACKS=1)
+    set_target_properties(sched-flow-execution-mix-incompatible PROPERTIES
+      CXX_STANDARD 26 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF CXX_SCAN_FOR_MODULES OFF)
+    add_executable(sched-flow-execution-profile-mismatch EXCLUDE_FROM_ALL
+      $<TARGET_OBJECTS:sched-flow-execution-mix-23> $<TARGET_OBJECTS:sched-flow-execution-mix-incompatible>)
+    target_link_libraries(sched-flow-execution-profile-mismatch PRIVATE sched_flow::execution)
+    add_test(NAME sched-flow.execution.profile-mismatch
+      COMMAND "${CMAKE_COMMAND}" "-Dbuild_dir=${CMAKE_BINARY_DIR}" "-Dconfig=$<CONFIG>"
+        -P "${CMAKE_CURRENT_SOURCE_DIR}/profile-mix/check-mismatch.cmake")
+    set_tests_properties(sched-flow.execution.profile-mismatch PROPERTIES LABELS integration TIMEOUT 90)
+  endif()
+endif()
+
+if(SCHED_FLOW_EXECUTION_PROFILE STREQUAL "portable" AND
+   "cxx_std_26" IN_LIST CMAKE_CXX_COMPILE_FEATURES)
+  add_executable(sched-flow-execution-let-incomplete-cxx26 let-incomplete.cpp)
+  target_link_libraries(sched-flow-execution-let-incomplete-cxx26 PRIVATE sched_flow::execution)
+  set_target_properties(sched-flow-execution-let-incomplete-cxx26 PROPERTIES
+    CXX_STANDARD 26 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF
+    CXX_SCAN_FOR_MODULES OFF COMPILE_WARNING_AS_ERROR ON)
+  target_compile_options(sched-flow-execution-let-incomplete-cxx26 PRIVATE
+    "$<$<CXX_COMPILER_FRONTEND_VARIANT:GNU>:-Wall;-Wextra;-Wpedantic>"
+    "$<$<CXX_COMPILER_FRONTEND_VARIANT:MSVC>:/W4>")
+  add_test(NAME sched-flow.execution.let-incomplete-cxx26
+    COMMAND sched-flow-execution-let-incomplete-cxx26)
+  set_tests_properties(sched-flow.execution.let-incomplete-cxx26
+    PROPERTIES LABELS unit TIMEOUT 10)
+endif()

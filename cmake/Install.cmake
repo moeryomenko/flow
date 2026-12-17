@@ -1,8 +1,9 @@
 include(CMakePackageConfigHelpers)
 
-if(IS_ABSOLUTE "${CMAKE_INSTALL_INCLUDEDIR}" OR IS_ABSOLUTE "${CMAKE_INSTALL_LIBDIR}")
+if(IS_ABSOLUTE "${CMAKE_INSTALL_INCLUDEDIR}" OR IS_ABSOLUTE "${CMAKE_INSTALL_LIBDIR}" OR
+   IS_ABSOLUTE "${CMAKE_INSTALL_BINDIR}")
   message(FATAL_ERROR
-    "The relocatable sched-flow package requires relative include and library install directories.")
+    "The relocatable sched-flow package requires relative include, library and runtime install directories.")
 endif()
 
 set(package_dir "${CMAKE_INSTALL_LIBDIR}/cmake/sched-flow")
@@ -162,13 +163,15 @@ set(execution_targets "")
 set(execution_headers "")
 set(execution_capabilities [=[{"enabled": false}]=])
 if(TARGET sched-flow-execution)
-  list(APPEND install_targets sched-flow-execution sched-flow-execution-hosted)
+  list(APPEND install_targets sched-flow-execution sched-flow-execution-hosted
+    sched-flow-execution-profile-registry)
   set(execution_targets [=[, "sched_flow::execution", "sched_flow::execution_hosted"]=])
   set(execution_headers [=[, "sched-flow/execution.hpp", "sched-flow/execution/hosted.hpp", "sched-flow/execution/memory.hpp", "sched-flow/execution/extensions.hpp"]=])
   set(execution_capabilities [=[{
     "enabled": true,
     "namespace": "flow::execution",
     "profile_basis": "WG21 N5050",
+    "profile_registry": "shared",
     "status": "partial",
     "components": ["execution", "execution_hosted"],
     "hosted_resources": ["borrowed_run_loop", "fixed_pool_task", "fixed_pool_vector", "manual_execution_context", "kernel_dispatch"],
@@ -191,9 +194,14 @@ if(TARGET sched-flow-execution)
                    "repeat_n", "schedule_at", "schedule_after", "timeout_after",
                    "deliver_on_preserving", "any_sender", "static_connection"]
   }]=])
-  if(SCHED_FLOW_ENABLE_CLANG_EXECUTION_COMPAT)
+  string(JSON execution_capabilities SET "${execution_capabilities}"
+    language_profile "\"${SCHED_FLOW_EXECUTION_PROFILE}\"")
+  if(SCHED_FLOW_EXECUTION_PROFILE STREQUAL "clang-compat")
     string(JSON execution_capabilities SET "${execution_capabilities}"
       signature_discovery [=["clang-compat"]=])
+  elseif(SCHED_FLOW_EXECUTION_PROFILE STREQUAL "portable")
+    string(JSON execution_capabilities SET "${execution_capabilities}"
+      signature_discovery [=["type-based"]=])
   endif()
   if(TARGET sched-flow-execution-runtime)
     string(APPEND execution_targets [=[, "sched_flow::execution_runtime"]=])
@@ -284,12 +292,24 @@ if(SCHED_FLOW_PERF_OBS_02)
   "diagnostic_only": "PERF-OBS-02",
   "release_eligible": false]=])
 endif()
+set(toolchain_execution_component "")
+if(TARGET sched-flow-execution)
+  if(SCHED_FLOW_EXECUTION_PROFILE STREQUAL "portable")
+    set(execution_minimum_standard 23)
+  else()
+    set(execution_minimum_standard 26)
+  endif()
+  set(toolchain_execution_component
+    ",\n    \"execution\": {\"minimum_cxx_standard\": ${execution_minimum_standard}, \"profile\": \"${SCHED_FLOW_EXECUTION_PROFILE}\", \"profile_registry\": \"shared\", \"exceptions\": true, \"rtti\": true}")
+endif()
 configure_file("${CMAKE_CURRENT_LIST_DIR}/toolchain.json.in" "${package_build_dir}/toolchain.json" @ONLY)
 
 install(
   TARGETS ${install_targets}
   EXPORT sched-flow-targets
   ARCHIVE DESTINATION "${CMAKE_INSTALL_LIBDIR}"
+  LIBRARY DESTINATION "${CMAKE_INSTALL_LIBDIR}"
+  RUNTIME DESTINATION "${CMAKE_INSTALL_BINDIR}"
   FILE_SET HEADERS DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}"
 )
 install(

@@ -20,7 +20,7 @@
     "rtti": true
   },
   "compiled_components": {
-    "memory": {"exceptions": false, "rtti": true}
+    "memory": {"exceptions": false, "rtti": true}@toolchain_execution_component@
   },
   "optimization": "selected by the producer build configuration"@toolchain_diagnostic_marker@
 }

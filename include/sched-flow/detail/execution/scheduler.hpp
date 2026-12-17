@@ -8,6 +8,12 @@
 #include <type_traits>
 #include <utility>
 
+#if !defined(__has_builtin)
+#error "Sched-Flow execution requires structured-binding-size support"
+#elif !__has_builtin(__builtin_structured_binding_size)
+#error "Sched-Flow execution requires structured-binding-size support"
+#endif
+
 namespace flow::execution {
 
 struct sender_tag {};
@@ -40,16 +46,46 @@ constexpr bool tuple_reference_initializable = std::is_convertible_v<
     GetterResult,
     std::conditional_t<std::is_lvalue_reference_v<GetterResult>, T &, T &&>>;
 
+// ADL is safe only when member lookup cannot select a hidden or deleted get.
+// Inheriting a fallback makes any existing name ambiguous, even if private.
+struct tuple_get_fallback {
+  int get;
+};
+template <class T> struct tuple_get_probe : T, tuple_get_fallback {};
+
+template <class T> consteval bool tuple_adl_is_unambiguous() {
+  using Value = std::remove_cv_t<T>;
+  if constexpr (!std::is_class_v<Value> || std::is_final_v<Value> ||
+                std::is_polymorphic_v<Value> ||
+                std::is_base_of_v<tuple_get_fallback, Value>) {
+    return false;
+  } else {
+    return requires { &tuple_get_probe<Value>::get; };
+  }
+}
+
 template <std::size_t Index, class S> consteval bool tuple_binding_element() {
   using Object = std::remove_reference_t<S>;
-  if constexpr (!requires { typename std::tuple_element_t<Index, Object>; }) {
+  if constexpr (!requires {
+                  typename std::tuple_element_t<Index,
+                                                std::remove_cv_t<Object>>;
+                }) {
+    return false;
+  } else if constexpr (!requires {
+                         typename std::tuple_element_t<Index, Object>;
+                       }) {
     return false;
   } else {
     using Element = std::tuple_element_t<Index, Object>;
-    if constexpr (requires { std::declval<S>().template get<Index>(); }) {
+    if constexpr (std::is_void_v<Element>) {
+      return false;
+    } else if constexpr (requires {
+                           std::declval<S>().template get<Index>();
+                         }) {
       return tuple_reference_initializable<
           Element, decltype(std::declval<S>().template get<Index>())>;
-    } else if constexpr (requires { get<Index>(std::declval<S>()); }) {
+    } else if constexpr (tuple_adl_is_unambiguous<Object>() &&
+                         requires { get<Index>(std::declval<S>()); }) {
       return tuple_reference_initializable<Element, decltype(get<Index>(
                                                         std::declval<S>()))>;
     } else {
@@ -65,16 +101,135 @@ consteval bool tuple_sender_binding(std::index_sequence<Indices...>) {
 }
 
 template <class T> consteval bool member_sender_binding() {
-#if defined(__has_builtin)
-#if __has_builtin(__builtin_structured_binding_size)
   // A binding declared in a function body cannot report substitution failure.
   return requires { requires __builtin_structured_binding_size(T) >= 2; };
-#endif
-#endif
-  return std::is_aggregate_v<T> && !std::is_union_v<T>;
 }
 
 template <class S> constexpr auto structured_sender_tag(S &&source) {
+#if !defined(SCHED_FLOW_EXECUTION_CXX26_PACKS)
+  (void)source;
+  using Object = std::remove_reference_t<S>;
+  if constexpr (requires { std::tuple_size<Object>::value; }) {
+    // The caller has already checked every binding and the minimum arity.
+    using First = std::tuple_element_t<0, Object>;
+    if constexpr (requires { auto(std::declval<First &>()); })
+      return std::type_identity<decltype(auto(std::declval<First &>()))>{};
+    else
+      return std::type_identity<void>{};
+  } else if constexpr (member_sender_binding<Object>()) {
+    // C++23 has no structured binding packs; support up to 16 elements.
+    if constexpr (__builtin_structured_binding_size(Object) == 2) {
+      auto &&[tag, field1] = std::forward<S>(source);
+      if constexpr (requires { auto(tag); })
+        return std::type_identity<decltype(auto(tag))>{};
+      else
+        return std::type_identity<void>{};
+    } else if constexpr (__builtin_structured_binding_size(Object) == 3) {
+      auto &&[tag, field1, field2] = std::forward<S>(source);
+      if constexpr (requires { auto(tag); })
+        return std::type_identity<decltype(auto(tag))>{};
+      else
+        return std::type_identity<void>{};
+    } else if constexpr (__builtin_structured_binding_size(Object) == 4) {
+      auto &&[tag, field1, field2, field3] = std::forward<S>(source);
+      if constexpr (requires { auto(tag); })
+        return std::type_identity<decltype(auto(tag))>{};
+      else
+        return std::type_identity<void>{};
+    } else if constexpr (__builtin_structured_binding_size(Object) == 5) {
+      auto &&[tag, field1, field2, field3, field4] = std::forward<S>(source);
+      if constexpr (requires { auto(tag); })
+        return std::type_identity<decltype(auto(tag))>{};
+      else
+        return std::type_identity<void>{};
+    } else if constexpr (__builtin_structured_binding_size(Object) == 6) {
+      auto &&[tag, field1, field2, field3, field4, field5] =
+          std::forward<S>(source);
+      if constexpr (requires { auto(tag); })
+        return std::type_identity<decltype(auto(tag))>{};
+      else
+        return std::type_identity<void>{};
+    } else if constexpr (__builtin_structured_binding_size(Object) == 7) {
+      auto &&[tag, field1, field2, field3, field4, field5, field6] =
+          std::forward<S>(source);
+      if constexpr (requires { auto(tag); })
+        return std::type_identity<decltype(auto(tag))>{};
+      else
+        return std::type_identity<void>{};
+    } else if constexpr (__builtin_structured_binding_size(Object) == 8) {
+      auto &&[tag, field1, field2, field3, field4, field5, field6, field7] =
+          std::forward<S>(source);
+      if constexpr (requires { auto(tag); })
+        return std::type_identity<decltype(auto(tag))>{};
+      else
+        return std::type_identity<void>{};
+    } else if constexpr (__builtin_structured_binding_size(Object) == 9) {
+      auto &&[tag, field1, field2, field3, field4, field5, field6, field7,
+              field8] = std::forward<S>(source);
+      if constexpr (requires { auto(tag); })
+        return std::type_identity<decltype(auto(tag))>{};
+      else
+        return std::type_identity<void>{};
+    } else if constexpr (__builtin_structured_binding_size(Object) == 10) {
+      auto &&[tag, field1, field2, field3, field4, field5, field6, field7,
+              field8, field9] = std::forward<S>(source);
+      if constexpr (requires { auto(tag); })
+        return std::type_identity<decltype(auto(tag))>{};
+      else
+        return std::type_identity<void>{};
+    } else if constexpr (__builtin_structured_binding_size(Object) == 11) {
+      auto &&[tag, field1, field2, field3, field4, field5, field6, field7,
+              field8, field9, field10] = std::forward<S>(source);
+      if constexpr (requires { auto(tag); })
+        return std::type_identity<decltype(auto(tag))>{};
+      else
+        return std::type_identity<void>{};
+    } else if constexpr (__builtin_structured_binding_size(Object) == 12) {
+      auto &&[tag, field1, field2, field3, field4, field5, field6, field7,
+              field8, field9, field10, field11] = std::forward<S>(source);
+      if constexpr (requires { auto(tag); })
+        return std::type_identity<decltype(auto(tag))>{};
+      else
+        return std::type_identity<void>{};
+    } else if constexpr (__builtin_structured_binding_size(Object) == 13) {
+      auto &&[tag, field1, field2, field3, field4, field5, field6, field7,
+              field8, field9, field10, field11, field12] =
+          std::forward<S>(source);
+      if constexpr (requires { auto(tag); })
+        return std::type_identity<decltype(auto(tag))>{};
+      else
+        return std::type_identity<void>{};
+    } else if constexpr (__builtin_structured_binding_size(Object) == 14) {
+      auto &&[tag, field1, field2, field3, field4, field5, field6, field7,
+              field8, field9, field10, field11, field12, field13] =
+          std::forward<S>(source);
+      if constexpr (requires { auto(tag); })
+        return std::type_identity<decltype(auto(tag))>{};
+      else
+        return std::type_identity<void>{};
+    } else if constexpr (__builtin_structured_binding_size(Object) == 15) {
+      auto &&[tag, field1, field2, field3, field4, field5, field6, field7,
+              field8, field9, field10, field11, field12, field13, field14] =
+          std::forward<S>(source);
+      if constexpr (requires { auto(tag); })
+        return std::type_identity<decltype(auto(tag))>{};
+      else
+        return std::type_identity<void>{};
+    } else if constexpr (__builtin_structured_binding_size(Object) == 16) {
+      auto &&[tag, field1, field2, field3, field4, field5, field6, field7,
+              field8, field9, field10, field11, field12, field13, field14,
+              field15] = std::forward<S>(source);
+      if constexpr (requires { auto(tag); })
+        return std::type_identity<decltype(auto(tag))>{};
+      else
+        return std::type_identity<void>{};
+    } else {
+      return std::type_identity<void>{};
+    }
+  } else {
+    return std::type_identity<void>{};
+  }
+#else
   auto &&[... members] = std::forward<S>(source);
   if constexpr (sizeof...(members) < 2) {
     return std::type_identity<void>{};
@@ -83,6 +238,7 @@ template <class S> constexpr auto structured_sender_tag(S &&source) {
   } else {
     return std::type_identity<void>{};
   }
+#endif
 }
 
 template <class S> consteval auto sender_tag_type() {
@@ -92,9 +248,15 @@ template <class S> consteval auto sender_tag_type() {
   if constexpr (requires { typename expression_tag<Value>::type; }) {
     return std::type_identity<typename expression_tag<Value>::type>{};
   } else if constexpr (requires { std::tuple_size<Object>::value; }) {
-    if constexpr (tuple_sender_binding<S>(
-                      std::make_index_sequence<std::tuple_size_v<Object>>{})) {
-      return decltype(structured_sender_tag(std::declval<S>())){};
+    if constexpr (requires {
+                    typename std::integral_constant<
+                        std::size_t, std::tuple_size<Object>::value>;
+                  }) {
+      if constexpr (tuple_sender_binding<S>(
+                        std::make_index_sequence<std::tuple_size_v<Object>>{}))
+        return decltype(structured_sender_tag(std::declval<S>())){};
+      else
+        return std::type_identity<void>{};
     } else {
       return std::type_identity<void>{};
     }
