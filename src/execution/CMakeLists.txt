@@ -77,6 +77,16 @@ set_target_properties(sched-flow-execution-profile-registry PROPERTIES
   CXX_SCAN_FOR_MODULES OFF COMPILE_WARNING_AS_ERROR ON
   CXX_VISIBILITY_PRESET hidden VISIBILITY_INLINES_HIDDEN ON
   VERSION "${PROJECT_VERSION}" SOVERSION "${PROJECT_VERSION_MAJOR}")
+# Retain the registry selection across complete plugin unload/reload on ELF.
+# Pin only the small registry, not execution plugins or their operation states.
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+  include(CheckLinkerFlag)
+  check_linker_flag(CXX "LINKER:-z,nodelete" execution_registry_nodelete)
+  if(NOT execution_registry_nodelete)
+    message(FATAL_ERROR "The Linux execution profile registry requires -z nodelete.")
+  endif()
+  target_link_options(sched-flow-execution-profile-registry PRIVATE "LINKER:-z,nodelete")
+endif()
 target_compile_features(sched-flow-execution-profile-registry PRIVATE cxx_std_23)
 target_compile_options(sched-flow-execution-profile-registry PRIVATE
   "$<$<CXX_COMPILER_FRONTEND_VARIANT:GNU>:-Wall;-Wextra;-Wpedantic>"
