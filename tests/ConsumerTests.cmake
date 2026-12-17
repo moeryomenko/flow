@@ -93,6 +93,9 @@ elseif(evidence_suite STREQUAL "execution")
     execution.consumer.hosted-pool execution.consumer.memory-resource
     execution.consumer.example-pipe execution.consumer.example-scheduling
     execution.consumer.example-hosted execution.consumer.extensions)
+  if(CMAKE_HOST_SYSTEM_NAME STREQUAL "Linux")
+    list(APPEND required_tests execution.consumer.deployment)
+  endif()
   if(execution_signal)
     list(APPEND required_tests execution.consumer.signal)
   endif()

@@ -171,6 +171,31 @@ require_retired(old_wait_namespace [=[
 unset(CMAKE_REQUIRED_LIBRARIES)
 
 enable_testing()
+
+get_target_property(registry_type sched_flow::_execution_profile_registry TYPE)
+if(NOT registry_type STREQUAL "SHARED_LIBRARY" OR
+   execution_definitions MATCHES "SCHED_FLOW_EXECUTION_PROFILE_PROBE")
+  message(FATAL_ERROR "Invalid installed registry or profile probe usage")
+endif()
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+  find_package(Python3 3.10 REQUIRED COMPONENTS Interpreter)
+  find_program(readelf NAMES readelf llvm-readelf REQUIRED)
+  add_executable(deployment-app profile-mode.cpp)
+  add_library(deployment-plugin MODULE deployment.cpp)
+  foreach(image IN ITEMS deployment-app deployment-plugin)
+    target_link_libraries(${image} PRIVATE sched_flow::execution)
+    set_target_properties(${image} PROPERTIES BUILD_WITH_INSTALL_RPATH ON)
+  endforeach()
+  set_target_properties(deployment-app PROPERTIES INSTALL_RPATH "$ORIGIN/../${producer_libdir}")
+  set_target_properties(deployment-plugin PROPERTIES INSTALL_RPATH "$ORIGIN/..")
+  add_test(NAME execution.consumer.deployment
+    COMMAND "${CMAKE_COMMAND}" -E env --unset=LD_LIBRARY_PATH --unset=LD_PRELOAD
+      "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/deployment.py"
+      "${readelf}" "${CMAKE_PREFIX_PATH}" "${producer_libdir}"
+      "$<TARGET_FILE:sched_flow::_execution_profile_registry>"
+      "$<TARGET_SONAME_FILE_NAME:sched_flow::_execution_profile_registry>"
+      "$<TARGET_FILE:deployment-app>" "$<TARGET_FILE:deployment-plugin>")
+endif()
 foreach(example IN ITEMS pipe scheduling hosted)
   add_executable("example-${example}" "examples/${example}.cpp")
   target_link_libraries("example-${example}" PRIVATE sched_flow::execution_hosted)
