@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Reject failed C++26 completion-signature queries used as constants in
+  Clang compatibility mode. Code that consumed a private status as a
+  successful constant must use `sender_in` and `dependent_sender` instead.
+  Strict discovery preserves thrown exceptions and corrects the deduced
+  type of rejected queries. Both C++26 profiles now follow the
+  documented discovery order for `when_all`, `let_*` and `continues_on`.
+
 - Linux execution builds now require linker support for `-z nodelete`.
   Loaders honoring this flag retain the shared registry after all plugins
   close. A later incompatible profile using that registry now aborts even

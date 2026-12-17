@@ -38,12 +38,12 @@ the migration evidence. [Pinned source](https://github.com/cplusplus/draft/blob/
 | exec.set.error | `set_error_t`, `set_error` | detail/execution/protocol.hpp | P02 typed error, P03 invalid channel | P04 error delivery | Implemented | — |
 | exec.set.stopped | `set_stopped_t`, `set_stopped` | detail/execution/protocol.hpp | P02 void and noexcept, P03 invalid channel | P04 stopped delivery | Implemented | — |
 | exec.opstate | `operation_state_tag`, `operation_state`, `start_t`, `start` | detail/execution/protocol.hpp | P02 immovable state, P03 rvalue start | P04 start and destruction | Implemented | — |
-| exec.snd.concepts | `sender_tag`, `enable_sender`, `sender`, `sender_in`, `dependent_sender` | detail/execution/protocol.hpp | P02 opaque sender and P15 invalid and dependent senders | P01 external sender | Partial for inferred awaitables | See [Awaitable discovery](#awaitable-discovery). |
-| exec.snd.concepts | `value_types_of_t`, `error_types_of_t`, `sends_stopped` | detail/execution/protocol.hpp | P02 exact alternatives, P15 empty versus empty tuple | P05 matching channels | Implemented | — |
+| exec.snd.concepts | `sender_tag`, `enable_sender`, `sender`, `sender_in`, `dependent_sender` | detail/execution/protocol.hpp | P02 opaque sender and P15 invalid and dependent senders | P01 external sender | Partial | Inferred awaitables and profile-dependent exception discovery. See [Signature discovery profiles](#signature-discovery-profiles) and [Awaitable discovery](#awaitable-discovery). |
+| exec.snd.concepts | `value_types_of_t`, `error_types_of_t`, `sends_stopped` | detail/execution/protocol.hpp | P02 exact alternatives, P15 empty versus empty tuple | P05 matching channels | Partial across profiles | See [Signature discovery profiles](#signature-discovery-profiles). |
 | exec.snd.concepts | `tag_of_t` | detail/execution/scheduler.hpp | P14 expression, aggregate and opaque tags | P14 routing | Implemented on GCC and Clang | Structured-binding packs cover aggregate tags, including inherited and reference members. The available frontend binding-size query rejects anonymous unions and members in multiple classes before domain discovery. Compilers without the query use ordinary aggregate binding and may diagnose such a sender during instantiation. |
 | exec.snd.transform | `transform_sender` | detail/execution/domains.hpp | P14 transformed categories and invalid transforms | P14 fixed point order | Partial | Custom completion and start domain ordering covered. Cross-product of all adaptor attributes is open. |
 | exec.snd.apply | `apply_sender` | detail/execution/domains.hpp | P14 default/custom dispatch and unavailable application | P05 wait dispatch | Implemented | — |
-| exec.getcomplsigs | `get_completion_signatures`, `completion_signatures_of_t` | detail/execution/protocol.hpp | P15 explicit or absent environment, malformed result and cv/ref | P14 no execution on inspection | Partial | Static customization precedes inferred awaitable signatures. See [Awaitable discovery](#awaitable-discovery). |
+| exec.getcomplsigs | `get_completion_signatures`, `completion_signatures_of_t` | detail/execution/protocol.hpp | P15 explicit or absent environment, malformed result and cv/ref | P14 no execution on inspection | Partial | Static customization precedes inferred awaitable signatures. See [Signature discovery profiles](#signature-discovery-profiles) and [Awaitable discovery](#awaitable-discovery). |
 | exec.connect | `connect_t`, `connect`, `connect_result_t` | detail/execution/protocol.hpp | P02 exception consistency and P03 invalid connection | P01 external sender and P04 lifetime | Partial for inferred awaitables | Awaitable operations own frames and terminal entry may destroy them. See [Awaitable discovery](#awaitable-discovery). |
 | exec.just | `just_t`, `just` | detail/execution/algorithms.hpp | P02 move-only and invalid copy | P04 lazy value | Implemented | — |
 | exec.just | `just_error_t`, `just_error` | detail/execution/algorithms.hpp | P02 error argument and signature | P05 typed error recovery | Implemented | — |
@@ -60,14 +60,14 @@ the migration evidence. [Pinned source](https://github.com/cplusplus/draft/blob/
 | exec.then | `then_t`, `then` | detail/execution/algorithms.hpp | P15 callable, return and exception alternatives | P05 value and exceptions | Implemented | — |
 | exec.then | `upon_error_t`, `upon_error` | detail/execution/algorithms.hpp | P15 selected and untouched alternatives | P05 recovery | Implemented | — |
 | exec.then | `upon_stopped_t`, `upon_stopped` | detail/execution/algorithms.hpp | P15 selected and untouched alternatives | P05 recovery | Implemented | — |
-| exec.let | `let_value_t`, `let_value` | detail/execution/let.hpp | P15 returned sender and invalid function | P05 nested completion and lifetime | Implemented | — |
-| exec.let | `let_error_t`, `let_error` | detail/execution/let.hpp | P15 returned sender and invalid function | P05 nested recovery | Implemented | — |
-| exec.let | `let_stopped_t`, `let_stopped` | detail/execution/let.hpp | P15 returned sender and invalid function | P05 nested recovery | Implemented | — |
+| exec.let | `let_value_t`, `let_value` | detail/execution/let.hpp | P15 returned sender and invalid function | P05 nested completion and lifetime | Partial across profiles | See [Signature discovery profiles](#signature-discovery-profiles). |
+| exec.let | `let_error_t`, `let_error` | detail/execution/let.hpp | P15 returned sender and invalid function | P05 nested recovery | Partial across profiles | See [Signature discovery profiles](#signature-discovery-profiles). |
+| exec.let | `let_stopped_t`, `let_stopped` | detail/execution/let.hpp | P15 returned sender and invalid function | P05 nested recovery | Partial across profiles | See [Signature discovery profiles](#signature-discovery-profiles). |
 | exec.bulk | `bulk_t`, `bulk` | detail/execution/bulk.hpp | P16-M6 policies, shapes and callable constraints | P16-M6 coverage and failure | Implemented | Portable execution on the child value agent. |
 | exec.bulk | `bulk_chunked_t`, `bulk_chunked` | detail/execution/bulk.hpp | P16-M6 chunk constraints | P16-M6 chunk coverage | Implemented | Default zero work skips the empty range. |
 | exec.bulk | `bulk_unchunked_t`, `bulk_unchunked` | detail/execution/bulk.hpp | P16-M6 index and policy constraints | P16-M6 per-index coverage | Implemented | Portable execution uses one agent. |
-| exec.when.all | `when_all_t`, `when_all` | detail/execution/fan-in.hpp | P05 valid, invalid and empty children | P11 cancellation and publication | Implemented | — |
-| exec.when.all | `when_all_with_variant_t`, `when_all_with_variant` | detail/execution/fan-in.hpp | P05 alternatives and invalid children | P05 ordered variant values | Implemented | — |
+| exec.when.all | `when_all_t`, `when_all` | detail/execution/fan-in.hpp | P05 valid, invalid and empty children | P11 cancellation and publication | Partial across profiles | See [Signature discovery profiles](#signature-discovery-profiles). |
+| exec.when.all | `when_all_with_variant_t`, `when_all_with_variant` | detail/execution/fan-in.hpp | P05 alternatives and invalid children | P05 ordered variant values | Partial across profiles | See [Signature discovery profiles](#signature-discovery-profiles). |
 | exec.into.variant | `into_variant_t`, `into_variant` | detail/execution/variants.hpp | P05 no value channel and alternatives | P05 variant construction | Implemented | — |
 | exec.stopped.opt | `stopped_as_optional_t`, `stopped_as_optional` | detail/execution/variants.hpp | P05 single and incompatible values | P05 empty optional and value | Implemented | — |
 | exec.stopped.err | `stopped_as_error_t`, `stopped_as_error` | detail/execution/variants.hpp | P05 valid and invalid error payload | P05 typed error conversion | Implemented | — |
@@ -76,7 +76,7 @@ the migration evidence. [Pinned source](https://github.com/cplusplus/draft/blob/
 | exec.sync.wait | `sync_wait_t`, `sync_wait` | detail/execution/wait.hpp | P05 one or several value alternatives | P05 result, stop and exception | Partial | Uses default domain when the completion-domain query is unavailable. |
 | exec.sync.wait.var | `sync_wait_with_variant_t`, `sync_wait_with_variant` | detail/execution/wait.hpp | P05 variant and invalid input | P05 alternative results | Partial | Uses default domain when the completion-domain query is unavailable. |
 | exec.spawn | `spawn_t`, `spawn` | detail/execution/spawn.hpp | P16-M6 sender/token eligibility | P16-M6 detach and retire | Implemented | — |
-| exec.cmplsig | `completion_signatures`, `dependent_sender_error` | detail/execution/protocol.hpp | P15 valid, malformed and dependent signatures | P14 no execution on inspection | Implemented | — |
+| exec.cmplsig | `completion_signatures`, `dependent_sender_error` | detail/execution/protocol.hpp | P15 valid, malformed and dependent signatures | P14 no execution on inspection | Partial across profiles | See [Signature discovery profiles](#signature-discovery-profiles). |
 | exec.prop | `prop` | detail/execution/queries.hpp | P02 deduction and absent query | P02 property precedence | Implemented | — |
 | exec.env | `env` | detail/execution/queries.hpp | P02 deduction and missing query | P02 left-to-right lookup | Implemented | — |
 | exec.run.loop | `run_loop` | detail/execution/loop.hpp | P08 conditional signatures and invalid start | P08 FIFO, finite drain and retirement | Partial | See the stop lookup and stopped scheduler wording below. |
@@ -95,6 +95,32 @@ the migration evidence. [Pinned source](https://github.com/cplusplus/draft/blob/
 | Sched-Flow resources | `fixed_thread_pool`, `enqueue`, `as_scheduler` | `execution/hosted.hpp`, `execution/runtime.hpp` | `execution.consumer.hosted-pool`: task and vector are schedulers with unified senders and no claimed error or stopped completion scheduler | `execution.consumer.hosted-pool`: direct schedule, starts_on, then, wait and one-worker nested waits. `sched-flow.execution.hosted` and `sched-flow.execution.runtime`: inline rejection, typed errors, cancellation, concurrent delivery and terminal-entry destruction. | Partial | Explicit adapters share the existing resource storage. Read the completion-scheduler consistency issue and native dependencies below. |
 | Sched-Flow resources | `submit_flow` | `execution/runtime.hpp` | `sched-flow.execution.runtime`: consuming connect, invalid stop query, conditional noexcept | `sched-flow.execution.runtime`: lazy admission, rejection, report and lease ownership, cancellation and early terminal delivery. The installed managed example uses an actual public pipeline. | Partial | Custom stop implementations require the documented callback contract. The source holds submission views until the native start call returns. |
 | Sched-Flow resources | `get_memory_resource`, `with_memory_resource`, `schedule_with_resource` | `execution/memory.hpp` | `execution.consumer.memory-resource`: unified environment queries and typed schedule | `execution.consumer.memory-resource`: allocator identity, nested environment lookup and completion-scheduler forwarding. | Implemented for the listed bindings | Native C++23 memory helpers are still used by legacy consumers and fixtures. |
+
+## Signature discovery profiles
+
+**Partial.** The signature audit covers the implementation introduced at
+`bebde81da853317cce4aa5972866000deafb9552`. Differential runs compared
+`1ebd6dbfd03f50e994d7969a0de33fb363c73fba` with the patched code and test
+tree `26c8027515c4d022ce8d4e33ce916da4856796a7` before documentation edits.
+GCC 16.2.1 with libstdc++ and Clang 23.1.7 with libc++ passed the common
+C++26 checks against source headers and separate installed packages.
+The C++23 portable profile retains its previous discovery semantics.
+
+- P15 protocol, algorithms, domains and fan-in cover cases 1–3, 5–8 and
+  16–17. Case 2 uses the supported unary `into_variant(sender)` spelling.
+  These checks exercise constant results, aliases, connection constraints,
+  transformed categories, relay behavior and ordered failure propagation.
+- Cases 4 and 14 distinguish exception-only dependency. Strict case 9
+  checks the rejected expression's type. The installed consumer rejects
+  direct and relayed failures and an invalid alias (10–12 and 15).
+- Case 13 produced hard diagnostics for a non-sender domain result on both
+  compilers. Recursive invalid transforms and errors inside unconstrained
+  function bodies can escape substitution checks. The awaitable limitations
+  below remain open.
+
+See [C++26 signature discovery](execution-v2.md#c26-signature-discovery)
+for the ordering policies and the compatibility limits on unevaluated
+results and constexpr exceptions.
 
 ## Awaitable discovery
 

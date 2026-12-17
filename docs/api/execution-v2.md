@@ -124,13 +124,47 @@ options are carried by the exported target.
 The feature manifest identifies this profile as `clang-compat` under
 `execution.signature_discovery`. Use `sender_in` to check for usable
 signatures and `dependent_sender` to check whether discovery requires an
-environment. The portable and compatibility profiles use internal status
-values for failed discovery. A third-party sender whose dependency is expressed only
-by a constant-evaluation throw cannot be recognized as dependent in the
-portable profile; its signatures are unavailable. Return completion
-signatures from third-party customization queries and constrain queries that need an environment to the one-environment
-overload. Third-party customization queries that throw during constant
-evaluation require the strict profile.
+environment. Keep the producer and consumer on the same profile.
+
+## C++26 signature discovery
+
+Return a constant `completion_signatures<...>` from a static customization.
+If discovery needs an environment, provide only the one-environment overload.
+A selected but invalid customization prevents fallback to another overload
+or inferred awaitable signatures. Discovery with an environment transforms
+the sender first. Discovery without one uses the original sender. When both
+sets exist, the sender must cover the environment-specific signatures in
+its environment-free set. Only error and stopped alternatives may differ.
+
+A genuine `completion_signatures<>` is valid. An uncaught failure of
+`get_completion_signatures` cannot initialize a constant in either C++26 profile.
+In Clang compatibility mode, a failed call can still have a private marker
+type in an unevaluated context. A transparent `auto` relay can forward the
+query directly. Initializing a local `constexpr` variable from the failed
+call or inspecting its deduced type is outside the portable contract.
+Use `sender_in` before naming `completion_signatures_of_t`.
+
+Strict discovery evaluates a rejected expression before raising its own
+error. A customization's original exception can therefore be caught by
+type, including a subclass of `dependent_sender_error`. The rejected public
+expression has type `completion_signatures<>` in this profile. Clang
+compatibility cannot execute that exception path or identify the cause of
+failed constant evaluation. A sender that communicates dependency only by
+throwing is unavailable in this mode. This limits N5050 conformance.
+
+`when_all` discovers each child and checks its value count and decay
+construction before proceeding to the next child. The first failure wins.
+Sched-Flow checks callback validity across matching `let_*` alternatives
+before querying nested senders in signature-list order. For `continues_on`,
+it queries the source before the schedule sender. These last two ordering
+choices are library policies.
+
+The C++23 portable profile retains its earlier type-based behavior, even
+in C++26 translation units. Failed queries can yield constant internal
+markers. Mixed failures can be reduced across all children before validating
+their signatures. As in Clang compatibility mode, a sender that signals
+dependency only by throwing is unavailable. Use `sender_in` to test validity
+in every profile.
 
 Completion scheduler and domain query availability is identical across the
 profiles for the same scheduler, tag and environment pack. The bounded
