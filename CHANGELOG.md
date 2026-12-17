@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+- Add a portable C++23 execution profile and explicit C++26 strict and
+  Clang/libc++ compatibility profiles. Rebuild libraries and consumers
+  together when changing profiles; incompatible profile guards add a
+  startup check to each translation unit that includes execution, and
+  even inline-only users must link the execution target. Execution now
+  depends on a deployable first-party shared profile registry. The portable
+  domain path supports aggregates with two through sixteen bindings.
+  Across profiles, tuple tag discovery conservatively rejects final or
+  polymorphic ADL-only senders and types with a member named `get` that
+  prevents proving ADL selection.
+
 - Correct `continues_on` stopped placement queries for ref-sensitive
   senders and ref-qualified target scheduling. A query is omitted when
   some supported sender category cannot stop or its placement is unknown.

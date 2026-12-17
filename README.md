@@ -1,7 +1,7 @@
 # Sched-Flow
 
-Sched-Flow provides C++23 scheduling resources and a C++26 sender/receiver
-API. Configure with `-DSCHED_FLOW_ENABLE_EXECUTION=ON` and link
+Sched-Flow provides C++23 scheduling resources and a sender/receiver
+API with C++23 and qualified C++26 profiles. Configure with `-DSCHED_FLOW_ENABLE_EXECUTION=ON` and link
 `sched_flow::execution` to use the following pipeline.
 
 ```cpp
@@ -210,12 +210,12 @@ directory containing `sched-flow-config.cmake`.
 Threads target. It has no compiled objects. You can also request it with
 `find_package(sched-flow CONFIG REQUIRED COMPONENTS core)`.
 
-For [first-party C++26 execution](docs/api/execution-v2.md), configure with
+For [first-party execution](docs/api/execution-v2.md), configure with
 `-DSCHED_FLOW_ENABLE_EXECUTION=ON`, request the `execution` component,
 and link `sched_flow::execution`. Include `<sched-flow/execution.hpp>`
 for `flow::execution`.
 Request `execution_hosted` and link `sched_flow::execution_hosted` for the
-C++26 hosted pool and caller-driven loop. For managed flow submission and
+hosted pool and caller-driven loop. For managed flow submission and
 the runtime scheduler bindings, request `execution_runtime` and link
 `sched_flow::execution_runtime`. A package built without the execution
 option provides the C++23 resource components.

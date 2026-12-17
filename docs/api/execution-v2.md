@@ -1,10 +1,46 @@
-# First-party C++26 execution
+# First-party execution
 
 Enable the component with `-DSCHED_FLOW_ENABLE_EXECUTION=ON`, then install
-the package. The strict profile is the default. Its configure probe checks
-constant-evaluation exception handling, structured binding packs and
-execution policies from `<execution>` with the selected toolchain. Both
-profiles require runtime exceptions and RTTI.
+the package. The default portable profile requires C++23 and exports
+`cxx_std_23`. It uses the same discovery and tag rules for every translation
+unit, including consumers compiled as C++26. Runtime exceptions and RTTI
+are required. Execution currently also requires the compiler's
+`__builtin_structured_binding_size` and the C++23 constant-evaluation
+queries exercised by its configure probe. The tested compilers are GCC 16.2.1
+and Clang 23.1.7; these are the lowest versions qualified by this
+verification, not a C++23 language requirement. Other versions must pass the
+expression probe. Debian GCC 14.2.0-19 failed the existing core query probe
+and lacks `__builtin_structured_binding_size`; it is not supported by this
+configuration. These are compiler capabilities, separate from the C++23
+language requirement. The C++26 execution-clause inventory remains partial.
+
+Select `-DSCHED_FLOW_EXECUTION_PROFILE=strict` for the C++26 profile with
+constant-evaluated exception handling, structured binding packs and pack
+indexing. The configure probe tests those expressions on the selected
+compiler and standard library. Select `clang-compat` for the existing C++26
+Clang/libc++ type-based discovery and pack profile. The target exports its
+profile selection to consumers without raising their language mode. Consumers
+of either C++26 profile must explicitly select C++26; a lower mode is
+diagnosed. Rebuild the library and all consumers when changing profiles.
+
+Mixing profiles in one static link fails with a profile symbol diagnostic.
+A shared profile registry also checks independently linked shared objects
+during loading and terminates on a mismatch, including ELF `-Bsymbolic`
+objects that share the same registry instance. Each translation unit including
+the protocol performs a small startup check. Separate dynamic loader namespaces
+or separately loaded registry instances do not share that check: all such
+objects must still use one profile.
+
+The execution target now depends on a first-party shared registry even when
+the execution backend is static. Deploy the registry with the application
+and make it available to the platform dynamic loader. This is an ABI and
+packaging change for consumers that previously deployed only static archives.
+
+The guard makes inclusion of the execution protocol require a link to
+`sched_flow::execution`, even when the translation unit uses only inline
+facilities. A successful guard does not allocate. The profile symbols and
+operation-state implementation change the binary interface, so rebuild all
+components and consumers together. Execution ABI stability is not promised.
 
 ```cmake
 find_package(sched-flow CONFIG REQUIRED COMPONENTS execution)
@@ -14,11 +50,27 @@ target_link_libraries(app PRIVATE sched_flow::execution)
 Include `<sched-flow/execution.hpp>`. All algorithms and synchronous consumers
 are in `flow::execution`. The library maps the two standard `std::this_thread`
 wait CPOs into this namespace. Standard execution policy objects retain their
-identity. Use the same namespace for customizations and pipelines.
+identity. Use the same namespace for customizations and pipelines. Similar
+contracts do not imply type identity or bidirectional interoperability with
+`std::execution`; Sched-Flow CPOs and sender types are distinct.
 
-The [clause inventory](execution-v2-inventory.md) records the N5050 baseline,
-namespace mapping, test coverage, and open wording. The installed feature
+The [clause inventory](execution-v2-inventory.md) records the WG21 N5050
+baseline, namespace mapping, test coverage, and open wording. The installed feature
 manifest identifies the available facilities under `execution`.
+
+## Contract comparison
+
+The project tracks [WG21 N5050](https://www.open-std.org/jtc1/sc22/wg21/docs/papers/2026/n5050.pdf).
+Compare later wording separately in [exec.getcomplsigs](https://eel.is/c++draft/exec.getcomplsigs),
+[exec.snd](https://eel.is/c++draft/exec.snd), and
+[exec.recv](https://eel.is/c++draft/exec.recv).
+
+| Area | C++23 portable | C++26 project profiles | N5050 standard library |
+| --- | --- | --- | --- |
+| Discovery | Uses typed internal dependent and unavailable results. A sender whose dependency is expressed only as a constexpr throw cannot report that dependency here. | `strict` retains the exception-based dependent and invalid diagnostics. `clang-compat` uses typed discovery. | Completion-signature discovery specifies standard completion types and a dependent-sender exception path. |
+| Sender tags | Portable decomposition supports qualified aggregates with 2–16 bindings and the tuple-like cases described below. | Strict and compatibility profiles use structured binding packs and pack indexing. | The standard defines its own sender and expression requirements; it does not expose the project implementation. |
+| Type identity | The same portable profile shares project types across C++23 and C++26 translation units built with an ABI-compatible toolchain. | Different project profiles must not be mixed. | Standard CPOs and sender/receiver types are distinct from the project types. |
+| Interoperation | Source-level resemblance does not establish that a standard receiver can consume a project sender. | The reverse direction likewise requires a separate implementation-specific test. | Availability and supported operations depend on the standard library; parallel execution policies do not demonstrate sender support. |
 
 ## Clang 23.1 with libc++
 
@@ -29,21 +81,28 @@ and every consumer of the installation.
 cmake --preset clang -B build/clang-execution \
   -DCMAKE_CXX_FLAGS=-stdlib=libc++ \
   -DSCHED_FLOW_ENABLE_EXECUTION=ON \
-  -DSCHED_FLOW_ENABLE_CLANG_EXECUTION_COMPAT=ON
+  -DSCHED_FLOW_ENABLE_CLANG_EXECUTION_COMPAT=ON \
+  -DSCHED_FLOW_EXECUTION_PROFILE=clang-compat
 cmake --build build/clang-execution
 ```
 
-The exported execution target enables libc++'s experimental policy support.
+`SCHED_FLOW_ENABLE_CLANG_EXECUTION_COMPAT=ON` retains the historical
+`clang-compat` default on a fresh configuration. An explicit
+`SCHED_FLOW_EXECUTION_PROFILE` overrides that default. With libc++, policy
+support is selected independently from discovery and its compile and link
+options are carried by the exported target.
 The feature manifest identifies this profile as `clang-compat` under
 `execution.signature_discovery`. Use `sender_in` to check for usable
 signatures and `dependent_sender` to check whether discovery requires an
-environment. The profile uses internal status values for either failed
-discovery. Return completion signatures from third-party customization
-queries and constrain queries that need an environment to the one-environment
+environment. The portable and compatibility profiles use internal status
+values for failed discovery. A third-party sender whose dependency is expressed only
+by a constant-evaluation throw cannot be recognized as dependent in the
+portable profile; its signatures are unavailable. Return completion
+signatures from third-party customization queries and constrain queries that need an environment to the one-environment
 overload. Third-party customization queries that throw during constant
 evaluation require the strict profile.
 
-Completion scheduler and domain query availability is identical in both
+Completion scheduler and domain query availability is identical across the
 profiles for the same scheduler, tag and environment pack. The bounded
 resource opt-out described below does not depend on signature-discovery
 status. Check `sender_in<S, E>` separately before using a sender's completion
@@ -58,8 +117,19 @@ entry point. Supply zero or one environment type. With an environment, the
 library transforms the sender before selecting the member. A dependent
 sender in the strict profile can report a missing environment by throwing
 `dependent_sender_error`.
-`tag_of_t<S>` also reads the first binding of a decomposable aggregate
-sender with at least two bindings. Tag selection performs no sender work.
+`tag_of_t<S>` also reads the first binding of supported decomposable
+senders. The portable aggregate implementation supports two through sixteen
+bindings when the compiler supplies its structured-binding-size builtin.
+Larger aggregates are not qualified in this profile. For tuple-like types in every profile,
+every element must provide `std::tuple_element<I, T>::type` for unqualified
+`T`, even when the sender is cv-qualified; cv-only element specializations
+are not qualified. Member `get<I>` must be callable for every element.
+ADL-only `get<I>` is supported when the class is non-final, non-polymorphic,
+and has no member named `get`, including private or deleted members;
+ambiguous cases, polymorphic and final ADL-only classes are not qualified. A member named `get` unrelated to structured binding can also
+prevent the conservative ADL path. The strict and Clang compatibility profiles
+retain their structured binding packs for aggregates; their tuple-like ADL
+path has the same conservative restriction. Tag selection performs no sender work.
 
 A receiver is movable without throwing. Provide each advertised completion
 as a nonthrowing member callable on a non-const receiver rvalue. The final
