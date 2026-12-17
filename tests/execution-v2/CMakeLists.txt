@@ -110,6 +110,18 @@ if(SCHED_FLOW_EXECUTION_PROFILE STREQUAL "strict")
     SCHED_FLOW_CHECK_CONSTEXPR)
 endif()
 
+find_package(Threads REQUIRED)
+add_executable(sched-flow-execution-registry-test profile-registry.cpp)
+target_compile_features(sched-flow-execution-registry-test PRIVATE cxx_std_23)
+set_target_properties(sched-flow-execution-registry-test PROPERTIES CXX_EXTENSIONS OFF CXX_SCAN_FOR_MODULES OFF)
+target_include_directories(sched-flow-execution-registry-test PRIVATE
+  "${PROJECT_BINARY_DIR}/src/execution")
+target_link_libraries(sched-flow-execution-registry-test PRIVATE
+  sched-flow-execution-profile-registry Threads::Threads)
+add_test(NAME sched-flow.execution.registry-selection
+  COMMAND sched-flow-execution-registry-test)
+set_tests_properties(sched-flow.execution.registry-selection PROPERTIES LABELS unit TIMEOUT 15)
+
 # Verify independently linked ELF DSOs cannot isolate incompatible profiles
 # with -Bsymbolic. The common registry is linked exactly as for consumers.
 set(profile_packs_probe FALSE)
@@ -177,10 +189,41 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND
     COMMAND sched-flow-profile-dso-compatible)
   set_tests_properties(sched-flow.execution.profile-dso-compatible
     PROPERTIES LABELS integration TIMEOUT 15)
+  add_executable(sched-flow-execution-registry-lifetime profile-dso/registry-lifetime.cpp)
+  target_link_libraries(sched-flow-execution-registry-lifetime PRIVATE ${CMAKE_DL_LIBS})
+  add_dependencies(sched-flow-execution-registry-lifetime sched-flow-execution-profile-registry)
+  add_test(NAME sched-flow.execution.registry-lifetime
+    COMMAND sched-flow-execution-registry-lifetime $<TARGET_FILE:sched-flow-execution-profile-registry>)
+  set_tests_properties(sched-flow.execution.registry-lifetime PROPERTIES LABELS integration TIMEOUT 15)
+
+  add_executable(sched-flow-profile-dso-late profile-dso/late-load.cpp)
+  set_target_properties(sched-flow-profile-dso-late sched-flow-execution-registry-lifetime
+    PROPERTIES CXX_STANDARD 23 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF CXX_SCAN_FOR_MODULES OFF)
+  target_link_libraries(sched-flow-profile-dso-late PRIVATE ${CMAKE_DL_LIBS})
+  add_dependencies(sched-flow-profile-dso-late
+    sched-flow-profile-dso-portable sched-flow-profile-dso-portable2)
+  foreach(mode IN ITEMS live reload)
+    add_test(NAME sched-flow.execution.profile-dso-${mode}-compatible
+      COMMAND sched-flow-profile-dso-late ${mode}
+        $<TARGET_FILE:sched-flow-profile-dso-portable>
+        $<TARGET_FILE:sched-flow-profile-dso-portable2>)
+    set_tests_properties(sched-flow.execution.profile-dso-${mode}-compatible
+      PROPERTIES LABELS integration TIMEOUT 15)
+    if(profile_packs_probe)
+      add_dependencies(sched-flow-profile-dso-late sched-flow-profile-dso-compat)
+      add_test(NAME sched-flow.execution.profile-dso-${mode}-mismatch
+        COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/profile-dso/mismatch.py"
+          $<TARGET_FILE:sched-flow-profile-dso-late> ${mode}
+          $<TARGET_FILE:sched-flow-profile-dso-portable>
+          $<TARGET_FILE:sched-flow-profile-dso-compat>)
+      set_tests_properties(sched-flow.execution.profile-dso-${mode}-mismatch
+        PROPERTIES LABELS integration TIMEOUT 15)
+    endif()
+  endforeach()
   if(profile_packs_probe)
     add_test(NAME sched-flow.execution.profile-dso-mismatch
-      COMMAND "${CMAKE_COMMAND}" "-DPROGRAM=$<TARGET_FILE:sched-flow-profile-dso-test>"
-        -P "${CMAKE_CURRENT_SOURCE_DIR}/profile-dso/expect-mismatch.cmake")
+      COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/profile-dso/mismatch.py"
+        $<TARGET_FILE:sched-flow-profile-dso-test>)
     set_tests_properties(sched-flow.execution.profile-dso-mismatch
       PROPERTIES LABELS integration TIMEOUT 15)
   endif()
