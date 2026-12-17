@@ -362,6 +362,21 @@ struct continues_on_t {
 
     using Schedule = decltype(schedule(std::declval<Sch &>()));
 
+#if defined(SCHED_FLOW_EXECUTION_CXX26_PACKS)
+    return detail::map_signature_queries(
+        [](auto child, auto scheduled) {
+          return detail::transfer_signatures(child, scheduled);
+        },
+        []<class = void>() {
+          return detail::discover_signatures<
+              detail::expression_child_t<Self>,
+              detail::forwarded_environment<E>...>();
+        },
+        []<class = void>() {
+          return detail::discover_signatures<
+              Schedule, detail::forwarded_environment<E>...>();
+        });
+#else
     return detail::map_signatures(
         [](auto child, auto scheduled) {
           return detail::transfer_signatures(child, scheduled);
@@ -370,6 +385,7 @@ struct continues_on_t {
                                     detail::forwarded_environment<E>...>(),
         detail::discover_signatures<Schedule,
                                     detail::forwarded_environment<E>...>());
+#endif
   }
 
   template <class Self, class R>

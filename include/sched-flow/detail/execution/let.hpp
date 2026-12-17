@@ -80,16 +80,12 @@ struct let_signature {
   static consteval auto for_channel(Tag (*)(A...)) {
     if constexpr (!std::same_as<Selected, Tag>) {
       return completion_signatures<Tag(A...)>{};
-    } else if constexpr (decay_capture_possible<A...> &&
-                         std::invocable<Fn, std::decay_t<A> &...>) {
+    } else if constexpr (valid_channel(static_cast<Tag (*)(A...)>(nullptr))) {
       using Nested = std::invoke_result_t<Fn, std::decay_t<A> &...>;
-      if constexpr (sender<Nested>) {
-        return map_signatures(
-            [](auto nested) { return add_exception<Nested, A...>(nested); },
-            discover_signatures<Nested, nested_environment<E>...>());
-      } else {
-        return unavailable_signatures{};
-      }
+
+      return map_signatures(
+          [](auto nested) { return add_exception<Nested, A...>(nested); },
+          discover_signatures<Nested, nested_environment<E>...>());
     } else {
       return unavailable_signatures{};
     }
@@ -97,12 +93,38 @@ struct let_signature {
 
   template <class... Sigs>
   static consteval auto make(completion_signatures<Sigs...>) {
+#if defined(SCHED_FLOW_EXECUTION_CXX26_PACKS)
+    // Check the independently decidable let requirements for all alternatives
+    // before querying possibly environment-dependent nested senders.
+    if constexpr ((valid_channel(static_cast<Sigs *>(nullptr)) && ...)) {
+      return map_signature_queries(
+          [](auto... sets) { return merge_signatures<decltype(sets)...>{}; },
+          []<class = void>() {
+            return for_channel(static_cast<Sigs *>(nullptr));
+          }...);
+    } else {
+      return unavailable_signatures{};
+    }
+#else
     return map_signatures(
         [](auto... sets) { return merge_signatures<decltype(sets)...>{}; },
         for_channel(static_cast<Sigs *>(nullptr))...);
+#endif
   }
 
 private:
+  template <class Tag, class... A>
+  static consteval bool valid_channel(Tag (*)(A...)) {
+    if constexpr (!std::same_as<Selected, Tag>) {
+      return true;
+    } else if constexpr (decay_capture_possible<A...> &&
+                         std::invocable<Fn, std::decay_t<A> &...>) {
+      return sender<std::invoke_result_t<Fn, std::decay_t<A> &...>>;
+    } else {
+      return false;
+    }
+  }
+
   template <class Parent>
   using nested_environment = env<const let_overlay<Selected, Child, Parent> &,
                                  forwarded_environment<Parent>>;

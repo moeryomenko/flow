@@ -97,6 +97,17 @@ template <class... Sigs> struct fan_traits {
                          completion_signatures<>>>;
 };
 
+#if defined(SCHED_FLOW_EXECUTION_CXX26_PACKS)
+template <class S, class... E> consteval auto discover_fan_child() {
+  auto child = discover_signatures<S, fan_environment<E>...>();
+  if constexpr (!valid_signatures<decltype(child)>)
+    return child;
+  else if constexpr (fan_child<decltype(child)>::valid)
+    return child;
+  else
+    return unavailable_signatures{};
+}
+#else
 template <class... Sigs> consteval auto fan_signatures(Sigs...) {
   if constexpr ((fan_child<Sigs>::valid && ...)) {
     return typename fan_traits<Sigs...>::signatures{};
@@ -104,6 +115,7 @@ template <class... Sigs> consteval auto fan_signatures(Sigs...) {
     return unavailable_signatures{};
   }
 }
+#endif
 
 template <class T> struct fan_error {
   T value;
@@ -387,10 +399,21 @@ struct when_all_t {
 
   template <class Self, class... E> static consteval auto signatures() {
     return []<std::size_t... I>(std::index_sequence<I...>) {
+#if defined(SCHED_FLOW_EXECUTION_CXX26_PACKS)
+      return detail::map_signature_queries(
+          []<class... Sets>(Sets...) {
+            return typename detail::fan_traits<Sets...>::signatures{};
+          },
+          []<class = void>() {
+            return detail::discover_fan_child<
+                detail::expression_child_t<Self, I>, E...>();
+          }...);
+#else
       return detail::map_signatures(
           [](auto... children) { return detail::fan_signatures(children...); },
           detail::discover_signatures<detail::expression_child_t<Self, I>,
                                       detail::fan_environment<E>...>()...);
+#endif
     }(std::make_index_sequence<std::remove_cvref_t<Self>::child_count>{});
   }
 

@@ -4,6 +4,7 @@
 #include <sched-flow/detail/execution/domains.hpp>
 
 #include <concepts>
+#include <cstddef>
 #include <exception>
 #include <system_error>
 #include <tuple>
@@ -108,26 +109,39 @@ concept has_static_signatures = requires {
 template <class S, class... E> consteval auto checked_static_signatures() {
   using Result = decltype(std::remove_reference_t<
                           S>::template get_completion_signatures<S, E...>());
-  if constexpr (valid_signatures<Result> ||
-                std::same_as<Result, dependent_signatures> ||
-                std::same_as<Result, unavailable_signatures>) {
-#if !defined(SCHED_FLOW_EXECUTION_STRICT_CXX26)
-    if constexpr (!requires {
-                    typename constant_value<std::remove_reference_t<
-                        S>::template get_completion_signatures<S, E...>()>;
-                  }) {
-      return unavailable_signatures{};
-    } else
+
+  constexpr bool status = std::same_as<Result, dependent_signatures> ||
+                          std::same_as<Result, unavailable_signatures>;
+#if defined(SCHED_FLOW_EXECUTION_CXX26_PACKS) &&                               \
+    !defined(SCHED_FLOW_EXECUTION_STRICT_CXX26)
+  // A transparent relay can expose a failed query's type even when
+  // evaluating that query would be ill-formed in a constant expression.
+  constexpr bool relay =
+      status || std::same_as<Result, invalid_signature_result>;
+#else
+  constexpr bool relay = false;
 #endif
-      return std::remove_reference_t<S>::template get_completion_signatures<
-          S, E...>();
+
+  if constexpr (relay) {
+    return Result{};
+  } else if constexpr ((valid_signatures<Result> || status) && requires {
+                         typename constant_value<std::remove_reference_t<
+                             S>::template get_completion_signatures<S, E...>()>;
+                       }) {
+    return std::remove_reference_t<S>::template get_completion_signatures<
+        S, E...>();
   } else {
 #if defined(SCHED_FLOW_EXECUTION_STRICT_CXX26)
+    // CHECKED-COMPLSIGS: evaluate the rejected expression first. In
+    // particular, preserve the exception (and its dynamic type) it throws.
     static_cast<void>(
         std::remove_reference_t<S>::template get_completion_signatures<S,
                                                                        E...>());
 #endif
-    return invalid_signature_result{};
+    if constexpr (valid_signatures<Result> || status)
+      return unavailable_signatures{};
+    else
+      return invalid_signature_result{};
   }
 }
 
@@ -161,6 +175,55 @@ consteval auto discover_signatures() {
   }
 }
 
+#if defined(SCHED_FLOW_EXECUTION_CXX26_PACKS)
+// Unary mapping is intentionally distinct from ordered multi-discovery.
+template <class F, class Result>
+consteval auto map_signatures(F map, Result result) {
+  if constexpr (valid_signatures<Result>) {
+    return map(result);
+  } else {
+    return result;
+  }
+}
+
+// Query one child at a time: an actual constexpr exception or a private
+// failure status stops discovery before evaluation of subsequent queries.
+// All queries and the mapper are captureless. Index the pack so that each
+// step need not copy the remaining callables or the accumulated results.
+template <class F, class... Queries> struct ordered_signatures {
+  template <std::size_t I> static consteval auto run() {
+    if constexpr (I == sizeof...(Queries)) {
+      // Only a successful traversal instantiates the full pack. Signature
+      // sets carry no state, so the queries need not be evaluated again.
+      return F{}(decltype(Queries{}()){}...);
+    } else {
+      using Query = Queries...[I];
+
+      auto result = Query{}();
+      if constexpr (valid_signatures<decltype(result)>)
+        return run<I + 1>();
+      else
+        return result;
+    }
+  }
+};
+
+template <class F, class... Queries>
+consteval auto map_signature_queries(F, Queries...) {
+  return ordered_signatures<F, Queries...>::template run<0>();
+}
+
+#if !defined(SCHED_FLOW_EXECUTION_STRICT_CXX26)
+// Deliberately non-constexpr. An evaluated failed public query must not
+// succeed, even though its type carries the status through auto-return relays.
+[[noreturn]] inline void signature_discovery_requires_environment() noexcept {
+  std::terminate();
+}
+[[noreturn]] inline void signature_discovery_unavailable() noexcept {
+  std::terminate();
+}
+#endif
+#else
 template <class F, class... Results>
 consteval auto map_signatures(F map, Results... results) {
   if constexpr ((std::same_as<Results, invalid_signature_result> || ...)) {
@@ -173,6 +236,7 @@ consteval auto map_signatures(F map, Results... results) {
     return map(results...);
   }
 }
+#endif
 
 } // namespace detail
 
@@ -180,7 +244,17 @@ consteval auto map_signatures(F map, Results... results) {
 template <class S, class... E>
   requires(sizeof...(E) <= 1)
 consteval auto get_completion_signatures() {
+#if defined(SCHED_FLOW_EXECUTION_CXX26_PACKS)
+  auto result = detail::discover_signatures<S, E...>();
+  if constexpr (std::same_as<decltype(result), detail::dependent_signatures>) {
+    detail::signature_discovery_requires_environment();
+  } else if constexpr (!detail::valid_signatures<decltype(result)>) {
+    detail::signature_discovery_unavailable();
+  }
+  return result;
+#else
   return detail::discover_signatures<S, E...>();
+#endif
 }
 #else
 template <class S, class... E>
