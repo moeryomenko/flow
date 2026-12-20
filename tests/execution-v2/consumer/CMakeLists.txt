@@ -203,7 +203,7 @@ foreach(example IN ITEMS pipe scheduling hosted)
   add_test(NAME "execution.consumer.example-${example}" COMMAND "example-${example}")
   set_tests_properties("execution.consumer.example-${example}" PROPERTIES TIMEOUT 20)
 endforeach()
-foreach(case IN ITEMS external example parallel parallel-replacement)
+foreach(case IN ITEMS external example parallel parallel-replacement domain-transform)
   add_executable("${case}" "${case}.cpp")
   target_link_libraries("${case}" PRIVATE sched_flow::execution)
   set_target_properties("${case}" PROPERTIES CXX_EXTENSIONS OFF)
@@ -344,3 +344,25 @@ if(execution_consumer_standard EQUAL 26)
   check_signature_query(LOCAL_INITIALIZER "dependent_sender_error|signature_discovery_requires_environment")
 endif()
 check_signature_query(INVALID_ALIAS "constraint.*completion_signatures_of_t|completion_signatures_of_t.*constraint")
+
+function(check_domain_transform name diagnostic)
+  try_compile(accepted
+    SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/domain-transform-${name}.cpp"
+    COMPILE_DEFINITIONS -DSCHED_FLOW_TEST_INVALID_DOMAIN_TRANSFORM
+    LINK_LIBRARIES sched_flow::execution
+    CXX_STANDARD ${execution_consumer_standard}
+    CXX_STANDARD_REQUIRED ON
+    CXX_EXTENSIONS OFF
+    NO_CACHE
+    OUTPUT_VARIABLE report)
+  if(accepted OR NOT report MATCHES "${diagnostic}"
+      OR NOT report MATCHES "[.]([ch]pp)[^\n]*[Ee]rror"
+      OR report MATCHES "internal compiler error|PLEASE submit a bug report|Stack dump")
+    message(FATAL_ERROR "Missing domain transformation diagnostic for ${name}\n${report}")
+  endif()
+endfunction()
+
+check_domain_transform(direct-invalid "no matching|no instance|constraints")
+check_domain_transform(user-body "missing_transform_result")
+check_domain_transform(user-noexcept "missing_transform_exception")
+check_domain_transform(indeterminate-mismatch "domains[.]hpp[^\n]*[Ee]rror[^\n]*static.assert")

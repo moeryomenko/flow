@@ -51,6 +51,13 @@ foreach(case IN ITEMS protocol domains algorithms inline-cost transitions fan-in
   set_tests_properties("sched-flow.execution.${case}" PROPERTIES LABELS unit TIMEOUT 15)
 endforeach()
 
+add_executable(sched-flow-execution-domain-transform consumer/domain-transform.cpp)
+target_link_libraries(sched-flow-execution-domain-transform PRIVATE sched_flow::execution)
+set_target_properties(sched-flow-execution-domain-transform PROPERTIES
+  CXX_EXTENSIONS OFF CXX_SCAN_FOR_MODULES OFF COMPILE_WARNING_AS_ERROR ON)
+add_test(NAME sched-flow.execution.domain-transform COMMAND sched-flow-execution-domain-transform)
+set_tests_properties(sched-flow.execution.domain-transform PROPERTIES LABELS unit TIMEOUT 15)
+
 add_executable(sched-flow-execution-parallel-backend parallel-backend.cpp)
 target_link_libraries(sched-flow-execution-parallel-backend PRIVATE sched_flow::execution)
 set_target_properties(sched-flow-execution-parallel-backend PROPERTIES
