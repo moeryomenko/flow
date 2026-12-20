@@ -145,11 +145,15 @@ template <class S, class... E> consteval auto checked_static_signatures() {
   }
 }
 
-template <class S, class... E> struct transformed_sender;
+template <class S, class... E> struct transformed_sender {};
 template <class S> struct transformed_sender<S> {
   using type = S;
 };
-template <class S, class E> struct transformed_sender<S, E> {
+template <class S, class E>
+  requires requires {
+    execution::transform_sender(std::declval<S>(), std::declval<E>());
+  }
+struct transformed_sender<S, E> {
   using type = decltype(execution::transform_sender(std::declval<S>(),
                                                     std::declval<E>()));
 };
@@ -157,19 +161,23 @@ template <class S, class E> struct transformed_sender<S, E> {
 template <class S, class... E>
   requires(sizeof...(E) <= 1)
 consteval auto discover_signatures() {
-  using Source = typename transformed_sender<S, E...>::type;
-  if constexpr (has_static_signatures<Source, E...>) {
-    return checked_static_signatures<Source, E...>();
-  } else if constexpr (has_static_signatures<Source>) {
-    return checked_static_signatures<Source>();
-  } else if constexpr (is_awaitable<Source, env_promise<E>...>) {
-    using Result = await_result_t<Source, env_promise<E>...>;
+  if constexpr (requires { typename transformed_sender<S, E...>::type; }) {
+    using Source = typename transformed_sender<S, E...>::type;
+    if constexpr (has_static_signatures<Source, E...>) {
+      return checked_static_signatures<Source, E...>();
+    } else if constexpr (has_static_signatures<Source>) {
+      return checked_static_signatures<Source>();
+    } else if constexpr (is_awaitable<Source, env_promise<E>...>) {
+      using Result = await_result_t<Source, env_promise<E>...>;
 
-    return completion_signatures<value_signature<Result>,
-                                 set_error_t(std::exception_ptr),
-                                 set_stopped_t()>{};
-  } else if constexpr (sizeof...(E) == 0) {
-    return dependent_signatures{};
+      return completion_signatures<value_signature<Result>,
+                                   set_error_t(std::exception_ptr),
+                                   set_stopped_t()>{};
+    } else if constexpr (sizeof...(E) == 0) {
+      return dependent_signatures{};
+    } else {
+      return unavailable_signatures{};
+    }
   } else {
     return unavailable_signatures{};
   }

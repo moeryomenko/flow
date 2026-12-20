@@ -276,16 +276,40 @@ template <sender S>
   requires(!std::is_void_v<detail::sender_tag_t<S>>)
 using tag_of_t = detail::sender_tag_t<S>;
 
+namespace detail {
+
+template <class Tag, class S, class E>
+concept has_tag_transform = requires(S &&source, const E &env) {
+  tag_of_t<S>().transform_sender(Tag(), std::forward<S>(source), env);
+};
+
+template <class Tag, class S, class E> struct default_transform_result {};
+
+template <class Tag, sender S, queryable E>
+  requires has_tag_transform<Tag, S, E>
+struct default_transform_result<Tag, S, E> {
+  using type = decltype(tag_of_t<S>().transform_sender(
+      Tag(), std::declval<S>(), std::declval<const E &>()));
+};
+
+template <class Tag, sender S, queryable E>
+  requires(!has_tag_transform<Tag, S, E>) &&
+          requires { static_cast<S>(std::declval<S>()); }
+struct default_transform_result<Tag, S, E> {
+  using type = S;
+};
+
+template <class Tag, class S, class E>
+using default_transform_result_t =
+    typename default_transform_result<Tag, S, E>::type;
+
+} // namespace detail
+
 struct default_domain {
 private:
   template <class Tag, class S, class E>
-  static constexpr bool has_transform = requires(S &&source, const E &env) {
-    tag_of_t<S>().transform_sender(Tag(), std::forward<S>(source), env);
-  };
-
-  template <class Tag, class S, class E>
   static consteval bool transform_is_nothrow() {
-    if constexpr (has_transform<Tag, S, E>) {
+    if constexpr (detail::has_tag_transform<Tag, S, E>) {
       return noexcept(tag_of_t<S>().transform_sender(
           Tag(), std::declval<S>(), std::declval<const E &>()));
     } else {
@@ -295,10 +319,11 @@ private:
 
 public:
   template <class Tag, sender S, detail::queryable E>
-  static constexpr decltype(auto)
+  static constexpr auto
   transform_sender(Tag, S &&source,
-                   const E &env) noexcept(transform_is_nothrow<Tag, S, E>()) {
-    if constexpr (has_transform<Tag, S, E>) {
+                   const E &env) noexcept(transform_is_nothrow<Tag, S, E>())
+      -> detail::default_transform_result_t<Tag, S, E> {
+    if constexpr (detail::has_tag_transform<Tag, S, E>) {
       return tag_of_t<S>().transform_sender(Tag(), std::forward<S>(source),
                                             env);
     } else {

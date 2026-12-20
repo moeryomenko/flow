@@ -13,17 +13,23 @@ template <class... Domains> struct indeterminate_domain {
   constexpr indeterminate_domain(auto &&) noexcept {}
 
   template <class Tag, sender S, detail::queryable E>
-  static constexpr decltype(auto)
-  transform_sender(Tag, S &&source, const E &environment) noexcept(
-      noexcept(default_domain::transform_sender(Tag(), std::forward<S>(source),
-                                                environment))) {
-    static_assert((compatible<Domains, Tag, S, E>() && ...));
-
+  static constexpr auto transform_sender(
+      Tag, S &&source,
+      const E &environment) noexcept(transform_is_nothrow<Tag, S, E>())
+      -> detail::default_transform_result_t<Tag, S, E> {
     return default_domain::transform_sender(Tag(), std::forward<S>(source),
                                             environment);
   }
 
 private:
+  template <class Tag, class S, class E>
+  static consteval bool transform_is_nothrow() {
+    static_assert((compatible<Domains, Tag, S, E>() && ...));
+
+    return noexcept(default_domain::transform_sender(
+        Tag(), std::declval<S>(), std::declval<const E &>()));
+  }
+
   template <class Domain, class Tag, class S, class E>
   static consteval bool compatible() {
     if constexpr (requires(S &&source, const E &environment) {
@@ -33,8 +39,7 @@ private:
       return std::same_as<
           std::decay_t<decltype(Domain().transform_sender(
               Tag(), std::declval<S>(), std::declval<const E &>()))>,
-          std::decay_t<decltype(default_domain::transform_sender(
-              Tag(), std::declval<S>(), std::declval<const E &>()))>>;
+          std::decay_t<detail::default_transform_result_t<Tag, S, E>>>;
     } else {
       return true;
     }
@@ -59,75 +64,123 @@ template <class S, class E>
 using completion_domain_t =
     typename decltype(completion_domain_type<S, E>())::type;
 
+// The library domains expose their result without forming a call to their
+// member function, which could instantiate its exception specification.
+template <class Domain>
+inline constexpr bool uses_default_transform =
+    std::same_as<Domain, default_domain>;
+
+template <class... Domains>
+inline constexpr bool uses_default_transform<indeterminate_domain<Domains...>> =
+    true;
+
 template <class Tag, class Domain, class S, class E>
-concept has_domain_transform = requires(S &&source, const E &environment) {
-  Domain().transform_sender(Tag(), std::forward<S>(source), environment);
+consteval auto select_transform_domain() {
+  if constexpr (uses_default_transform<Domain>) {
+    return std::type_identity<Domain>{};
+  } else if constexpr (requires(S &&source, const E &environment) {
+                         Domain().transform_sender(
+                             Tag(), std::forward<S>(source), environment);
+                       }) {
+    return std::type_identity<Domain>{};
+  } else {
+    return std::type_identity<default_domain>{};
+  }
+}
+
+template <class Tag, class Domain, class S, class E>
+using selected_transform_domain_t =
+    typename decltype(select_transform_domain<Tag, Domain, S, E>())::type;
+
+template <class Tag, class Domain, class S, class E>
+struct domain_transform_result {
+  using type = decltype(Domain().transform_sender(Tag(), std::declval<S>(),
+                                                  std::declval<const E &>()));
 };
 
+// The library member deduces its own forwarding parameter from the call.
 template <class Tag, class Domain, class S, class E>
-consteval bool domain_transform_is_nothrow() {
-  if constexpr (has_domain_transform<Tag, Domain, S, E>) {
-    return noexcept(Domain().transform_sender(Tag(), std::declval<S>(),
-                                              std::declval<const E &>()));
-  } else {
-    return noexcept(default_domain::transform_sender(
-        Tag(), std::declval<S>(), std::declval<const E &>()));
-  }
-}
+  requires uses_default_transform<Domain>
+struct domain_transform_result<Tag, Domain, S, E>
+    : default_transform_result<
+          Tag,
+          std::conditional_t<std::is_rvalue_reference_v<S>,
+                             std::remove_reference_t<S>, S>,
+          E> {};
 
 template <class Tag, class Domain, class S, class E>
-constexpr decltype(auto)
-transform_once(S &&source, const E &environment) noexcept(
-    domain_transform_is_nothrow<Tag, Domain, S, E>()) {
-  if constexpr (has_domain_transform<Tag, Domain, S, E>) {
-    return Domain().transform_sender(Tag(), std::forward<S>(source),
-                                     environment);
-  } else {
-    return default_domain::transform_sender(Tag(), std::forward<S>(source),
-                                            environment);
-  }
-}
+using domain_transform_result_t = typename domain_transform_result<
+    Tag, selected_transform_domain_t<Tag, Domain, S, E>, S, E>::type;
 
 template <class Tag, class Domain, class S, class E> struct transformation {
-  using next = decltype(transform_once<Tag, Domain>(std::declval<S>(),
-                                                    std::declval<const E &>()));
+  static constexpr bool valid = false;
+};
+
+template <class Tag, class Domain, class S, class E, class Next>
+consteval auto transformation_continuation() {
+  if constexpr (std::same_as<std::remove_cvref_t<S>,
+                             std::remove_cvref_t<Next>>) {
+    return std::type_identity<std::type_identity<Next>>{};
+  } else if constexpr (std::same_as<Tag, start_t>) {
+    return std::type_identity<transformation<Tag, Domain, Next, E>>{};
+  } else {
+    return std::type_identity<
+        transformation<Tag, completion_domain_t<Next, E>, Next, E>>{};
+  }
+}
+
+template <class Tag, class Domain, class S, class E>
+using transformation_continuation_t =
+    typename decltype(transformation_continuation<
+                      Tag, Domain, S, E,
+                      domain_transform_result_t<Tag, Domain, S, E>>())::type;
+
+template <class Tag, class Domain, class S, class E>
+  requires requires {
+    typename domain_transform_result_t<Tag, Domain, S, E>;
+  } &&
+           sender<std::remove_cvref_t<
+               domain_transform_result_t<Tag, Domain, S, E>>> &&
+           requires {
+             typename transformation_continuation_t<Tag, Domain, S, E>::type;
+           }
+struct transformation<Tag, Domain, S, E> {
+  using next = domain_transform_result_t<Tag, Domain, S, E>;
+  using continuation = transformation_continuation_t<Tag, Domain, S, E>;
+  using type = typename continuation::type;
+  static constexpr bool valid = true;
+
+private:
+  using selected_domain = selected_transform_domain_t<Tag, Domain, S, E>;
   static constexpr bool fixed_point =
       std::same_as<std::remove_cvref_t<S>, std::remove_cvref_t<next>>;
 
   static consteval bool is_nothrow() {
-    constexpr bool here = noexcept(transform_once<Tag, Domain>(
-        std::declval<S>(), std::declval<const E &>()));
     if constexpr (fixed_point) {
-      return here;
+      return noexcept(selected_domain().transform_sender(
+          Tag(), std::declval<S>(), std::declval<const E &>()));
     } else {
-      return here && next_step<next>::is_nothrow();
+      return noexcept(continuation::call(
+          selected_domain().transform_sender(Tag(), std::declval<S>(),
+                                             std::declval<const E &>()),
+          std::declval<const E &>()));
     }
   }
 
-  static constexpr decltype(auto)
-  call(S &&source, const E &environment) noexcept(is_nothrow()) {
+public:
+  static constexpr auto call(S &&source,
+                             const E &environment) noexcept(is_nothrow())
+      -> type {
     if constexpr (fixed_point) {
-      return transform_once<Tag, Domain>(std::forward<S>(source), environment);
+      return selected_domain().transform_sender(Tag(), std::forward<S>(source),
+                                                environment);
     } else {
-      return next_step<next>::call(
-          transform_once<Tag, Domain>(std::forward<S>(source), environment),
+      return continuation::call(
+          selected_domain().transform_sender(Tag(), std::forward<S>(source),
+                                             environment),
           environment);
     }
   }
-
-private:
-  template <class Next> static consteval auto next_domain() {
-    if constexpr (std::same_as<Tag, start_t>) {
-      return std::type_identity<Domain>{};
-    } else {
-      return std::type_identity<completion_domain_t<Next, E>>{};
-    }
-  }
-
-  template <class Next>
-  using next_step =
-      transformation<Tag, typename decltype(next_domain<Next>())::type, Next,
-                     E>;
 };
 
 template <class S, class E>
@@ -137,9 +190,28 @@ using completion_transform =
 template <class S, class E>
 using start_transform =
     transformation<start_t, decltype(get_domain(std::declval<const E &>())),
-                   decltype(completion_transform<S, E>::call(
-                       std::declval<S>(), std::declval<const E &>())),
-                   E>;
+                   typename completion_transform<S, E>::type, E>;
+
+template <class S, class E> struct sender_transformation {
+  static constexpr bool valid = false;
+};
+
+template <sender S, queryable E>
+  requires completion_transform<S, E>::valid && start_transform<S, E>::valid
+struct sender_transformation<S, E> {
+  using type = typename start_transform<S, E>::type;
+  static constexpr bool valid = true;
+
+  static constexpr auto call(S &&source, const E &environment) noexcept(
+      noexcept(start_transform<S, E>::call(
+          completion_transform<S, E>::call(std::forward<S>(source),
+                                           environment),
+          environment))) -> type {
+    return start_transform<S, E>::call(
+        completion_transform<S, E>::call(std::forward<S>(source), environment),
+        environment);
+  }
+};
 
 template <class D, class Tag, class S, class... A>
 concept has_domain_application = requires(D &domain, S &&source, A &&...args) {
@@ -160,16 +232,13 @@ consteval bool domain_application_is_nothrow() {
 } // namespace detail
 
 template <sender S, detail::queryable E>
-constexpr decltype(auto)
-transform_sender(S &&source, const E &environment) noexcept(
-    noexcept(detail::start_transform<S, E>::call(
-        detail::completion_transform<S, E>::call(std::forward<S>(source),
-                                                 environment),
-        environment))) {
-  return detail::start_transform<S, E>::call(
-      detail::completion_transform<S, E>::call(std::forward<S>(source),
-                                               environment),
-      environment);
+  requires detail::sender_transformation<S, E>::valid
+constexpr auto transform_sender(S &&source, const E &environment) noexcept(
+    noexcept(detail::sender_transformation<S, E>::call(std::forward<S>(source),
+                                                       environment))) ->
+    typename detail::sender_transformation<S, E>::type {
+  return detail::sender_transformation<S, E>::call(std::forward<S>(source),
+                                                   environment);
 }
 
 template <class D, class Tag, sender S, class... A>
