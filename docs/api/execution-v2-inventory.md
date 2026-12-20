@@ -41,7 +41,7 @@ the migration evidence. [Pinned source](https://github.com/cplusplus/draft/blob/
 | exec.snd.concepts | `sender_tag`, `enable_sender`, `sender`, `sender_in`, `dependent_sender` | detail/execution/protocol.hpp | P02 opaque sender and P15 invalid and dependent senders | P01 external sender | Partial | Inferred awaitables and profile-dependent exception discovery. See [Signature discovery profiles](#signature-discovery-profiles) and [Awaitable discovery](#awaitable-discovery). |
 | exec.snd.concepts | `value_types_of_t`, `error_types_of_t`, `sends_stopped` | detail/execution/protocol.hpp | P02 exact alternatives, P15 empty versus empty tuple | P05 matching channels | Partial across profiles | See [Signature discovery profiles](#signature-discovery-profiles). |
 | exec.snd.concepts | `tag_of_t` | detail/execution/scheduler.hpp | P14 expression, aggregate and opaque tags | P14 routing | Implemented on GCC and Clang | Structured-binding packs cover aggregate tags, including inherited and reference members. The available frontend binding-size query rejects anonymous unions and members in multiple classes before domain discovery. Compilers without the query use ordinary aggregate binding and may diagnose such a sender during instantiation. |
-| exec.snd.transform | `transform_sender` | detail/execution/domains.hpp | P14 transformed categories and invalid transforms | P14 fixed point order | Partial | Custom completion and start domain ordering covered. Cross-product of all adaptor attributes is open. |
+| exec.snd.transform | `transform_sender` | detail/execution/domains.hpp | P14 transformed categories, exception specifications and rejected recursive transforms | P14 fixed point order | Partial | See [Domain transformation diagnostic boundary](#domain-transformation-diagnostic-boundary). Cross-product of all adaptor attributes is open. |
 | exec.snd.apply | `apply_sender` | detail/execution/domains.hpp | P14 default/custom dispatch and unavailable application | P05 wait dispatch | Implemented | — |
 | exec.getcomplsigs | `get_completion_signatures`, `completion_signatures_of_t` | detail/execution/protocol.hpp | P15 explicit or absent environment, malformed result and cv/ref | P14 no execution on inspection | Partial | Static customization precedes inferred awaitable signatures. See [Signature discovery profiles](#signature-discovery-profiles) and [Awaitable discovery](#awaitable-discovery). |
 | exec.connect | `connect_t`, `connect`, `connect_result_t` | detail/execution/protocol.hpp | P02 exception consistency and P03 invalid connection | P01 external sender and P04 lifetime | Partial for inferred awaitables | Awaitable operations own frames and terminal entry may destroy them. See [Awaitable discovery](#awaitable-discovery). |
@@ -113,14 +113,71 @@ The C++23 portable profile retains its previous discovery semantics.
 - Cases 4 and 14 distinguish exception-only dependency. Strict case 9
   checks the rejected expression's type. The installed consumer rejects
   direct and relayed failures and an invalid alias (10–12 and 15).
-- Case 13 produced hard diagnostics for a non-sender domain result on both
-  compilers. Recursive invalid transforms and errors inside unconstrained
-  function bodies can escape substitution checks. The awaitable limitations
-  below remain open.
+- Case 13 now rejects a non-sender domain result in dependent signature
+  and connection probes. See the boundary and qualification matrix below.
 
 See [C++26 signature discovery](execution-v2.md#c26-signature-discovery)
 for the ordering policies and the compatibility limits on unevaluated
 results and constexpr exceptions.
+
+## Domain transformation diagnostic boundary
+
+On baseline `a792f81d6ce04e8d4ee258730498bd2bd9e7dd53`, both compilers
+diagnosed case 13 inside the library while computing the exception
+specification for a fallback step on `int`. P14/P15 now establish the
+viability of the completion and start chains before computing their library
+exception specifications. Each step selects the customization by expression
+well-formedness. An absent, deleted, or constrained-out customization can
+fall back. A selected customization that produces an invalid result ends
+the chain without retrying the default.
+
+N5050 [exec.snd.transform]/3–5 defines selection, recursion and the
+exception specification from the final expression. The clause gives no
+general sender-result mandate or semantic requirement for every intermediate.
+In case 13 the selected `int` leaves no viable next call, and a `void`
+result cannot serve as a next call argument. Sched-Flow checks each
+intermediate's unqualified type against `sender` before further lookup.
+This rejects even a chain whose custom domain could consume a non-sender
+intermediate. The distinct compatibility mandate in
+[exec.domain.indeterminate]/2 still diagnoses a mismatched domain.
+[Pinned N5050 execution wording](https://github.com/cplusplus/draft/blob/8ab1a9b574d97fea3809a2885c7f41f5d60b93f6/source/exec.tex)
+
+A direct invalid call diagnoses the unavailable overload. In a dependent
+probe, an invalid chain makes the transformation unavailable and routes
+explicit-environment signature discovery through its existing profile
+failure path. Genuine empty signatures remain valid. Environment-free
+discovery and exception-only dependency retain their profile policies.
+A user's unconstrained deduced-return body or invalid dependent
+`noexcept` can still require a diagnostic when instantiated. The
+immediate-context rules exclude separately instantiated constructs and
+leave exception specifications outside the deduction substitution loci.
+[Pinned N5050 deduction wording](https://github.com/cplusplus/draft/blob/8ab1a9b574d97fea3809a2885c7f41f5d60b93f6/source/templates.tex)
+· [Pinned N5050 exception specification wording](https://github.com/cplusplus/draft/blob/8ab1a9b574d97fea3809a2885c7f41f5d60b93f6/source/exceptions.tex)
+
+The fixed-point comparison ignores cv-qualification of expression types
+and preserves the selected result category. Completion-domain lookup
+follows each changed sender type and the start domain follows the receiver
+environment throughout. The supported prvalue return paths retain elision.
+An intermediate prvalue forwarded through the existing recursion reaches a
+later by-value customization as an xvalue, so that customization can incur a
+move compared with the literal N5050 nested expression. An immovable object
+type does not satisfy the sender move-construction requirement.
+
+| Linux toolchain | Portable C++23 | Portable C++26 | Strict C++26 | Clang-compat C++26 |
+| --- | --- | --- | --- | --- |
+| GCC 16.2.1 / libstdc++ | Pass | Pass | Pass | N/A · requires Clang/libc++ |
+| Clang 23.1.7 / libc++ | Pass | Pass | N/A · strict capability probe fails | Pass |
+
+Each passing cell covers the differential probes against source headers and
+an installed package consumed through `find_package`. Case 13 and the
+combined P14/P15 dependent probes failed on the baseline and passed on the
+candidate. Separate translation units retained the expected direct-call,
+user-body, user-`noexcept` and indeterminate-mandate diagnostics. The full
+GCC and Clang portable suites passed 94 tests each. The GCC strict and
+Clang-compat suites passed 91 each, including installed consumers. The
+portable suites exercised supported mixed-language use and profile
+mismatch rejection. Other platforms and toolchains were not qualified
+by this run.
 
 ## Awaitable discovery
 
