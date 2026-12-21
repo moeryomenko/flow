@@ -62,16 +62,32 @@ original request. The verifier then needs actual captured bytes and native
 replay, keyed by the exact cell, arm and slot. The metric registry checks
 metric observations and populations against the independently pinned plan.
 
-The current `native_evidence.validate` entry point accepts synthetic signed
-metadata. Its native family adapters can check captured evidence within
-their documented limits. Real custody and the integrated real replay handoff
-still require implementation and independent approval. Keep the synthetic
-entry point scoped to synthetic metadata. Accept a real intake only after
-an independently authenticated real request, matching run journal and sealed
-evidence index, full native replay with event-loss checks and an independently
-recomputed metric record. Exercise rejection of synthetic input, a different
-revision, an arm or slot swap, missing observations, event loss, and either
-missing role decision. Preserve unresolved observations as missing.
+The `native_evidence.validate` entry point continues to accept synthetic
+signed metadata. The offline successor entry point is `readiness.inspect`.
+It verifies real-mode metadata, a separately pinned journal and accepted
+evidence index with existing validators. It then invokes native replay and
+checks the submitted score against the recomputed outcomes. An independent
+inspection host supplies the store verifier, custody verifier, process
+observations and capture bindings. Operational custody and provisioning those
+verifiers require separate approval.
+
+A trusted runner can call `readiness.main(argv, trusted_inputs=...)` with
+independently provisioned inputs. Running the module without those inputs
+produces a blocked report. For example:
+
+```sh
+python3 -B benchmarks/release_successor/readiness.py \
+  --phase calibration --scope pre-capture
+```
+
+In post-capture mode, `release-capture-journal-v1` is a read-only snapshot
+with `store_id`, `phase`, `request_sha256`, `evidence_index_sha256` and
+`attempts`. Each attempt carries its zero-based `ordinal`, `family`,
+`case`, `load`, `slot_id` and ordered `arms`. An arm carries its label in
+`arm`, positive `start_sequence` and `finish_sequence`, the ordered
+`effective_block_sha256` commitments and its `capture_sha256`. Only unused
+reserves have an empty arm list. A missing capture keeps the result blocked.
+The snapshot and its pin come from the independent custodian.
 
 For each fixed/candidate cell, pass the independently supplied plan digest
 with the sealed `paired-score-plan-v1` and `paired-score-receipts-v1` files.
@@ -119,9 +135,12 @@ its output, report PERF-01 and G4 as unresolved.
 
 The Linux qualification amendment changes the source specification digest.
 Keep the v2 preflight, manifest and methodology on their historical spec
-binding. For real data, submit a separately versioned successor procedure
-with the amended digest and require owner and custodian approval before
-freezing its phase manifests. Record the actual kernel release, build and
+binding. For real data, require an independently pinned
+`release-spec-binding-v1` with `v2_manifest_sha256`,
+`v2_preflight_sha256`, `frozen_spec_sha256` and `spec_sha256` for the
+amended specification. The v2 build receipt continues to identify the
+historical specification. Require owner and custodian approval before
+freezing the successor phase manifests. Record the actual kernel release, build and
 capabilities in each reservation and paired run. A functional result from
 another 7.3 patch release cannot be substituted for an authorized lab
 observation. Retain the existing metrics, thresholds, order and sample sizes.

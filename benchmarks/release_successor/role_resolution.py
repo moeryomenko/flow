@@ -26,6 +26,12 @@ import qualification
 import scoring
 
 _DIGEST = re.compile(r"[0-9a-f]{64}\Z")
+
+
+class MissingRole(ValueError):
+    """A required role is absent from the transport."""
+
+
 _SINGLETONS = frozenset(
     (
         "v2-manifest",
@@ -237,8 +243,13 @@ class RoleResolver:
         roles = list(roles)
         for role in roles:
             _role(role)
-        if len(set(roles)) != len(roles) or set(roles) != set(self._entries):
+        if len(set(roles)) != len(roles) or set(self._entries) - set(roles):
             raise ValueError("role set mismatch")
+        missing = set(roles) - set(self._entries)
+        if missing:
+            raise MissingRole(
+                "role set mismatch: missing " + ", ".join(sorted(missing))
+            )
 
     def require_phase_roles(self, *, phase, scope, cells):
         """Check exact role coverage without opening mapped objects."""
@@ -266,7 +277,9 @@ class RoleResolver:
         ):
             raise ValueError("invalid independent pin")
         entry = self._entries.get(role)
-        if entry is None or entry[0] != expected_sha256:
+        if entry is None:
+            raise MissingRole(f"role missing: {role}")
+        if entry[0] != expected_sha256:
             raise ValueError("role missing or pin mismatch")
         with self._lock:
             data = self._read_snapshot_locked(
@@ -931,6 +944,7 @@ class RoleResolver:
         scorer=None,
         independent_build=None,
         binding=None,
+        require_v4=False,
     ):
         """Resolve and validate one cell's signed qualification bindings.
 
@@ -978,6 +992,8 @@ class RoleResolver:
                 cell_role("qualification", *cell_identity), req["qualification_sha256"]
             )
             qual = authority._parse(qbytes)
+            if require_v4 and qual.get("format") != "release-qualification-v4":
+                raise ValueError("successor requires v4 qualification")
             report = self.read(
                 cell_role("calibration-report", *cell_identity),
                 qual["calibration_evidence_sha256"],
