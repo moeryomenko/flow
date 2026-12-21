@@ -330,7 +330,9 @@ class CompositionTests(unittest.TestCase):
                 "reserve": [],
             }
 
-        with patch.object(composition, "_check"), patch.object(
+        with patch.object(
+            composition, "_check", return_value=({}, {0, 1})
+        ), patch.object(
             composition.scoring, "validate_phase_manifest", return_value=[]
         ), patch.object(
             composition.build_receipt, "validate_build_receipt", return_value=receipt

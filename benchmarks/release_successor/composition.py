@@ -150,7 +150,7 @@ def validate_real_metadata(
     manifest = request.parse(inputs["manifest_bytes"])
     if manifest.get("v2_manifest_sha256") != trust["v2_manifest_sha256"]:
         raise ValueError("phase manifest v2 pin mismatch")
-    _check(**inputs, expected_mode="real")
+    _, primary = _check(**inputs, expected_mode="real")
     v2 = request.parse(v2_manifest_bytes)
     reasons = scoring.validate_phase_manifest(
         manifest,
@@ -209,6 +209,7 @@ def validate_real_metadata(
                     != artifact_scope["binaries"][role]
                 ):
                     raise ValueError("arm binary role mismatch")
+    return inputs["request_bytes"], primary, verified_build
 
 
 def claim_synthetic(db, **inputs):

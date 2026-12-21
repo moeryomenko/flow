@@ -293,6 +293,7 @@ class RoleResolver:
         trusted_preflight,
         trusted_checkout,
         binding=None,
+        scope="pre-capture",
     ):
         """Validate role-resolved pre-capture metadata on the trusted host.
 
@@ -303,9 +304,10 @@ class RoleResolver:
         bytes only and does not authenticate the injected module identity.
         Qualification, custody and operational authorization remain separate.
         """
-        self.require_phase_roles(
-            phase=expected_phase, scope="pre-capture", cells=expected_cells
-        )
+        roles = required_phase_roles(expected_phase, scope, expected_cells)
+        if scope == "post-capture":
+            roles += ("network-observation-index",)
+        self.require_roles(roles)
         signed, owner, custodian = self.load_signed_root(
             trust_bytes,
             expected_trust_sha256,
@@ -353,7 +355,7 @@ class RoleResolver:
             )
             for identity, cell in zip(expected_cells, cells, strict=True)
         }
-        composition.validate_real_metadata(
+        return composition.validate_real_metadata(
             trust_bytes=trust_bytes,
             expected_trust_sha256=expected_trust_sha256,
             owner_bytes=owner,
@@ -1411,6 +1413,7 @@ class RoleResolver:
         expected_lab_conditions_sha256=None,
         trusted_custody_verifier=None,
         population_audit=False,
+        expected_evidence_index_sha256=None,
     ):
         """Replay authenticated indexed cells as ordered v1 diagnostic reports.
 
@@ -1442,6 +1445,11 @@ class RoleResolver:
             expected_original_request_sha256=expected_original_request_sha256,
             expected_cells=expected_cells,
         )
+        if (
+            expected_evidence_index_sha256 is not None
+            and request.sha(accepted[5]) != expected_evidence_index_sha256
+        ):
+            raise ValueError("replay evidence differs from the verified journal")
         verified_scopes = None
         if needs_custody:
             verified_scopes = self._verify_network_custody(
