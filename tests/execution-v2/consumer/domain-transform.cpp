@@ -166,6 +166,10 @@ static_assert(ex::sender_in<decltype(ex::when_all(good{}, good{})), sig::E>);
 static_assert(connectable<decltype(ex::just(42)), sig::E>);
 
 static_assert(!transformable<good, start_env<bad_start<int>>>);
+static_assert(
+    std::same_as<decltype(ex::default_domain::transform_sender(
+                     ex::start_t{}, good{}, start_env<bad_start<int>>{})),
+                 good>);
 static_assert(!transformable<good, start_env<bad_start<void>>>);
 static_assert(sig::unusable<good, start_env<bad_start<int>>>);
 static_assert(sig::unusable<good, start_env<bad_start<void>>>);
@@ -184,6 +188,46 @@ static_assert(
 static_assert(
     sig::unusable<decltype(ex::when_all(rejected{}, good{})), sig::E>);
 static_assert(!connectable<rejected, sig::E>);
+
+template <class Result> struct fixed_point_domain {
+  constexpr Result transform_sender(ex::start_t, good &&,
+                                    const auto &environment) const noexcept {
+    ++environment.calls;
+    return static_cast<Result>(environment.value);
+  }
+};
+
+template <class Result> struct fixed_point_environment {
+  good &value;
+  int &calls;
+
+  constexpr fixed_point_domain<Result> query(ex::get_domain_t) const noexcept {
+    return {};
+  }
+};
+
+template <class Result> constexpr bool check_fixed_point() {
+  good value;
+
+  int calls = 0;
+  const fixed_point_environment<Result> environment{value, calls};
+
+  static_assert(
+      std::same_as<decltype(ex::transform_sender(good{}, environment)),
+                   Result>);
+  if constexpr (std::is_reference_v<Result>) {
+    auto &&result = ex::transform_sender(good{}, environment);
+    return &result == &value && calls == 1;
+  } else {
+    (void)ex::transform_sender(good{}, environment);
+    return calls == 1;
+  }
+}
+
+static_assert(check_fixed_point<good &>());
+static_assert(check_fixed_point<const good &>());
+static_assert(check_fixed_point<good &&>());
+static_assert(check_fixed_point<good>());
 
 struct recover_completion;
 
