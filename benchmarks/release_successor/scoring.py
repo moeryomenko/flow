@@ -61,7 +61,9 @@ def _same(a, b):
         return False
 
 
-def validate_phase_manifest(manifest, v2_manifest, v2_sha256, phase, expected_cells):
+def validate_phase_manifest(
+    manifest, v2_manifest, v2_sha256, phase, expected_cells, *, binding=None
+):
     """Return validation reasons; an empty list is not a score or qualification.
 
     expected_cells must be the independently derived ordered v2 matrix, including
@@ -86,13 +88,22 @@ def validate_phase_manifest(manifest, v2_manifest, v2_sha256, phase, expected_ce
         manifest["quality"], v2_manifest.get("quality")
     ):
         reasons.append("v2 quality thresholds differ")
-    for key in ("methodology_sha256", "spec_sha256"):
+    if not isinstance(v2_manifest, dict):
+        return reasons + ["invalid v2 manifest"]
+    if not _digest(manifest["methodology_sha256"]) or manifest[
+        "methodology_sha256"
+    ] != v2_manifest.get("methodology_sha256"):
+        reasons.append("methodology_sha256 differs from v2")
+    expected_spec = v2_manifest.get("spec_sha256")
+    if binding is not None:
         if (
-            not _digest(manifest[key])
-            or not isinstance(v2_manifest, dict)
-            or manifest[key] != v2_manifest.get(key)
+            binding.v2_manifest_sha256 != v2_sha256
+            or binding.frozen_spec_sha256 != expected_spec
         ):
-            reasons.append(f"{key} differs from v2")
+            reasons.append("successor binding differs from v2")
+        expected_spec = binding.spec_sha256
+    if not _digest(manifest["spec_sha256"]) or manifest["spec_sha256"] != expected_spec:
+        reasons.append("spec_sha256 differs from the selected specification")
     for key in ("candidate_revision", "candidate_tree"):
         if (
             not isinstance(manifest[key], str)

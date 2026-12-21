@@ -292,6 +292,7 @@ class RoleResolver:
         arm_binary_roles,
         trusted_preflight,
         trusted_checkout,
+        binding=None,
     ):
         """Validate role-resolved pre-capture metadata on the trusted host.
 
@@ -319,7 +320,12 @@ class RoleResolver:
         v2_bytes = self.read("v2-manifest", trust["v2_manifest_sha256"])
         v2 = authority._parse(v2_bytes)
         reasons = scoring.validate_phase_manifest(
-            manifest, v2, trust["v2_manifest_sha256"], expected_phase, expected_cells
+            manifest,
+            v2,
+            trust["v2_manifest_sha256"],
+            expected_phase,
+            expected_cells,
+            binding=binding,
         )
         if reasons:
             raise ValueError(f"invalid phase manifest: {reasons}")
@@ -376,6 +382,7 @@ class RoleResolver:
             arm_binary_roles=arm_binary_roles,
             trusted_preflight=trusted_preflight,
             trusted_checkout=trusted_checkout,
+            **({"binding": binding} if binding is not None else {}),
         )
 
     def validate_report_bindings(
@@ -921,6 +928,7 @@ class RoleResolver:
         verified_artifact_scope,
         scorer=None,
         independent_build=None,
+        binding=None,
     ):
         """Resolve and validate one cell's signed qualification bindings.
 
@@ -1006,6 +1014,7 @@ class RoleResolver:
             scorer=scorer,
             plan_bytes=plan,
             independent_build=independent_build,
+            **({"binding": binding} if binding is not None else {}),
         )
 
     def validate_evidence_acceptance(

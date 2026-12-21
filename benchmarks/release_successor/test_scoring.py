@@ -8,6 +8,7 @@ from pathlib import Path
 import unittest
 
 import scoring
+from spec_binding import SpecBinding
 
 
 class PhaseManifestTests(unittest.TestCase):
@@ -51,6 +52,22 @@ class PhaseManifestTests(unittest.TestCase):
 
     def test_complete_ordered_manifest(self):
         self.assertEqual(self.reasons(), [])
+
+    def test_successor_binding_preserves_phase_and_thresholds(self):
+        amended = "d" * 64
+        binding = SpecBinding(self.sha, "e" * 64, self.sha, amended)
+        self.manifest["spec_sha256"] = amended
+        self.assertTrue(self.reasons())
+
+        def reasons(phase):
+            return scoring.validate_phase_manifest(
+                self.manifest, self.v2, self.sha, phase, self.expected, binding=binding
+            )
+
+        self.assertEqual(reasons("calibration"), [])
+        self.assertTrue(reasons("held-out"))
+        self.manifest["quality"]["calibration_pairs"] = 5
+        self.assertTrue(reasons("calibration"))
 
     def test_missing_and_reordered_cells(self):
         self.manifest["cells"].pop()

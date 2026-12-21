@@ -60,6 +60,7 @@ def validate_build_receipt(
     *,
     trusted_preflight,
     trusted_checkout,
+    binding=None,
 ):
     """Validate exact independently pinned bytes and inspect on a trusted host.
 
@@ -74,6 +75,14 @@ def validate_build_receipt(
     _pinned(receipt_bytes, receipt_pin, "build receipt")
     _pinned(v2_manifest_bytes, v2_manifest_pin, "v2 manifest")
     _pinned(spec_bytes, spec_pin, "spec")
+    frozen_spec_pin = spec_pin
+    if binding is not None:
+        if (
+            binding.v2_manifest_sha256 != v2_manifest_pin
+            or binding.spec_sha256 != spec_pin
+        ):
+            raise ValueError("successor build binding mismatch")
+        frozen_spec_pin = binding.frozen_spec_sha256
     receipt = _parse(receipt_bytes)
     if not isinstance(receipt, dict) or set(receipt) != {
         "revision",
@@ -106,7 +115,7 @@ def validate_build_receipt(
         or phase_manifest.get("v2_manifest_sha256") != v2_manifest_pin
         or phase_manifest.get("spec_sha256") != spec_pin
         or receipt["manifest_sha256"] != v2_manifest_pin
-        or files["frozen-spec"]["sha256"] != spec_pin
+        or files["frozen-spec"]["sha256"] != frozen_spec_pin
     ):
         raise ValueError("manifest or spec binding mismatch")
     if (

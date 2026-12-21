@@ -32,6 +32,7 @@ def validate(
     scorer=None,
     plan_bytes=None,
     independent_build=None,
+    binding=None,
 ):
     """Raise ValueError on an invalid binding; return no qualification verdict.
 
@@ -98,9 +99,14 @@ def validate(
         "v2 manifest pin mismatch",
     )
     v2_hash = authority._sha(v2_manifest_bytes)
+    if (
+        binding is not None
+        and binding.v2_preflight_sha256 != trust["v2_preflight_sha256"]
+    ):
+        raise ValueError("successor qualification preflight mismatch")
     for phase, manifest in (("held-out", held), ("calibration", calibration)):
         reasons = scoring.validate_phase_manifest(
-            manifest, v2, v2_hash, phase, expected_cells
+            manifest, v2, v2_hash, phase, expected_cells, binding=binding
         )
         require(not reasons, f"invalid {phase} manifest: {reasons}")
         require(

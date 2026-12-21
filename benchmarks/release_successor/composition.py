@@ -112,6 +112,7 @@ def validate_real_metadata(
     arm_binary_roles,
     trusted_preflight,
     trusted_checkout,
+    binding=None,
     **inputs,
 ):
     """Check real-designated metadata only; never claim, dispatch, or report readiness.
@@ -142,6 +143,10 @@ def validate_real_metadata(
         raise ValueError("independently designated real key mismatch")
     if request.sha(v2_manifest_bytes) != trust.get("v2_manifest_sha256"):
         raise ValueError("v2 manifest pin mismatch")
+    if binding is not None and binding.v2_preflight_sha256 != trust.get(
+        "v2_preflight_sha256"
+    ):
+        raise ValueError("successor preflight pin mismatch")
     manifest = request.parse(inputs["manifest_bytes"])
     if manifest.get("v2_manifest_sha256") != trust["v2_manifest_sha256"]:
         raise ValueError("phase manifest v2 pin mismatch")
@@ -153,6 +158,7 @@ def validate_real_metadata(
         trust["v2_manifest_sha256"],
         inputs["expected_phase"],
         expected_cells,
+        binding=binding,
     )
     if reasons:
         raise ValueError(f"invalid phase manifest: {reasons}")
@@ -167,6 +173,7 @@ def validate_real_metadata(
         artifact_scope,
         trusted_preflight=trusted_preflight,
         trusted_checkout=trusted_checkout,
+        binding=binding,
     )
     verified_build = {
         key: receipt[key] for key in ("revision", "tree", "manifest_sha256")
