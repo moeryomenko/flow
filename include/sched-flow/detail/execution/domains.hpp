@@ -112,51 +112,102 @@ template <class Tag, class Domain, class S, class E>
 using domain_transform_result_t = typename domain_transform_result<
     Tag, selected_transform_domain_t<Tag, Domain, S, E>, S, E>::type;
 
-template <class Tag, class Domain, class S, class E> struct transformation {
-  static constexpr bool valid = false;
+template <class S, class Next>
+inline constexpr bool transform_fixed_point =
+    std::same_as<std::remove_cvref_t<S>, std::remove_cvref_t<Next>>;
+
+template <class Domain, class S> struct transform_state {};
+
+template <class... States> struct transform_history {
+  template <class State>
+  static constexpr bool contains = (std::same_as<State, States> || ...);
+
+  template <class State> using append = transform_history<States..., State>;
 };
 
-template <class Tag, class Domain, class S, class E, class Next>
+enum class transform_failure { unavailable_step, void_result, cycle };
+
+template <transform_failure Reason> struct unavailable_transform {
+  static constexpr auto failure = Reason;
+};
+
+template <class Tag, class Domain, class S, class E,
+          class History = transform_history<>>
+struct transformation;
+
+template <class E>
+using start_domain_t =
+    std::decay_t<decltype(get_domain(std::declval<const E &>()))>;
+
+// Completion and start share a continuation so a temporary from a completion
+// step remains alive while the start phase consumes its result.
+template <class Tag, class Domain, class S, class E, class History>
 consteval auto transformation_continuation() {
-  if constexpr (std::same_as<std::remove_cvref_t<S>,
-                             std::remove_cvref_t<Next>>) {
-    return std::type_identity<std::type_identity<Next>>{};
-  } else if constexpr (std::same_as<Tag, start_t>) {
-    return std::type_identity<transformation<Tag, Domain, Next, E>>{};
-  } else {
+  using State = transform_state<Domain, S>;
+  if constexpr (History::template contains<State>) {
     return std::type_identity<
-        transformation<Tag, completion_domain_t<Next, E>, Next, E>>{};
+        unavailable_transform<transform_failure::cycle>>{};
+  } else if constexpr (!requires {
+                         typename domain_transform_result_t<Tag, Domain, S, E>;
+                       }) {
+    return std::type_identity<
+        unavailable_transform<transform_failure::unavailable_step>>{};
+  } else {
+    using Next = domain_transform_result_t<Tag, Domain, S, E>;
+
+    using Visited = typename History::template append<State>;
+    if constexpr (std::is_void_v<Next>) {
+      return std::type_identity<
+          unavailable_transform<transform_failure::void_result>>{};
+    } else if constexpr (transform_fixed_point<S, Next>) {
+      if constexpr (std::same_as<Tag, start_t>) {
+        return std::type_identity<std::type_identity<Next>>{};
+      } else {
+        return std::type_identity<
+            transformation<start_t, start_domain_t<E>, Next, E>>{};
+      }
+    } else if constexpr (std::same_as<Tag, start_t>) {
+      return std::type_identity<
+          transformation<Tag, Domain, Next, E, Visited>>{};
+    } else {
+      return std::type_identity<transformation<
+          Tag, completion_domain_t<Next, E>, Next, E, Visited>>{};
+    }
   }
 }
 
-template <class Tag, class Domain, class S, class E>
+template <class Tag, class Domain, class S, class E, class History>
 using transformation_continuation_t =
-    typename decltype(transformation_continuation<
-                      Tag, Domain, S, E,
-                      domain_transform_result_t<Tag, Domain, S, E>>())::type;
+    typename decltype(transformation_continuation<Tag, Domain, S, E,
+                                                  History>())::type;
 
-template <class Tag, class Domain, class S, class E>
+template <class Tag, class Domain, class S, class E, class History>
+struct transformation {
+  static constexpr bool valid = false;
+  static constexpr auto failure =
+      transformation_continuation_t<Tag, Domain, S, E, History>::failure;
+};
+
+template <class Tag, class Domain, class S, class E, class History>
   requires requires {
-    typename domain_transform_result_t<Tag, Domain, S, E>;
-  } &&
-           sender<std::remove_cvref_t<
-               domain_transform_result_t<Tag, Domain, S, E>>> &&
-           requires {
-             typename transformation_continuation_t<Tag, Domain, S, E>::type;
-           }
-struct transformation<Tag, Domain, S, E> {
+    typename transformation_continuation_t<Tag, Domain, S, E, History>::type;
+  }
+struct transformation<Tag, Domain, S, E, History> {
   using next = domain_transform_result_t<Tag, Domain, S, E>;
-  using continuation = transformation_continuation_t<Tag, Domain, S, E>;
+  using continuation =
+      transformation_continuation_t<Tag, Domain, S, E, History>;
   using type = typename continuation::type;
   static constexpr bool valid = true;
 
 private:
   using selected_domain = selected_transform_domain_t<Tag, Domain, S, E>;
-  static constexpr bool fixed_point =
-      std::same_as<std::remove_cvref_t<S>, std::remove_cvref_t<next>>;
+  static constexpr bool terminal =
+      std::same_as<Tag, start_t> && transform_fixed_point<S, next>;
 
+  // Match evaluation: subsequent calls receive the forwarded result. In
+  // particular, a class prvalue reaches a by-value customization as an xvalue.
   static consteval bool is_nothrow() {
-    if constexpr (fixed_point) {
+    if constexpr (terminal) {
       return noexcept(selected_domain().transform_sender(
           Tag(), std::declval<S>(), std::declval<const E &>()));
     } else {
@@ -171,7 +222,7 @@ public:
   static constexpr auto call(S &&source,
                              const E &environment) noexcept(is_nothrow())
       -> type {
-    if constexpr (fixed_point) {
+    if constexpr (terminal) {
       return selected_domain().transform_sender(Tag(), std::forward<S>(source),
                                                 environment);
     } else {
@@ -184,34 +235,8 @@ public:
 };
 
 template <class S, class E>
-using completion_transform =
-    transformation<set_value_t, completion_domain_t<S, E>, S, E>;
-
-template <class S, class E>
-using start_transform =
-    transformation<start_t, decltype(get_domain(std::declval<const E &>())),
-                   typename completion_transform<S, E>::type, E>;
-
-template <class S, class E> struct sender_transformation {
-  static constexpr bool valid = false;
-};
-
-template <sender S, queryable E>
-  requires completion_transform<S, E>::valid && start_transform<S, E>::valid
-struct sender_transformation<S, E> {
-  using type = typename start_transform<S, E>::type;
-  static constexpr bool valid = true;
-
-  static constexpr auto call(S &&source, const E &environment) noexcept(
-      noexcept(start_transform<S, E>::call(
-          completion_transform<S, E>::call(std::forward<S>(source),
-                                           environment),
-          environment))) -> type {
-    return start_transform<S, E>::call(
-        completion_transform<S, E>::call(std::forward<S>(source), environment),
-        environment);
-  }
-};
+using sender_transformation =
+    transformation<set_value_t, completion_domain_t<S &&, E>, S &&, E>;
 
 template <class D, class Tag, class S, class... A>
 concept has_domain_application = requires(D &domain, S &&source, A &&...args) {
