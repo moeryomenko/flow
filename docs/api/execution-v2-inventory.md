@@ -135,10 +135,12 @@ N5050 [exec.snd.transform]/3–5 defines selection, recursion and the
 exception specification from the final expression. The clause gives no
 general sender-result mandate or semantic requirement for every intermediate.
 In case 13 the selected `int` leaves no viable next call, and a `void`
-result cannot serve as a next call argument. Sched-Flow checks each
-intermediate's unqualified type against `sender` before further lookup.
-This rejects even a chain whose custom domain could consume a non-sender
-intermediate. The distinct compatibility mandate in
+result cannot serve as a next call argument. Baseline `b77a61f` also
+checked each intermediate against `sender`, excluding otherwise valid
+custom chains. The current plan allows a non-sender argument when the
+next custom call accepts it. The default transform, tag lookup, and
+indeterminate transform retain their sender constraints. A scalar can
+terminate a chain at a custom fixed point. The compatibility mandate in
 [exec.domain.indeterminate]/2 still diagnoses a mismatched domain.
 [Pinned N5050 execution wording](https://github.com/cplusplus/draft/blob/8ab1a9b574d97fea3809a2885c7f41f5d60b93f6/source/exec.tex)
 
@@ -156,12 +158,23 @@ leave exception specifications outside the deduction substitution loci.
 
 The fixed-point comparison ignores cv-qualification of expression types
 and preserves the selected result category. Completion-domain lookup
-follows each changed sender type and the start domain follows the receiver
-environment throughout. The supported prvalue return paths retain elision.
-An intermediate prvalue forwarded through the existing recursion reaches a
-later by-value customization as an xvalue, so that customization can incur a
-move compared with the literal N5050 nested expression. An immovable object
-type does not satisfy the sender move-construction requirement.
+follows each changed source type and the start domain follows the receiver
+environment throughout. A repeated domain, source type, and source category
+within one phase makes the chain unavailable. Terminating chains have no
+library step limit.
+
+Completion now invokes the start continuation while completion temporaries
+are still alive. The recursion still forwards an intermediate through a
+reference, so a by-value customization receives an xvalue for a class
+prvalue. This can require a move or reject an immovable argument where the
+literal N5050 expression uses mandatory elision. The exception specification
+accounts for the calls and destruction performed by the forwarding evaluator.
+Observable domain-construction order and by-value parameter destruction
+timing can also differ from the literal nested expression. These are open
+expression-equivalence issues.
+
+The following table and counts record the diagnostic repair through
+`b77a61f`.
 
 | Linux toolchain | Portable C++23 | Portable C++26 | Strict C++26 | Clang-compat C++26 |
 | --- | --- | --- | --- | --- |
