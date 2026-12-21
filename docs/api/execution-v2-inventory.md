@@ -172,6 +172,7 @@ accounts for the calls and destruction performed by the forwarding evaluator.
 Observable domain-construction order and by-value parameter destruction
 timing can also differ from the literal nested expression. These are open
 expression-equivalence issues.
+[Internal N5050 wording draft](n5050-domain-transform-wording.md)
 
 The following table and counts record the diagnostic repair through
 `b77a61f`.
