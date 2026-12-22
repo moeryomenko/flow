@@ -64,6 +64,8 @@ metric observations and populations against the independently pinned plan.
 
 The `native_evidence.validate` entry point continues to accept synthetic
 signed metadata. The offline successor entry point is `readiness.inspect`.
+Use the [budgeted release contract](../release-successor-budgeted.md) and its
+independently pinned evidence policy for current release inspection.
 It verifies real-mode metadata, a separately pinned journal and accepted
 evidence index with existing validators. It then invokes native replay and
 checks the submitted score against the recomputed outcomes. An independent
@@ -79,6 +81,17 @@ produces a blocked report. For example:
 python3 -B benchmarks/release_successor/readiness.py \
   --phase calibration --scope pre-capture
 ```
+
+For an offline diagnostic over a selected set of cells, the trusted host
+sets `diagnostic=True` or invokes the entry point with `--diagnostic`. Omit
+`coverage`. The resolver reads the phase manifest using the digest from the
+independently pinned real trust record. Its ordered cells define the
+diagnostic scope. The role map supplies each role for exactly those cells.
+The host still supplies the same signatures, store verification, v4
+qualification for held-out cells, and post-capture evidence for that
+selection. A successful report has status `diagnostic`, lists the exact
+`diagnostic_cells`, and has `authorizes_run=false`. Full-phase inspection
+requires the complete planner coverage.
 
 In post-capture mode, `release-capture-journal-v1` is a read-only snapshot
 with `store_id`, `phase`, `request_sha256`, `evidence_index_sha256` and

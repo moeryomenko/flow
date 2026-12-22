@@ -62,13 +62,20 @@ def _same(a, b):
 
 
 def validate_phase_manifest(
-    manifest, v2_manifest, v2_sha256, phase, expected_cells, *, binding=None
+    manifest,
+    v2_manifest,
+    v2_sha256,
+    phase,
+    expected_cells,
+    *,
+    binding=None,
+    allow_partial=False,
 ):
     """Return validation reasons; an empty list is not a score or qualification.
 
-    expected_cells must be the independently derived ordered v2 matrix, including
-    all nine families. Callers must establish its provenance and verify all bytes.
-    No caller-supplied matrix can establish missing release geometry.
+    For release checks, expected_cells is the independently derived ordered
+    matrix covering all nine families. Offline diagnostic callers may validate
+    a pinned subset of known families. Callers authenticate the ordered cells.
     """
     reasons = []
     if phase not in ("calibration", "held-out"):
@@ -117,8 +124,12 @@ def validate_phase_manifest(
             for item in expected
         ):
             raise ValueError
-        if len(set(expected)) != len(expected) or {item[0] for item in expected} != set(
-            FAMILIES
+        families = {item[0] for item in expected}
+        if (
+            not families
+            or not families.issubset(FAMILIES)
+            or (allow_partial is not True and families != set(FAMILIES))
+            or len(set(expected)) != len(expected)
         ):
             raise ValueError
     except (TypeError, ValueError):
@@ -152,7 +163,11 @@ def validate_phase_manifest(
             if not _digest(cell[name]):
                 reasons.append(f"cell {index}: invalid {name}")
     if actual != expected:
-        reasons.append("cell order or coverage differs from the v2 matrix")
+        reasons.append(
+            "cell order or coverage differs from the pinned diagnostic selection"
+            if allow_partial is True
+            else "cell order or coverage differs from the v2 matrix"
+        )
     return reasons
 
 
@@ -179,13 +194,17 @@ _INDEPENDENCE = {
 }
 
 
-def validate_qualification(qualification, cell, *, scorer=None, plan=None):
+def validate_qualification(
+    qualification, cell, *, scorer=None, plan=None, budgeted=False
+):
     """Check qualification structure and cell bindings, not its authority or truth."""
     if (
         isinstance(qualification, dict)
         and qualification.get("format") == "release-qualification-v4"
     ):
-        return _validate_registry_qualification(qualification, cell, scorer, plan)
+        return _validate_registry_qualification(
+            qualification, cell, scorer, plan, budgeted
+        )
     if not isinstance(qualification, dict) or set(qualification) != _QUALIFICATION_KEYS:
         return ["invalid qualification fields"]
     reasons = _qualification_bindings(qualification, cell)
@@ -248,7 +267,7 @@ def _qualification_bindings(qualification, cell):
     return reasons
 
 
-def _validate_registry_qualification(qualification, cell, scorer, plan):
+def _validate_registry_qualification(qualification, cell, scorer, plan, budgeted):
     """Fail closed unless a trusted caller supplies the independently bound plan."""
     import metric_registry
 
@@ -261,7 +280,9 @@ def _validate_registry_qualification(qualification, cell, scorer, plan):
     reasons = _qualification_bindings(qualification, cell)
     if not isinstance(cell, dict):
         return reasons
-    if qualification["metric_registry"] != metric_registry.VERSION:
+    if qualification["metric_registry"] != (
+        metric_registry.BUDGETED_VERSION if budgeted else metric_registry.VERSION
+    ):
         reasons.append("unsupported metric registry")
     try:
         if scorer is None or plan is None:
@@ -275,7 +296,7 @@ def _validate_registry_qualification(qualification, cell, scorer, plan):
             raise ValueError("plan geometry mismatch")
         if not _same(plan["settings"], cell["controls"]):
             raise ValueError("plan controls mismatch")
-        expected = metric_registry.derive(scorer, plan)
+        expected = metric_registry.derive(scorer, plan, budgeted=budgeted)
         if not _same(qualification["metric_requirements"], expected):
             reasons.append("metric requirements differ from registry")
     except (AttributeError, KeyError, TypeError, ValueError, IndexError):
@@ -335,6 +356,7 @@ def validate_score_plan(
     build,
     *,
     synthetic_test=False,
+    independent_effective_blocks=None,
 ):
     """Validate pinned plan bytes and return the frozen scorer input.
 
@@ -344,6 +366,8 @@ def validate_score_plan(
     qualification; passing this function does not establish them.
     """
     from decimal import Decimal
+
+    import smt_score
 
     if (
         type(plan_bytes) is not bytes
@@ -367,10 +391,14 @@ def validate_score_plan(
         plan["absolute"] = scorer.decode_json(plan_bytes, parse_float=Decimal)[
             "absolute"
         ]
-        scorer.validate_plan(plan)
-        adapter = "synthetic-blocks" if synthetic_test else "native-blocks"
-        if plan["adapter"] != adapter:
-            raise ValueError("unsupported release score adapter")
+        smt = plan["adapter"] == smt_score.ADAPTER
+        if synthetic_test or not smt:
+            scorer.validate_plan(plan)
+            adapter = "synthetic-blocks" if synthetic_test else "native-blocks"
+            if plan["adapter"] != adapter:
+                raise ValueError("unsupported release score adapter")
+        if not synthetic_test and (expected_cell[0] == "saturated-smt") != smt:
+            raise ValueError("SMT cell and adapter mismatch")
         for key in ("case", "load", "classes", "objective"):
             if not _same(plan[key], cell[key]):
                 raise ValueError(f"score plan {key} mismatch")
@@ -398,6 +426,14 @@ def validate_score_plan(
             or not _digest(build["manifest_sha256"])
         ):
             raise ValueError("invalid independent build identity")
+        if smt:
+            ordered = smt_score.validate_plan(scorer, plan, cell, phase, build)
+            if (
+                independent_effective_blocks is not None
+                and ordered != independent_effective_blocks
+            ):
+                raise ValueError("SMT attempt effective block order mismatch")
+            return plan
         for slot in primary + reserve:
             descriptor = slot["arm_descriptor"]
             for key, expected in (
@@ -526,12 +562,26 @@ def validate_evidence(
     return reasons
 
 
-def _copy_capture(directory_fd, path, expected_sha256, max_bytes, sink):
-    """Copy a pinned regular file beneath a trusted open directory to a sink.
+class _CaptureFD(io.RawIOBase):
+    def __init__(self, fd):
+        super().__init__()
+        self._fd = fd
+
+    def readable(self):
+        return True
+
+    def readinto(self, target):
+        chunk = os.read(self._fd, min(len(target), 65536))
+        target[: len(chunk)] = chunk
+        return len(chunk)
+
+
+def _consume_capture(directory_fd, path, expected_sha256, max_bytes, consume):
+    """Consume one regular file and release the result after snapshot verification.
 
     The caller independently authenticates the directory, digest and size bound.
     Every path component is opened without following symlinks. The descriptor,
-    file metadata, reopened path, length and digest are checked after copying.
+    file metadata, reopened path, length and digest are checked after consumption.
     The caller owns directory_fd. Unsupported platforms fail closed.
     """
     if (
@@ -586,15 +636,30 @@ def _copy_capture(directory_fd, path, expected_sha256, max_bytes, sink):
             raise ValueError("capture exceeds size bound")
         length = 0
         digest = hashlib.sha256()
-        while True:
-            chunk = os.read(fd, min(65536, max_bytes - length + 1))
-            if not chunk:
-                break
+        stream = stack.enter_context(
+            io.BufferedReader(_CaptureFD(fd), buffer_size=65536)
+        )
+
+        def read(operation, size):
+            nonlocal length
+            if type(size) is not int or size <= 0:
+                raise ValueError("invalid bounded capture read")
+            chunk = operation(min(size, max_bytes - length + 1))
             length += len(chunk)
             if length > max_bytes:
                 raise ValueError("capture exceeds size bound")
             digest.update(chunk)
-            sink.write(chunk)
+            return chunk
+
+        def read_bytes(size):
+            return read(stream.read, size)
+
+        def read_line(size):
+            return read(stream.readline, size)
+
+        result = consume(read_bytes, read_line)
+        if read_bytes(1):
+            raise ValueError("trailing bytes in capture")
         after = os.fstat(fd)
         reopened, new_directories = open_path(stack)
         current = os.fstat(reopened)
@@ -607,7 +672,18 @@ def _copy_capture(directory_fd, path, expected_sha256, max_bytes, sink):
             raise ValueError("capture changed during read")
         if digest.hexdigest() != expected_sha256:
             raise ValueError("capture digest mismatch")
-        return length
+        return result, length
+
+
+def _copy_capture(directory_fd, path, expected_sha256, max_bytes, sink):
+    """Copy a pinned regular file to a sink using the common snapshot reader."""
+
+    def copy(read, _readline):
+        while chunk := read(65536):
+            sink.write(chunk)
+
+    _, length = _consume_capture(directory_fd, path, expected_sha256, max_bytes, copy)
+    return length
 
 
 def read_capture_snapshot(directory_fd, path, expected_sha256, max_bytes):
@@ -937,6 +1013,8 @@ def check_matrix_independence(attempts, expected_attempts, unused_reserves):
     Missing or inconsistent evidence remains
     unresolved. An empty reason list is not a qualification or release decision.
     """
+    from smt_score import ADAPTER as SMT_ADAPTER
+
     reasons = []
     seen_attempts, block_owners, process_owners = set(), {}, {}
     actual_attempts = []
@@ -987,7 +1065,12 @@ def check_matrix_independence(attempts, expected_attempts, unused_reserves):
         if (
             not isinstance(pair, dict)
             or not isinstance(pair.get("arm_descriptor"), dict)
-            or pair["arm_descriptor"].get("adapter") != "native-blocks"
+            or pair["arm_descriptor"].get("adapter")
+            not in (
+                ("native-blocks", SMT_ADAPTER)
+                if cell[0] == "saturated-smt"
+                else ("native-blocks",)
+            )
             or pair.get("order") not in ("fixed-first", "candidate-first")
             or not isinstance(pair.get("arms"), dict)
             or not isinstance(pair["arm_descriptor"].get("geometry"), dict)
@@ -1065,6 +1148,31 @@ def check_matrix_independence(attempts, expected_attempts, unused_reserves):
                 max(obs["end_ns"] for obs in records),
             )
             audit = arms.get(arm)
+            if pair["arm_descriptor"]["adapter"] == SMT_ADAPTER:
+                boundaries = (
+                    audit.get("block_boundaries_ns")
+                    if isinstance(audit, dict)
+                    else None
+                )
+                if (
+                    not isinstance(boundaries, list)
+                    or len(boundaries) != len(records)
+                    or any(
+                        not isinstance(boundary, (tuple, list))
+                        or len(boundary) != 2
+                        or any(type(value) is not int for value in boundary)
+                        or not (
+                            obs["start_ns"]
+                            <= boundary[0]
+                            < boundary[1]
+                            <= obs["end_ns"]
+                        )
+                        for obs, boundary in zip(records, boundaries)
+                    )
+                ):
+                    reasons.append(
+                        f"{key}/{arm}: lifetimes do not cover SMT block boundaries"
+                    )
             if (
                 not isinstance(audit, dict)
                 or type(audit.get("started_monotonic_ns")) is not int
@@ -1132,6 +1240,19 @@ def check_matrix_independence(attempts, expected_attempts, unused_reserves):
     return reasons
 
 
+def _budgeted_report(value):
+    """Project legacy scorer output onto the active contract's reported ranks."""
+    if isinstance(value, dict):
+        return {
+            key: _budgeted_report(item)
+            for key, item in value.items()
+            if key not in ("p99.99", "p99.999")
+        }
+    if isinstance(value, list):
+        return [_budgeted_report(item) for item in value]
+    return value
+
+
 def replay_cell(
     *,
     scorer,
@@ -1155,6 +1276,8 @@ def replay_cell(
     max_capture_bytes,
     max_total_bytes,
     synthetic_test=False,
+    resource_observations=None,
+    budgeted=False,
 ):
     """Replay one independently pinned cell and return the v1 report unchanged.
 
@@ -1164,8 +1287,11 @@ def replay_cell(
     independently authenticated build receipt binary role. Synthetic mode is
     test-only and cannot establish release qualification or authority. It uses
     the same capture scope schema but permits empty binary role maps and no
-    native build identity.
+    native build identity. SMT resource observations are an optional trusted
+    host input independently authenticated for each ordered block.
     """
+    import smt_score
+
     for raw, pin in (
         (evidence_bytes, evidence_sha256),
         (receipts_bytes, receipts_sha256),
@@ -1309,8 +1435,38 @@ def replay_cell(
         )
         if reasons:
             raise ValueError("; ".join(reasons))
+        if plan["adapter"] == smt_score.ADAPTER:
+            if (
+                type(max_capture_bytes) is not int
+                or type(max_total_bytes) is not int
+                or min(max_capture_bytes, max_total_bytes) < 0
+            ):
+                raise ValueError("invalid SMT capture bounds")
+
+            def consume_capture(source, bound, consume):
+                return _consume_capture(
+                    directory_fd,
+                    source["path"],
+                    source["sha256"],
+                    min(bound, max_capture_bytes),
+                    consume,
+                )
+
+            return smt_score.replay(
+                scorer,
+                plan,
+                receipts,
+                phase,
+                capture_scope,
+                consume_capture,
+                max_total_bytes,
+                resource_observations=resource_observations,
+                budgeted=budgeted,
+            )
+        if resource_observations is not None:
+            raise ValueError("resource observations require the SMT adapter")
         present = {key: pin for key, pin in capture_pins.items() if pin is not None}
-        return score_verified_spool(
+        report = score_verified_spool(
             scorer,
             plan,
             receipts,
@@ -1319,6 +1475,7 @@ def replay_cell(
             max_capture_bytes,
             max_total_bytes,
         )
+        return _budgeted_report(report) if budgeted else report
     except (AttributeError, KeyError, TypeError, OverflowError) as error:
         raise ValueError("invalid cell replay input") from error
 
@@ -1449,6 +1606,8 @@ def validate_report_bindings(
     audit or eligibility decision; native matched hard failures can only veto
     a non-fail claim, never upgrade a status.
     """
+
+    from smt_score import ADAPTER as SMT_ADAPTER
 
     def decode(raw, pin):
         if (
@@ -1581,7 +1740,10 @@ def validate_report_bindings(
             and row["status"] != "inconclusive"
         ):
             raise ValueError("synthetic replay cannot establish a release outcome")
-        native_hard_failure = replay.get("adapter") == "native-blocks" and any(
+        native_hard_failure = replay.get("adapter") in (
+            "native-blocks",
+            SMT_ADAPTER,
+        ) and any(
             arm.get("matched") is True and bool(arm.get("hard_failures"))
             for section in ("primary", "reserve")
             for attempt in replay[section]

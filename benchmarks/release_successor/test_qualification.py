@@ -13,8 +13,14 @@ import test_scoring
 class QualificationTests(unittest.TestCase):
     def setUp(self):
         test_authority.AuthorityTests.setUp(self)
+        self.prepare_inputs()
+
+    def prepare_inputs(self, cell_index=None):
         fixture = test_scoring.PhaseManifestTests()
         fixture.setUp()
+        if cell_index is not None:
+            fixture.expected = [fixture.expected[cell_index]]
+            fixture.manifest["cells"] = [fixture.manifest["cells"][cell_index]]
         self.expected = fixture.expected
         v2 = test_authority.encoded(fixture.v2)
         calibration = fixture.manifest
@@ -103,6 +109,7 @@ class QualificationTests(unittest.TestCase):
             item["qualification_sha256"] = test_authority.digest(q)
         held = test_authority.encoded(held)
         self.trust.update(
+            mode="synthetic" if cell_index is None else "real",
             phase="held-out",
             phase_manifest_sha256=test_authority.digest(held),
             v2_manifest_sha256=test_authority.digest(v2),
@@ -120,7 +127,7 @@ class QualificationTests(unittest.TestCase):
         self.args = dict(
             trust_bytes=trust,
             expected_trust_sha256=test_authority.digest(trust),
-            expected_mode="synthetic",
+            expected_mode=self.trust["mode"],
             now_ns=10,
             request_bytes=req,
             owner_bytes=self.sign("owner", req),
@@ -368,6 +375,14 @@ class QualificationTests(unittest.TestCase):
                     qualification.validate(**args)
 
     def test_signed_v4_native_plan_binding(self):
+        self.check_signed_v4_native_plan_binding(4, allow_partial=False)
+
+    def test_signed_v4_diagnostic_native_plan_binding(self):
+        # Local test-domain keys and byte fixtures exercise the real binding path.
+        self.prepare_inputs(cell_index=4)
+        self.check_signed_v4_native_plan_binding(0, allow_partial=True)
+
+    def check_signed_v4_native_plan_binding(self, index, *, allow_partial):
         import json
         import metric_registry
         import test_plan_binding
@@ -383,7 +398,6 @@ class QualificationTests(unittest.TestCase):
         plan_bytes = test_authority.encoded(plan)
         cell["score_plan_sha256"] = test_authority.digest(plan_bytes)
         cell["evidence_schema"] = "release-evidence-v3"
-        index = 4
         # Match the existing independently bound calibration cell identity.
         plan["case"] = self.expected[index][1]
         for slot in plan["primary"] + plan["reserve"]:
@@ -445,10 +459,14 @@ class QualificationTests(unittest.TestCase):
                 scorer=test_plan_binding.score,
                 plan_bytes=plan_bytes,
                 independent_build=build,
+                allow_partial=allow_partial,
             )
 
         args = signed_args(qual)
         self.assertIsNone(qualification.validate(**args))
+        if allow_partial:
+            with self.assertRaisesRegex(ValueError, "independently derived matrix"):
+                qualification.validate(**dict(args, allow_partial=False))
         plan_role = role_resolution.cell_role("score-plan", *args["cell_identity"])
         self.assertIsNone(
             self.resolve(
@@ -456,6 +474,8 @@ class QualificationTests(unittest.TestCase):
                 replacements={plan_role: plan_bytes},
                 scorer=test_plan_binding.score,
                 independent_build=build,
+                require_v4=True,
+                allow_partial=allow_partial,
             )
         )
         for replacements in (None, {plan_role: plan_bytes + b" "}):
@@ -467,6 +487,8 @@ class QualificationTests(unittest.TestCase):
                     replacements=replacements,
                     scorer=test_plan_binding.score,
                     independent_build=build,
+                    require_v4=True,
+                    allow_partial=allow_partial,
                 )
         with self.assertRaises(ValueError):
             qualification.validate(**dict(args, plan_bytes=plan_bytes + b" "))

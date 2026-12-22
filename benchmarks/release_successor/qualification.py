@@ -33,6 +33,7 @@ def validate(
     plan_bytes=None,
     independent_build=None,
     binding=None,
+    allow_partial=False,
 ):
     """Raise ValueError on an invalid binding; return no qualification verdict.
 
@@ -46,6 +47,7 @@ def validate(
     For v4, the caller independently authenticates the native scorer and the
     build manifest identity (including its digest), and supplies immutable plan
     bytes. This is a design binding, not an audit or qualification verdict.
+    With allow_partial, both phases must match the pinned diagnostic selection.
     """
     records = (
         trust_bytes,
@@ -106,7 +108,13 @@ def validate(
         raise ValueError("successor qualification preflight mismatch")
     for phase, manifest in (("held-out", held), ("calibration", calibration)):
         reasons = scoring.validate_phase_manifest(
-            manifest, v2, v2_hash, phase, expected_cells, binding=binding
+            manifest,
+            v2,
+            v2_hash,
+            phase,
+            expected_cells,
+            binding=binding,
+            allow_partial=allow_partial,
         )
         require(not reasons, f"invalid {phase} manifest: {reasons}")
         require(
@@ -160,7 +168,10 @@ def validate(
             cell_identity,
             independent_build,
         )
-    reasons = scoring.validate_qualification(qual, cell, scorer=scorer, plan=plan)
+    budgeted = binding is not None and binding.evidence_policy_sha256 is not None
+    reasons = scoring.validate_qualification(
+        qual, cell, scorer=scorer, plan=plan, budgeted=budgeted
+    )
     require(not reasons, f"invalid qualification: {reasons}")
     cal_hash = authority._sha(calibration_manifest_bytes)
     require(

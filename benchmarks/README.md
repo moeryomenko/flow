@@ -112,7 +112,9 @@ commands are documented in `docs/performance/architecture.md`,
 `docs/performance/hardware-capabilities.md`, and
 `docs/performance/profiling.md`. Related audit and release-procedure documents
 are `docs/performance/benchmark-inventory.md` and
-`benchmarks/release-successor.md`. Those commands remain separate where they
+[budgeted successor readiness](release-successor-budgeted.md). The
+[previous successor contract](release-successor.md) is retained for historical
+reproduction. Those commands remain separate where they
 exercise distinct fixtures or release compatibility; this task did not replace
 them with wrappers that conceal their arguments or workload semantics.
 

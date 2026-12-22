@@ -11,6 +11,7 @@ import re
 import native_geometry
 import smt_block
 import smt_payload
+import smt_schedule
 
 ARMS = ("fixed", "candidate")
 
@@ -44,15 +45,7 @@ def _project(plan, block):
         schedule["cores"]
     ):
         raise ValueError("mixed workload exceeds committed memory bound")
-    first = (schedule["warmup_ns"] * schedule["rate"] + 999_999_999) // 1_000_000_000
-    count = schedule["offers_per_core"]
-    ves = (
-        count * schedule["ves_percent"] // 100 - first * schedule["ves_percent"] // 100
-    )
-    cores = len(schedule["cores"])
-    counts = {"ts": (count - first - ves) * cores, "ves": ves * cores}
-    counts = {key: value for key, value in counts.items() if value}
-    if counts != geometry["offers_per_block"]:
+    if smt_schedule.measurement_offers(schedule) != geometry["offers_per_block"]:
         raise ValueError("class offer geometry mismatch")
     # Seed is deliberately excluded from the slot-independence rejection key.
     del projection["controls"]["seed"]

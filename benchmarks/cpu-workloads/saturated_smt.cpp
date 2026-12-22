@@ -20,6 +20,7 @@
 #include <memory>
 #include <numeric>
 #include <random>
+#include <span>
 #include <string>
 #include <string_view>
 #include <sys/syscall.h>
@@ -1145,11 +1146,131 @@ struct contention {
   }
 };
 
+struct boundary_resources {
+  std::optional<tick> cpu_ns;
+  std::optional<std::uint64_t> rss_bytes;
+  std::optional<std::uint64_t> rss_kernel_hwm_bytes;
+  std::optional<std::uint64_t> retained_root_bytes;
+  tick timestamp_ns{};
+};
+
+auto resource_snapshot(std::span<std::unique_ptr<run_core> const> cores)
+    -> boundary_resources {
+  boundary_resources value;
+
+  value.retained_root_bytes = 0;
+
+  for (auto const &core : cores) {
+    const auto usage = core->root.try_usage();
+    if (!usage) {
+      value.retained_root_bytes.reset();
+      break;
+    }
+
+    *value.retained_root_bytes += usage->retained;
+  }
+
+  std::ifstream status("/proc/self/status");
+  for (std::string line; std::getline(status, line);) {
+    auto field = std::string_view(line);
+    if (!field.starts_with("VmRSS:") && !field.starts_with("VmHWM:"))
+      continue;
+
+    const bool peak = field.starts_with("VmHWM:");
+    field.remove_prefix(6);
+
+    const auto first = field.find_first_not_of(" \t");
+    if (first == std::string_view::npos)
+      continue;
+
+    field.remove_prefix(first);
+
+    std::uint64_t kib{};
+
+    const auto last = field.data() + field.size();
+
+    const auto [end, error] = std::from_chars(field.data(), last, kib);
+    const std::string_view suffix(end, last);
+
+    const auto unit = suffix.find_first_not_of(" \t");
+    if (error == std::errc{} && unit != std::string_view::npos &&
+        suffix.substr(unit) == "kB" &&
+        kib <= std::numeric_limits<std::uint64_t>::max() / 1024)
+      (peak ? value.rss_kernel_hwm_bytes : value.rss_bytes) = kib * 1024;
+  }
+
+  return value;
+}
+
+void sample_cpu(boundary_resources &value) {
+  timespec stamp{};
+  if (::clock_gettime(CLOCK_PROCESS_CPUTIME_ID, &stamp) == 0 &&
+      stamp.tv_sec >= 0 && stamp.tv_nsec >= 0 &&
+      stamp.tv_nsec < 1'000'000'000 &&
+      stamp.tv_sec <=
+          (std::numeric_limits<tick>::max() - stamp.tv_nsec) / 1'000'000'000)
+    value.cpu_ns =
+        static_cast<tick>(stamp.tv_sec) * 1'000'000'000 + stamp.tv_nsec;
+  value.timestamp_ns = now();
+}
+
+auto reset_rss_high_water() -> bool {
+  std::ofstream clear("/proc/self/clear_refs");
+  clear << '5';
+  clear.close();
+
+  return static_cast<bool>(clear);
+}
+
+void print_resources(boundary_resources const &before,
+                     boundary_resources const &after, bool rss_reset) {
+  auto print_value = [](auto value) {
+    if (value)
+      std::cout << *value;
+    else
+      std::cout << "null";
+  };
+  auto print_boundary = [&](boundary_resources const &boundary) {
+    std::cout << "{\"timestamp_ns\":" << boundary.timestamp_ns
+              << ",\"cpu_ns\":";
+    print_value(boundary.cpu_ns);
+
+    std::cout << ",\"rss_sample_bytes\":";
+
+    print_value(boundary.rss_bytes);
+
+    std::cout << ",\"rss_kernel_hwm_bytes\":";
+
+    print_value(boundary.rss_kernel_hwm_bytes);
+
+    std::cout << ",\"retained_root_sample_bytes\":";
+
+    print_value(boundary.retained_root_bytes);
+
+    std::cout << '}';
+  };
+
+  std::cout << ",\"boundary_resources\":{"
+               "\"format\":\"successor-smt-boundary-resources-v1\","
+               "\"clock\":\"CLOCK_MONOTONIC\","
+               "\"cpu_clock\":\"CLOCK_PROCESS_CPUTIME_ID\","
+               "\"rss_kernel_hwm_reset\":"
+            << std::boolalpha << rss_reset << ",\"before\":";
+
+  print_boundary(before);
+
+  std::cout << ",\"after\":";
+
+  print_boundary(after);
+
+  std::cout << '}';
+}
+
 auto run(unsigned count, unsigned permits, unsigned vector_percent,
          unsigned warmup, unsigned seconds, unsigned steps, workload kind,
          unsigned footprint_kib, unsigned seed, unsigned offered_rate,
          unsigned contention_rate, bool use_adaptive, bool successor,
-         bool mixed_witness, bool thread_link,
+         bool mixed_witness, bool thread_link, bool resources,
          std::optional<workload> vector_kind, std::string_view placement_mode)
     -> int {
   const bool matrix = !placement_mode.empty();
@@ -1166,6 +1287,10 @@ auto run(unsigned count, unsigned permits, unsigned vector_percent,
 
   require(!successor || offered_rate != 0,
           "successor-v1 requires open-loop offers");
+  require(!resources ||
+              (successor && !use_adaptive && kind == workload::scalar &&
+               !vector_kind && contention_rate == 0),
+          "resource witness requires fixed scalar-integer workload");
   require(!mixed_witness || (successor && !use_adaptive &&
                              kind == workload::mixed && footprint_kib == 16),
           "mixed witness requires fixed mixed 16 KiB workload");
@@ -1279,6 +1404,17 @@ auto run(unsigned count, unsigned permits, unsigned vector_percent,
   for (auto const &runtime : cores)
     runtime->drops.reserve(offered_count);
 
+  boundary_resources before;
+
+  bool rss_reset = false;
+
+  if (resources) {
+    before = resource_snapshot(cores);
+    rss_reset = reset_rss_high_water();
+
+    sample_cpu(before);
+  }
+
   const auto origin = now();
   const auto start = origin + static_cast<tick>(warmup) * 1'000'000'000;
   const auto end = start + static_cast<tick>(seconds) * 1'000'000'000;
@@ -1348,6 +1484,17 @@ auto run(unsigned count, unsigned permits, unsigned vector_percent,
     }
   }
 
+  boundary_resources after;
+  if (resources) {
+    sample_cpu(after);
+
+    const auto diagnostics = resource_snapshot(cores);
+
+    after.rss_bytes = diagnostics.rss_bytes;
+    after.rss_kernel_hwm_bytes = diagnostics.rss_kernel_hwm_bytes;
+    after.retained_root_bytes = diagnostics.retained_root_bytes;
+  }
+
   placement.sample();
   placement.verify(coordinator);
 
@@ -1395,7 +1542,13 @@ auto run(unsigned count, unsigned permits, unsigned vector_percent,
             << (background && background->migrated)
             << ",\"coordinator\":" << coordinator
             << ",\"coordinator_shared\":" << std::boolalpha << shared
-            << ",\"coordinator_verified\":" << placement.verified << "}\n";
+            << ",\"coordinator_verified\":" << placement.verified;
+
+  if (resources)
+    print_resources(before, after, rss_reset);
+
+  std::cout << "}\n";
+
   bool valid = placement.verified && (!background || !background->migrated);
 
   for (auto const &runtime : cores) {
@@ -1417,7 +1570,7 @@ int main(int argc, char **argv) {
     require(argc == 7 || (argc >= 10 && argc <= 13),
             "usage: sched-flow-saturated-smt CORES POLICY VES_PERCENT WARMUP_S "
             "MEASURE_S STEPS [WORKLOAD FOOTPRINT_KIB SEED [OFFERED_PER_CORE_S "
-            "[BACKGROUND_MIB_S [successor-v1]]]]");
+            "[BACKGROUND_MIB_S [successor-v1|successor-resources-v1]]]]");
 
     const std::string_view policy{argv[2]};
     const bool adaptive = policy == "adaptive";
@@ -1437,11 +1590,12 @@ int main(int argc, char **argv) {
     const bool mixed_witness =
         successor &&
         (std::string_view{argv[12]} == "successor-mixed-v1" || thread_link);
-    require(!successor || std::string_view{argv[12]} == "successor-v1" ||
-                mixed_witness,
-            "unknown open-loop version");
 
-    monotonic_mode = thread_link;
+    const bool resources = variant == "successor-resources-v1";
+    require(!successor || variant == "successor-v1" || mixed_witness ||
+                resources,
+            "unknown open-loop version");
+    monotonic_mode = thread_link || resources;
 
     const std::string_view name = argc >= 10 ? argv[7] : "scalar-integer";
     const auto separator = name.find('+');
@@ -1457,13 +1611,13 @@ int main(int argc, char **argv) {
               "branch work is unavailable in workload pairs");
     }
 
-    return run(integer(argv[1]), policy == "fixed2" ? 2U : 1U, integer(argv[3]),
-               integer(argv[4]), integer(argv[5]), integer(argv[6]), kind,
-               argc >= 10 ? integer(argv[8]) : 0,
-               argc >= 10 ? integer(argv[9]) : 42,
-               argc >= 11 ? integer(argv[10]) : 0,
-               argc >= 12 ? integer(argv[11]) : 0, adaptive, successor,
-               mixed_witness, thread_link, vector_kind, matrix ? variant : "");
+    return run(
+        integer(argv[1]), policy == "fixed2" ? 2U : 1U, integer(argv[3]),
+        integer(argv[4]), integer(argv[5]), integer(argv[6]), kind,
+        argc >= 10 ? integer(argv[8]) : 0, argc >= 10 ? integer(argv[9]) : 42,
+        argc >= 11 ? integer(argv[10]) : 0, argc >= 12 ? integer(argv[11]) : 0,
+        adaptive, successor, mixed_witness, thread_link, resources, vector_kind,
+        matrix ? variant : "");
   } catch (cpu_fixture::unsupported const &error) {
     std::cerr << error.what() << '\n';
     return 77;

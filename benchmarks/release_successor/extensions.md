@@ -29,11 +29,14 @@ the required exact populations.
 
 ## Metric qualification
 
-`release-qualification-v4` uses the `release-metric-registry-v1` requirements
-derived by the verifier from the authenticated score-plan role for an exact
-held-out cell. Its registry distinguishes class, run and shutdown lifecycle
-scopes, and binds each metric to exact observed sources and population floors.
-Older v3 qualification binding remains available for diagnostics.
+Current `release-qualification-v4` records use the
+`release-metric-registry-v2` requirements under the
+[budgeted release contract](../release-successor-budgeted.md). The verifier
+derives them from the authenticated score-plan role for the exact held-out
+cell. Its registry distinguishes class, run and shutdown lifecycle scopes
+and binds each metric to exact observed sources and population floors.
+Registry v1 and v3 qualification binding remain available for historical
+verification.
 
 The verifier can normalize supported values from the frozen native replay
 audit. Missing, sampled, incomplete and below-floor populations are
@@ -91,6 +94,49 @@ execution. Seed-only changes do not establish independent effective work;
 this projection alone cannot authorize a whole arm or qualification.
 
 ## Offline scalar SMT arm assembly
+
+Call `smt_profile.derive(profile_bytes, profile_sha256, v2_manifest_bytes)`
+on the trusted host to project scalar sibling geometry before capture. The
+independently pinned `successor-smt-profile-v1` object names the frozen
+manifest digest, common scalar block controls, fixed1/fixed2 contrast,
+per-arm block count, per-block bounds, and an explicit offered rate per core
+per second for each of nominal, near-knee and overload. The caller supplies
+all rates. The planner uses the frozen lab pair and 4 ms deadline and
+returns the three cells in that order. Its `offers_per_block` entries
+are scheduled TS and VES counts in the measurement window. The status is
+`planned-unqualified`. Release coverage still needs a supported mapping
+from replay observations to the frozen classes and metric requirements.
+
+`smt_metrics.inspect` maps one pinned scalar successor block to the frozen
+TS/VES metric populations. The trusted caller supplies the frozen scorer
+and capture accounting modules. The adapter verifies the trace, controls,
+schedule and payload. Within the measurement window, it uses retirement
+as the completion boundary and actual publication attempts as submissions.
+Backlog refusals, admission timeouts and cutoff drops remain unsubmitted.
+Only deadlines due by cutoff enter the deadline-failure denominator.
+Uncertain acceptance at cutoff keeps unfinished metrics unavailable.
+The existing registry checks exact sample counts and resource availability.
+Current SMT traces lack boundary CPU and memory observations, and a
+diagnostic block cannot establish a full arm or release qualification.
+
+For one selected scalar SMT arm, `smt_whole_arm.inspect` accepts a
+separately pinned `successor-smt-arm-plan-v1` and
+`successor-smt-arm-capture-v1`. The plan fixes the phase, cell, slot,
+arm, verified build, common geometry and ordered block controls.
+The capture descriptor binds the plan digest and binary digest to an
+ordered list of unique block pins. The host supplies immutable capture
+bytes, independently authenticated build identity, and capture, sample,
+rank scratch and working-buffer limits. All capture counts, pins and
+byte bounds are checked before block replay. Block windows and observable
+retirements must follow descriptor order on a common monotonic clock.
+
+The arm adds counts and duration after applying each block's own cutoff.
+It retains bounded exact completion samples per class and calculates
+percentiles once for the pooled population with the private rank selector.
+Pre-publication losses and uncertain cutoff acceptance remain visible.
+Resource observations remain unavailable in these traces. The report
+is diagnostic and the frozen whole-arm scorer continues to use its
+existing fixture interface.
 
 `smt_arm.assemble` takes one independently authenticated native geometry plan,
 ordered slot pins, ordered immutable capture bytes, fixed/candidate policy
@@ -392,3 +438,84 @@ intervals on its reported CPU. A gap or preemption prevents complete coverage,
 and unexpected CPU placement fails the audit. An empty population is unavailable.
 Scheduler-current time does not establish execution through interrupts,
 eligibility, custody or release qualification.
+
+## Scalar SMT successor scoring
+
+Use the `paired-score-plan-v1` root with adapter
+`successor-smt-blocks-v1` for `saturated-smt` scalar-integer cells. The
+root commits the case, load, classes, objective, settings, absolute
+limits and ordered primary and reserve slots. Settings match the phase
+manifest controls and include the common block controls, the fixed and
+candidate policy contrast, and a progress budget per class. Each
+slot descriptor binds the verified build, per-arm binary digests,
+geometry and ordered block controls. The ledger-sequence digest hashes
+the binary effective-block digests in plan order. The effective-work
+digest hashes them in sorted order. The signed request must carry the
+same block digests in plan order.
+
+An arm receipt pins one `successor-smt-arm-envelope-v1` file. Its first
+line is canonical JSON with `format`, `descriptor` and `block_sizes`.
+The descriptor uses `successor-smt-arm-capture-v1`. Its plan pin hashes
+the canonical `successor-smt-arm-plan-v1` derived from the exact selected
+slot, arm and build. After the header newline come the uncompressed
+JSONL blocks in descriptor order. Sizes measure bytes, including each
+block's final newline. The trusted resolver reads the file relative to
+the receipts directory under the existing capture and cell budgets.
+
+The successor scorer uses the frozen paired comparisons on exact cutoff
+counts and pooled arm percentiles. Release inspection still requires the
+existing signed acceptance, journal, custody, process observations and
+matrix bindings. The current SMT capture format supplies no boundary CPU,
+retained-memory or incremental RSS observations. Those populations remain
+unavailable, so this format alone cannot produce a complete release pass.
+
+### Scalar SMT resource boundaries
+
+Use the existing saturation capture tool with the final binary argument
+`successor-resources-v1` in place of `successor-v1` for scalar fixed-policy
+runs without background traffic. The new `boundary_resources` member of
+the trial record uses `successor-smt-boundary-resources-v1`. Its two
+process CPU clock readings cover warmup, measurement and drain through
+worker join. The sample before the run follows setup. The sample after the
+run precedes trace serialization. The stamped boundaries share the
+`CLOCK_MONOTONIC` timeline used by the trial and its independent lifetimes.
+
+The producer also reports endpoint RSS and root-account retained byte
+samples. The Linux RSS high-water counter is diagnostic, with a recorded
+reset attempt before the interval. Endpoint retained totals and kernel RSS
+counters do not establish the exact peaks required by the scorer.
+
+A resource-enabled plan includes `"resource_mode":"boundary-v1"` in the
+manifest controls and score plan settings. All captured blocks in both
+arms must use that mode. The verifier takes benchmark-wide CPU from the
+process counter. The inspection host can additionally provide authenticated
+`resource_observations` in each cell binding. This is a map keyed by
+`(slot_id, arm)`; its values are ordered lists with one entry per block.
+Use `None` for an unavailable observation. Present entries carry
+`format: successor-smt-resource-observation-v1`, the raw block
+`capture_sha256`, the exact `interval_ns` and independently verified
+`scopes` keyed by `@run` and declared classes. The host authenticates the
+resource observer, its process or class attribution and the completeness
+of its sources through its custody records. The replay verifies binding,
+scope and arithmetic using these trusted inputs.
+
+A scope may contain a cumulative `cpu_ns` pair and byte-change ledgers for
+`peak_retained_bytes` and `incremental_peak_rss_bytes`. Each ledger has
+`baseline_bytes`, `end_bytes`, `lost_records` and `changes`. Entries
+contain contiguous zero-based `sequence`, `timestamp_ns` and signed
+`delta_bytes`. The peak is reconstructed in order. Incremental RSS
+subtracts the baseline. Lost records leave the metric unavailable. An
+arm sums CPU and takes the maximum of each peak only with complete
+observations for the declared scope in every block. The host must supply
+actual per-class observations for TS and VES when both are scored.
+
+### Streaming scalar SMT arm replay
+
+The successor scorer reads the bounded envelope header and replays one
+uncompressed JSONL block at a time through the pinned directory descriptor.
+The block hashes, declared sizes, EOF, complete envelope hash and file
+identity must all agree. Comparison starts after snapshot verification.
+The two class populations share the signed scratch limit. Samples are
+stored as packed 64-bit values and selected exactly from their scratch
+files, without retaining whole-arm samples in memory. The inspection
+host still supplies read limits for each arm and the whole cell.

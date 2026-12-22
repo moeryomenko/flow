@@ -6,6 +6,8 @@ summaries. No currently available native adapter supplies all these audits.
 """
 
 VERSION = "release-metric-registry-v1"
+BUDGETED_VERSION = "release-metric-registry-v2"
+LEGACY_EXTREME_TAILS = ("p99-99", "p99-999")
 # source and denominator identify the exact population, not a telemetry claim.
 SPECS = {
     "rejection": ("rejection", "offer-dispositions", "in-window-offers", 1),
@@ -44,13 +46,24 @@ SPECS = {
 }
 
 
-def derive(scorer, plan):
+def derive(scorer, plan, *, budgeted=False):
     """Return canonical entries from a validated, independently bound native plan."""
+    from smt_score import ADAPTER as SMT_ADAPTER
+
+    if plan["adapter"] == SMT_ADAPTER:
+        # The successor validator binds the SMT plan before this registry is used.
+        return _requirements(
+            scorer, "saturated-smt", plan["classes"], budgeted=budgeted
+        )
     scorer.validate_plan(plan)
     if plan["adapter"] != "native-blocks":
         raise ValueError("registry requires a native plan")
     fixture = plan["primary"][0]["arm_descriptor"]["geometry"]["fixture"]
-    classes = plan["classes"]
+    return _requirements(scorer, fixture, plan["classes"], budgeted=budgeted)
+
+
+def _requirements(scorer, fixture, classes, *, budgeted=False):
+    """Derive metric descriptions after the caller establishes fixture scope."""
     entries = []
 
     def add(metric, scope, population):
@@ -80,15 +93,52 @@ def derive(scorer, plan):
             if scorer.applicable(fixture, population, frozen):
                 metric = by_frozen[frozen]
                 add(metric, "class", population)
-                if frozen == "p99":
-                    add("p99-99", "class", population)
-                    add("p99-999", "class", population)
+                if frozen == "p99" and not budgeted:
+                    for tail in LEGACY_EXTREME_TAILS:
+                        add(tail, "class", population)
     for frozen in scorer.COSTS:
         if scorer.applicable(fixture, "@run", frozen):
             add(by_frozen[frozen], "run", "@run")
     if fixture == "shutdown" and scorer.applicable(fixture, "@lifecycle", "p99"):
         add("lifecycle-p99", "lifecycle-v1", "@lifecycle")
     return sorted(entries, key=lambda x: (x["scope"], x["population"], x["metric"]))
+
+
+def require_scheduled_capacity(scorer, plan):
+    """Check scheduled floors and return a necessary byte bound per arm.
+
+    Each required class completion needs its own nonempty raw record. Lifecycle
+    events may share records with other observations.
+    """
+    from smt_score import ADAPTER as SMT_ADAPTER
+
+    geometry = plan["primary"][0]["arm_descriptor"]["geometry"]
+    blocks = geometry["blocks"]
+    counts = (
+        {name: blocks * count for name, count in geometry["offers_per_block"].items()}
+        if plan["adapter"] == SMT_ADAPTER
+        else plan["offers_per_class"]
+    )
+    completions = lifecycle = 0
+    for entry in derive(scorer, plan, budgeted=True):
+        scope, kind, metric, floor = (
+            entry[name] for name in ("scope", "population", "metric", "minimum_count")
+        )
+        upper = (
+            blocks
+            if scope != "class"
+            or metric in ("peak-retained-bytes", "incremental-peak-rss-bytes")
+            else counts[kind]
+        )
+        if upper < floor:
+            raise ValueError(
+                f"release plan cannot reach required population: {scope}/{kind}/{metric}"
+            )
+        if scope == "class" and metric == "p99":
+            completions += floor
+        elif metric == "lifecycle-p99":
+            lifecycle = floor
+    return max(completions, lifecycle, blocks)
 
 
 def validate_observations(entries, observations):
@@ -222,18 +272,22 @@ def normalize_native_observations(entries, arm, block_count):
                 report = lifecycle.get("shutdown_to_quiescence_ns", {})
                 if isinstance(report, dict):
                     count = report.get("n")
-        elif complete and metric == "peak-retained-bytes":
+        elif complete and metric in (
+            "peak-retained-bytes",
+            "incremental-peak-rss-bytes",
+        ):
+            field = entry["frozen_key"]
             counts = arm.get("resource_observation_blocks", {})
             resources = arm.get("resources", {})
             blocks = counts.get(name, {}) if isinstance(counts, dict) else {}
             resource = resources.get(name, {}) if isinstance(resources, dict) else {}
             if (
                 isinstance(blocks, dict)
-                and type(blocks.get("peak_retained_bytes")) is int
-                and blocks["peak_retained_bytes"] == block_count
+                and type(blocks.get(field)) is int
+                and blocks[field] == block_count
                 and isinstance(resource, dict)
-                and type(resource.get("peak_retained_bytes")) is int
-                and resource["peak_retained_bytes"] >= 0
+                and type(resource.get(field)) is int
+                and resource[field] >= 0
             ):
                 count = block_count
         elif complete and metric == "cpu-seconds-per-on-time":
@@ -289,18 +343,18 @@ def normalize_native_observations(entries, arm, block_count):
     return results
 
 
-def audit_cell_populations(scorer, plan, replay):
+def audit_cell_populations(scorer, plan, replay, *, budgeted=False):
     """Audit selected native arm populations without promoting release status.
 
     The caller must supply a pinned validated plan and the direct frozen replay
     from independently authenticated captures. This function does not establish
     capture provenance, independence, quality, authority, or eligibility.
     """
-    entries = derive(scorer, plan)
+    entries = derive(scorer, plan, budgeted=budgeted)
     if (
         not isinstance(replay, dict)
         or replay.get("format") != "paired-score-report-v1"
-        or replay.get("adapter") != "native-blocks"
+        or replay.get("adapter") != plan["adapter"]
         or replay.get("case") != plan["case"]
         or replay.get("load") != plan["load"]
     ):

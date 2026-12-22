@@ -324,6 +324,7 @@ class Tests(unittest.TestCase):
         post_roots = {
             "matrix-score",
             "evidence-index",
+            "network-observation-index",
             "evidence-acceptance-request",
             "evidence-owner-decision",
             "evidence-custodian-decision",
@@ -356,7 +357,7 @@ class Tests(unittest.TestCase):
                             phase=phase, scope=scope, cells=cells
                         )
                     extra = (
-                        "matrix-score"
+                        "network-observation-index"
                         if scope == "pre-capture"
                         else r.cell_role("score-plan", "extra", "c", "l")
                     )

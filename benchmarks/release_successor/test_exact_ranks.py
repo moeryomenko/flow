@@ -1,3 +1,4 @@
+from contextlib import ExitStack
 import itertools
 import os
 from pathlib import Path
@@ -169,6 +170,47 @@ class ExactRanksTest(unittest.TestCase):
                     self.run_scope([1], 1, directory)
             self.assertTrue(actual.closed)
             self.assertEqual(list(Path(directory).iterdir()), [])
+
+
+class SharedSampleFilesTests(unittest.TestCase):
+    def test_shared_scratch_budget_and_exact_ranks(self):
+        with tempfile.TemporaryDirectory() as directory, ExitStack() as stack:
+            ranked = exact_ranks.SampleFiles(
+                stack,
+                ("ts", "ves"),
+                directory=directory,
+                max_samples=4,
+                max_scratch_bytes=24,
+            )
+            ranked.append("ts", 9)
+            ranked.append("ves", 17)
+            ranked.append("ts", 3)
+            self.assertEqual(ranked.count("ts"), 2)
+            self.assertEqual(ranked.ranks("ts")["p50"], 3)
+            self.assertEqual(ranked.ranks("ves")["p50"], 17)
+            with self.assertRaisesRegex(ValueError, "scratch bound exceeded"):
+                ranked.append("ves", 2)
+
+    @unittest.skipUnless(
+        os.environ.get("SCHED_FLOW_DEEP_RANK_TEST") == "1",
+        "set SCHED_FLOW_DEEP_RANK_TEST=1 for whole-arm stress",
+    )
+    def test_ten_million_samples_per_class_in_one_arm(self):
+        count = 10_000_000
+        with tempfile.TemporaryDirectory() as directory, ExitStack() as stack:
+            ranked = exact_ranks.SampleFiles(
+                stack,
+                ("ts", "ves"),
+                directory=directory,
+                max_samples=count * 2,
+                max_scratch_bytes=count * 2 * 8,
+            )
+            for i in range(count):
+                # Alternation exercises shared scratch accounting and both spools.
+                ranked.append("ts", i)
+                ranked.append("ves", count - i)
+            self.assertEqual(ranked.ranks("ts")["p99.999"], 9_999_899)
+            self.assertEqual(ranked.ranks("ves")["p99.999"], 9_999_900)
 
 
 if __name__ == "__main__":

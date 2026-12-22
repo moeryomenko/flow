@@ -55,6 +55,59 @@ def _digest(value):
     return hashlib.sha256(data).hexdigest()
 
 
+def validate_geometry(g, limits, count):
+    """Check committed geometry and bounds for the given number of slots."""
+    if not _positive(count):
+        raise ValueError("invalid geometry slot count")
+    if (
+        not isinstance(limits, dict)
+        or set(limits) != set(_LIMITS)
+        or any(not _positive(limits[k]) for k in _LIMITS)
+    ):
+        raise ValueError("invalid independent limits")
+    if not isinstance(g, dict) or set(g) != set(_GEOMETRY):
+        raise ValueError("invalid geometry fields")
+    if any(
+        not _positive(g[k])
+        for k in _GEOMETRY
+        if k not in ("offers_per_block", "placement")
+    ):
+        raise ValueError("invalid geometry bound")
+    offers = g["offers_per_block"]
+    if (
+        not isinstance(offers, dict)
+        or not offers
+        or any(
+            not isinstance(k, str) or not k or not _positive(v)
+            for k, v in offers.items()
+        )
+    ):
+        raise ValueError("invalid class offers")
+    placement = g["placement"]
+    if (
+        not isinstance(placement, list)
+        or not placement
+        or any(type(x) is not int or x < 0 for x in placement)
+        or len(set(placement)) != len(placement)
+    ):
+        raise ValueError("invalid placement")
+    blocks = count * g["blocks"]
+    bounds = {
+        "blocks": blocks,
+        "offers": blocks * sum(offers.values()),
+        "duration_ns": blocks
+        * sum(
+            g[k] for k in ("warmup_ns", "measurement_ns", "drain_ns", "quiescence_ns")
+        ),
+        "file_bytes": blocks * g["file_bytes"],
+        "record_bytes": blocks * g["record_bytes"],
+        "memory_bytes": g["memory_bytes"],
+        "scratch_bytes": g["scratch_bytes"],
+    }
+    if any(bounds[k] > limits[k] for k in _LIMITS):
+        raise ValueError("geometry exceeds independent limits")
+
+
 def validate_plan(plan, limits, project):
     """Validate one committed plan and return ordered per-slot block digests.
 
@@ -81,59 +134,12 @@ def validate_plan(plan, limits, project):
             or any(not isinstance(x, str) or not x for x in cell)
         ):
             raise ValueError("invalid cell identity")
-        if (
-            not isinstance(limits, dict)
-            or set(limits) != set(_LIMITS)
-            or any(not _positive(limits[k]) for k in _LIMITS)
-        ):
-            raise ValueError("invalid independent limits")
         g = plan["geometry"]
-        if not isinstance(g, dict) or set(g) != set(_GEOMETRY):
-            raise ValueError("invalid geometry fields")
-        if any(
-            not _positive(g[k])
-            for k in _GEOMETRY
-            if k not in ("offers_per_block", "placement")
-        ):
-            raise ValueError("invalid geometry bound")
-        offers = g["offers_per_block"]
-        if (
-            not isinstance(offers, dict)
-            or not offers
-            or any(
-                not isinstance(k, str) or not k or not _positive(v)
-                for k, v in offers.items()
-            )
-        ):
-            raise ValueError("invalid class offers")
-        placement = g["placement"]
-        if (
-            not isinstance(placement, list)
-            or not placement
-            or any(type(x) is not int or x < 0 for x in placement)
-            or len(set(placement)) != len(placement)
-        ):
-            raise ValueError("invalid placement")
         slots = plan["slots"]
         count = 6 if plan["phase"] == "calibration" else 18
+        validate_geometry(g, limits, count)
         if not isinstance(slots, list) or len(slots) != count:
             raise ValueError("invalid slot count")
-        bounds = {
-            "blocks": count * g["blocks"],
-            "offers": count * g["blocks"] * sum(offers.values()),
-            "duration_ns": count
-            * g["blocks"]
-            * sum(
-                g[k]
-                for k in ("warmup_ns", "measurement_ns", "drain_ns", "quiescence_ns")
-            ),
-            "file_bytes": count * g["blocks"] * g["file_bytes"],
-            "record_bytes": count * g["blocks"] * g["record_bytes"],
-            "memory_bytes": g["memory_bytes"],
-            "scratch_bytes": g["scratch_bytes"],
-        }
-        if any(bounds[k] > limits[k] for k in _LIMITS):
-            raise ValueError("geometry exceeds independent limits")
         result, ids, seen = [], set(), set()
         for coordinate, slot in enumerate(slots):
             if (

@@ -75,6 +75,17 @@ def project(controls, *, mixed=False):
     }
 
 
+def measurement_offers(schedule):
+    """Count in-window scheduled offers by native class across all cores."""
+    first = (schedule["warmup_ns"] * schedule["rate"] + NS - 1) // NS
+    count = schedule["offers_per_core"]
+    percent = schedule["ves_percent"]
+    ves = count * percent // 100 - first * percent // 100
+    cores = len(schedule["cores"])
+    counts = {"ts": (count - first - ves) * cores, "ves": ves * cores}
+    return {key: value for key, value in counts.items() if value}
+
+
 def bind(block):
     """Reconcile a direct verified_block result with its scheduled rows/counts."""
     try:

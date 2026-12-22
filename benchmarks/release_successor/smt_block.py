@@ -9,6 +9,8 @@ from pathlib import Path
 import re
 import sys
 
+import smt_resources
+
 # Reuse the runner's development audit, not a second interpretation of events.
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "cpu-workloads"))
 from saturated_audit import audit  # noqa: E402
@@ -182,6 +184,16 @@ def verified_block(raw, expected_sha256, committed, approved_policies):
         [row["footprint_bytes"] for row in core_rows] == expected,
         "committed footprint mismatch",
     )
+    resources = smt_resources.read_boundary(trial)
+    require(
+        resources is None
+        or (
+            committed["workload"] == "scalar-integer"
+            and committed["policy"] in ("fixed1", "fixed2")
+            and committed["background_mib_per_second"] == 0
+        ),
+        "SMT resource boundaries require fixed scalar workload",
+    )
     report = audit(rows)
     order = {placement["primary"]: index for index, placement in enumerate(placements)}
     offers = [row for row in rows if row.get("type") in ("task", "offer_drop")]
@@ -211,6 +223,7 @@ def verified_block(raw, expected_sha256, committed, approved_policies):
             if mixed is not None
             else {}
         ),
+        **({"boundary_resources": resources} if resources is not None else {}),
         "format": "successor-smt-block-v1",
         "scope": SCOPE,
         "raw_sha256": expected_sha256,

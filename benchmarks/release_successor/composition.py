@@ -5,6 +5,8 @@ import copy
 import authority
 import build_receipt
 import claims
+import evidence_policy
+import metric_registry
 import request
 import scoring
 
@@ -113,6 +115,8 @@ def validate_real_metadata(
     trusted_preflight,
     trusted_checkout,
     binding=None,
+    allow_partial=False,
+    capture_budget_by_cell=None,
     **inputs,
 ):
     """Check real-designated metadata only; never claim, dispatch, or report readiness.
@@ -124,12 +128,23 @@ def validate_real_metadata(
     effective-work audit remain separate requirements. The receipt is checked
     only after signed inputs authenticate; block digests are independent
     published pre-capture commitments.
+    An offline diagnostic may set allow_partial for its pinned cell selection.
     """
     if type(v2_manifest_bytes) is not bytes:
         raise ValueError("v2 manifest must be immutable bytes")
     inputs = dict(inputs)
     inputs["plans"] = dict(inputs["plans"])
     expected_cells = tuple(tuple(cell) for cell in expected_cells)
+    budgeted = binding is not None and binding.evidence_policy_sha256 is not None
+    if budgeted and (
+        not isinstance(capture_budget_by_cell, dict)
+        or set(capture_budget_by_cell) != set(expected_cells)
+        or any(
+            not isinstance(limit, evidence_policy.CaptureBudget)
+            for limit in capture_budget_by_cell.values()
+        )
+    ):
+        raise ValueError("missing approved capture budget for each release cell")
     artifact_scope = copy.deepcopy(artifact_scope)
     arm_binary_roles = copy.deepcopy(arm_binary_roles)
     trust = request.parse(inputs["trust_bytes"])
@@ -159,6 +174,7 @@ def validate_real_metadata(
         inputs["expected_phase"],
         expected_cells,
         binding=binding,
+        allow_partial=allow_partial,
     )
     if reasons:
         raise ValueError(f"invalid phase manifest: {reasons}")
@@ -201,7 +217,23 @@ def validate_real_metadata(
             inputs["expected_phase"],
             identity,
             verified_build,
+            **(
+                {"independent_effective_blocks": inputs["effective_blocks"][identity]}
+                if identity[0] == "saturated-smt"
+                else {}
+            ),
         )
+        if budgeted:
+            per_arm_minimum = metric_registry.require_scheduled_capacity(scorer, plan)
+            arms = 2 * (len(plan["primary"]) + len(plan["reserve"]))
+            limit = capture_budget_by_cell[identity]
+            if (
+                limit.arm_bytes < per_arm_minimum
+                or arms * limit.arm_bytes != limit.phase_bytes
+            ):
+                raise ValueError(
+                    "release plan cannot fit the approved cell capture budget"
+                )
         for slot in plan["primary"] + plan["reserve"]:
             for arm, role in arm_binary_roles[identity].items():
                 if (

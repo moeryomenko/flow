@@ -87,7 +87,7 @@ def cell_role(kind, family, case, load):
 
 
 def required_phase_roles(phase, scope, cells):
-    """Derive exact locator roles from independently validated phase inputs.
+    """Derive exact real-phase locator roles from validated phase inputs.
 
     This checks the selection's shape and uniqueness only. The caller must
     authenticate the selected phase, scope and ordered cell list independently.
@@ -137,6 +137,7 @@ def required_phase_roles(phase, scope, cells):
         roles += [
             "matrix-score",
             "evidence-index",
+            "network-observation-index",
             "evidence-acceptance-request",
             "evidence-owner-decision",
             "evidence-custodian-decision",
@@ -236,7 +237,13 @@ class RoleResolver:
         self._directory_fd = directory_fd
         self._max_file = max_file_bytes
         self._remaining = max_total_bytes
+        self._read_byte_budget = len(map_bytes) + max_total_bytes
         self._lock = threading.Lock()
+
+    @property
+    def read_byte_budget(self):
+        """Return the map size and initial allowance for all role reads."""
+        return self._read_byte_budget
 
     def require_roles(self, roles):
         """Reject absent, duplicate or extra roles against a trusted role list."""
@@ -307,6 +314,8 @@ class RoleResolver:
         trusted_checkout,
         binding=None,
         scope="pre-capture",
+        allow_partial=False,
+        capture_budget_by_cell=None,
     ):
         """Validate role-resolved pre-capture metadata on the trusted host.
 
@@ -317,10 +326,9 @@ class RoleResolver:
         bytes only and does not authenticate the injected module identity.
         Qualification, custody and operational authorization remain separate.
         """
-        roles = required_phase_roles(expected_phase, scope, expected_cells)
-        if scope == "post-capture":
-            roles += ("network-observation-index",)
-        self.require_roles(roles)
+        self.require_phase_roles(
+            phase=expected_phase, scope=scope, cells=expected_cells
+        )
         signed, owner, custodian = self.load_signed_root(
             trust_bytes,
             expected_trust_sha256,
@@ -341,6 +349,7 @@ class RoleResolver:
             expected_phase,
             expected_cells,
             binding=binding,
+            allow_partial=allow_partial,
         )
         if reasons:
             raise ValueError(f"invalid phase manifest: {reasons}")
@@ -397,7 +406,13 @@ class RoleResolver:
             arm_binary_roles=arm_binary_roles,
             trusted_preflight=trusted_preflight,
             trusted_checkout=trusted_checkout,
+            allow_partial=allow_partial,
             **({"binding": binding} if binding is not None else {}),
+            **(
+                {"capture_budget_by_cell": capture_budget_by_cell}
+                if capture_budget_by_cell is not None
+                else {}
+            ),
         )
 
     def validate_report_bindings(
@@ -556,6 +571,8 @@ class RoleResolver:
         max_capture_bytes,
         max_total_bytes,
         synthetic_test=False,
+        resource_observations=None,
+        budgeted=False,
     ):
         """Replay a pinned descriptor using captures relative to its receipts.
 
@@ -631,6 +648,12 @@ class RoleResolver:
                 max_capture_bytes=max_capture_bytes,
                 max_total_bytes=max_total_bytes,
                 synthetic_test=synthetic_test,
+                **({"budgeted": True} if budgeted else {}),
+                **(
+                    {"resource_observations": resource_observations}
+                    if resource_observations is not None
+                    else {}
+                ),
             )
 
     def load_signed_root(
@@ -945,6 +968,7 @@ class RoleResolver:
         independent_build=None,
         binding=None,
         require_v4=False,
+        allow_partial=False,
     ):
         """Resolve and validate one cell's signed qualification bindings.
 
@@ -1032,6 +1056,7 @@ class RoleResolver:
             scorer=scorer,
             plan_bytes=plan,
             independent_build=independent_build,
+            allow_partial=allow_partial,
             **({"binding": binding} if binding is not None else {}),
         )
 
@@ -1430,6 +1455,7 @@ class RoleResolver:
         trusted_custody_verifier=None,
         population_audit=False,
         expected_evidence_index_sha256=None,
+        budgeted=False,
     ):
         """Replay authenticated indexed cells as ordered v1 diagnostic reports.
 
@@ -1445,6 +1471,8 @@ class RoleResolver:
         replay, only after real-mode custody verification. It cannot grant
         authority, establish quality, or promote release status.
         """
+        if budgeted and expected_mode != "real":
+            raise ValueError("budgeted population replay requires real-mode custody")
         if type(population_audit) is not bool:
             raise ValueError("invalid population audit option")
         if population_audit and expected_mode != "real":
@@ -1503,7 +1531,11 @@ class RoleResolver:
             descriptor = authority._parse(raw)
             if (
                 not isinstance(binding, dict)
-                or set(binding) != fields
+                or not fields <= set(binding) <= (fields | {"resource_observations"})
+                or (
+                    "resource_observations" in binding
+                    and (expected_mode != "real" or key[0] != "saturated-smt")
+                )
                 or descriptor["artifact_scope"] != artifact_scope
                 or descriptor["capture_scope"] != binding["capture_scope"]
                 or (
@@ -1600,6 +1632,7 @@ class RoleResolver:
                 build=build,
                 artifact_scope=artifact_scope,
                 synthetic_test=expected_mode == "synthetic",
+                **({"budgeted": True} if budgeted else {}),
                 **binding,
             )
             for key, cell, pin, raw, binding, plan in prepared
@@ -1612,7 +1645,10 @@ class RoleResolver:
             key: {
                 "replay": reports[key],
                 "population_audit": metric_registry.audit_cell_populations(
-                    scorer, plan, reports[key]
+                    scorer,
+                    plan,
+                    reports[key],
+                    **({"budgeted": True} if budgeted else {}),
                 ),
             }
             for key, cell, pin, raw, binding, plan in prepared

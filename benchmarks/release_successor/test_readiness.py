@@ -1,5 +1,7 @@
+import io
 import json
 import unittest
+from contextlib import redirect_stdout
 from unittest.mock import Mock, patch
 
 import readiness
@@ -89,6 +91,104 @@ class ReadinessTests(unittest.TestCase):
         result = readiness.inspect(**(self.args | {"phase": "held-out"}))
         self.assertEqual(result["status"], "blocked")
         self.resolver.validate_qualification.assert_not_called()
+
+    def diagnostic_args(self, phase, cells):
+        manifest = request.canonical(
+            {"cells": [dict(zip(("family", "case", "load"), cell)) for cell in cells]}
+        )
+        trust = request.canonical(
+            dict(
+                format="release-trust-v3",
+                mode="real",
+                phase=phase,
+                phase_manifest_sha256=request.sha(manifest),
+            )
+        )
+        self.resolver.read.return_value = manifest
+        return self.args | {
+            "phase": phase,
+            "coverage": None,
+            "diagnostic": True,
+            "metadata": {
+                "trust_bytes": trust,
+                "expected_trust_sha256": request.sha(trust),
+                "artifact_scope": {},
+                "scorer": Mock(),
+            },
+        }
+
+    def test_selected_diagnostic_pass_keeps_real_gates_and_scope(self):
+        cells = [("file", "fixture", "near-knee"), ("scan", "fixture", "nominal")]
+        args = self.diagnostic_args("held-out", cells)
+        blocked = readiness.inspect(**args)
+        self.assertEqual(blocked["status"], "blocked")
+        self.assertEqual(
+            blocked["reasons"], ["held-out qualification evidence required"]
+        )
+        self.resolver.validate_qualification.assert_not_called()
+        args["qualifications"] = {cell: {} for cell in cells}
+        with patch.object(
+            readiness, "_post_capture", return_value={"status": "pass"}
+        ) as replay:
+            pre = readiness.inspect(**args)
+            replay.assert_not_called()
+            post = readiness.inspect(
+                **args
+                | {
+                    "scope": "post-capture",
+                    "post": {"operation_time_ns": 10},
+                }
+            )
+            self.assertEqual(replay.call_args.args[3], cells)
+            self.assertEqual(replay.call_args.args[-1], 123)
+        for result in (pre, post):
+            self.assertEqual(result["status"], "diagnostic")
+            self.assertEqual(result["diagnostic_cells"], cells)
+            self.assertFalse(result["authorizes_run"])
+        self.assertEqual(pre["score_status"], "not-run")
+        self.assertEqual(post["score_status"], "pass")
+        calls = self.resolver.validate_qualification.call_args_list
+        self.assertEqual([call.kwargs["cell_identity"] for call in calls], cells * 2)
+        for call in calls:
+            self.assertTrue(call.kwargs["require_v4"])
+            self.assertTrue(call.kwargs["allow_partial"])
+            self.assertEqual(call.kwargs["expected_mode"], "real")
+        self.assertEqual([call.kwargs["now_ns"] for call in calls], [123, 123, 10, 10])
+        self.assertEqual(self.verify_store.call_args.kwargs["authority_time_ns"], 10)
+
+    def test_invalid_diagnostic_selection_never_reaches_metadata_or_store(self):
+        cell = ("scan", "fixture", "nominal")
+        for cells, reason in (
+            ([], "invalid diagnostic cell selection"),
+            ([("unknown", "fixture", "nominal")], "invalid diagnostic cell selection"),
+            ([cell, cell], "duplicate diagnostic cell"),
+        ):
+            with self.subTest(cells=cells):
+                result = readiness.inspect(**self.diagnostic_args("calibration", cells))
+                self.assertEqual(result["status"], "invalid")
+                self.assertEqual(result["reasons"], [reason])
+                self.assertFalse(result["authorizes_run"])
+        self.resolver.validate_pre_capture_metadata.assert_not_called()
+        self.verify_store.assert_not_called()
+
+    def test_cli_diagnostic_is_opt_in(self):
+        cell = ("scan", "fixture", "nominal")
+        inputs = self.diagnostic_args("calibration", [cell])
+        for key in ("phase", "scope", "diagnostic"):
+            del inputs[key]
+        with redirect_stdout(io.StringIO()) as output:
+            status = readiness.main(
+                ["--phase", "calibration", "--scope", "pre-capture", "--diagnostic"],
+                trusted_inputs=inputs,
+            )
+        self.assertEqual(status, 0)
+        result = json.loads(output.getvalue())
+        self.assertEqual(result["status"], "diagnostic")
+        self.assertEqual(result["diagnostic_cells"], [list(cell)])
+        self.assertFalse(result["authorizes_run"])
+        result = readiness.inspect(**inputs, phase="calibration", scope="pre-capture")
+        self.assertEqual(result["status"], "blocked")
+        self.assertEqual(result["reasons"], ["missing independent coverage"])
 
     def test_post_capture_keeps_score_verdict_and_historical_time(self):
         args = self.args | {"scope": "post-capture", "post": {"operation_time_ns": 10}}

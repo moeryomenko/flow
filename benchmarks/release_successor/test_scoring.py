@@ -89,6 +89,30 @@ class PhaseManifestTests(unittest.TestCase):
         self.manifest["cells"].pop()
         self.assertTrue(self.reasons())
 
+    def test_partial_manifest_retains_order_and_frozen_threshold_checks(self):
+        self.expected = self.expected[:2]
+        self.manifest["cells"] = self.manifest["cells"][:2]
+        self.assertTrue(self.reasons())
+
+        def partial_reasons():
+            return scoring.validate_phase_manifest(
+                self.manifest,
+                self.v2,
+                self.sha,
+                "calibration",
+                self.expected,
+                allow_partial=True,
+            )
+
+        self.assertEqual(partial_reasons(), [])
+        self.manifest["cells"].reverse()
+        self.assertIn(
+            "cell order or coverage differs from the pinned diagnostic selection",
+            partial_reasons(),
+        )
+        self.manifest["quality"]["calibration_pairs"] = 5
+        self.assertIn("v2 quality thresholds differ", partial_reasons())
+
     def test_qualification_bindings_and_observation_rules(self):
         cell = self.manifest["cells"][0]
         qualification = {

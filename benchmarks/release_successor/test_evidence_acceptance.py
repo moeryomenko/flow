@@ -924,6 +924,11 @@ class SignedReplayControl(SigningFixture, unittest.TestCase):
         )
         with self.assertRaisesRegex(ValueError, "real-mode custody"):
             resolver(entries).replay_accepted_cells(**args, population_audit=True)
+        with self.assertRaisesRegex(ValueError, "differs from the verified journal"):
+            resolver(entries).replay_accepted_cells(
+                **args, expected_evidence_index_sha256=digest(index + b" ")
+            )
+        args["expected_evidence_index_sha256"] = digest(index)
         reports = resolver(entries).replay_accepted_cells(**args)
         self.assertEqual(list(reports), [key])
         self.assertEqual(reports[key]["format"], "paired-score-report-v1")
