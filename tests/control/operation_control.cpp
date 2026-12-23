@@ -1,5 +1,7 @@
 #include "operation_control.hpp"
 
+#include <boost/ut.hpp>
+
 #include <array>
 #include <atomic>
 #include <barrier>
@@ -28,6 +30,7 @@ using sched_flow::control::progress;
 
 void check(bool condition,
            std::source_location where = std::source_location::current()) {
+  boost::ut::expect(condition);
   if (!condition)
     fail(where);
 }
@@ -46,6 +49,7 @@ struct fixture {
   // Distinct storage models receiver destruction of the public operation.
   std::unique_ptr<int> public_state = std::make_unique<int>(42);
   unsigned deliveries{};
+  std::array<bool, 4> completion_checks{};
   int published{};
   int settled{};
   operation_control control;
@@ -63,15 +67,21 @@ struct fixture {
 
   static void complete(void *context) noexcept {
     auto &self = *static_cast<fixture *>(context);
-    check(self.public_state && *self.public_state == 42);
+    self.completion_checks[0] = self.public_state && *self.public_state == 42;
     self.public_state.reset();
     ++self.deliveries;
     self.control.seal();
-    check(self.control.try_publish().status() == admission::sealed);
-    check(!self.control.try_take_drain());
-    check(!self.control.try_take_finalizer());
+    self.completion_checks[1] =
+        self.control.try_publish().status() == admission::sealed;
+    self.completion_checks[2] = !self.control.try_take_drain();
+    self.completion_checks[3] = !self.control.try_take_finalizer();
   }
 };
+
+void check_completion(const fixture &f) {
+  for (bool result : f.completion_checks)
+    check(result);
+}
 
 // Enumerate full orders of the small actors, then replay each order against the
 // production primitive. False means that the order violates an actor's input
@@ -221,6 +231,7 @@ void replay(const trace &path, std::size_t length) {
         std::move(*elected).deliver();
       }
       check(f.deliveries == 1 && !f.public_state);
+      check_completion(f);
       break;
     }
     check(f.drain_wakes ==
@@ -281,6 +292,7 @@ void capacity() {
   take(drain).complete();
   auto finalizer = bounded.try_take_finalizer();
   take(finalizer).deliver();
+  check_completion(f);
 }
 
 void encoding_capacity() {
@@ -316,6 +328,7 @@ void encoding_capacity() {
   check(f.terminal_wakes == 1);
   auto terminal = f.control.try_take_finalizer();
   take(terminal).deliver();
+  check_completion(f);
 }
 
 void interleavings() {
@@ -326,22 +339,23 @@ void interleavings() {
   enumerate(path, 0, "23", positions, schedules);
   check(schedules > 100);
   std::printf("Replayed %u legal small-state interleavings\n", schedules);
-  capacity();
-  encoding_capacity();
 }
 
 void admission_race() {
   for (unsigned round = 0; round < 128; ++round) {
     fixture f;
     std::barrier start{3};
+    bool admission_valid = false;
     std::jthread producer([&] {
       start.arrive_and_wait();
       auto publisher = f.control.try_publish();
-      if (publisher.status() == admission::accepted)
+      if (publisher.status() == admission::accepted) {
         f.published = 7;
-      else
-        check(publisher.status() == admission::contended ||
-              publisher.status() == admission::sealed);
+        admission_valid = true;
+      } else {
+        admission_valid = publisher.status() == admission::contended ||
+                          publisher.status() == admission::sealed;
+      }
     });
     std::jthread closer([&] {
       start.arrive_and_wait();
@@ -364,6 +378,10 @@ void admission_race() {
     std::jthread second_dispatcher(deliver);
     deliver();
     second_dispatcher.join();
+    producer.join();
+    closer.join();
+    check(admission_valid);
+    check_completion(f);
     check(winners == 1 && f.deliveries == 1 && f.terminal_wakes == 1);
   }
 }
@@ -393,6 +411,8 @@ void races() {
     std::barrier start{4};
     std::atomic<bool> queue_ready{};
     std::optional<operation_control::work_ref> queue;
+    bool worker_saw_publication = false;
+    bool closer_saw_publication = false;
     std::jthread producer([publisher = std::move(publisher), &f, &start, &queue,
                            &queue_ready]() mutable {
       start.arrive_and_wait();
@@ -407,7 +427,7 @@ void races() {
       queue_ready.wait(false, std::memory_order_acquire);
       auto executing = std::move(*queue);
       queue.reset();
-      check(f.published == 7);
+      worker_saw_publication = f.published == 7;
       auto reserved_admin = std::move(executing);
       f.settled = 9;
     });
@@ -416,29 +436,45 @@ void races() {
       f.control.seal();
       f.drain_wakes.wait(0, std::memory_order_acquire);
       auto drain = f.control.try_take_drain();
-      check(drain.has_value() && f.published == 7);
-      std::move(*drain).complete();
+      closer_saw_publication = drain.has_value() && f.published == 7;
+      std::move(take(drain)).complete();
     });
     start.arrive_and_wait();
     f.terminal_wakes.wait(0, std::memory_order_acquire);
     auto terminal = f.control.try_take_finalizer();
     check(terminal.has_value() && f.settled == 9);
     take(terminal).deliver();
+    producer.join();
+    worker.join();
+    closing.join();
+    check(worker_saw_publication);
+    check(closer_saw_publication);
+    check_completion(f);
     check(f.drain_wakes == 1 && f.terminal_wakes == 1 && f.deliveries == 1);
   }
-  admission_race();
-  detached_finalizer();
 }
 
 } // namespace
 
 int main(int argc, char **argv) {
-  check(argc == 2);
+  if (argc != 2)
+    fail(std::source_location::current());
   const std::string_view mode = argv[1];
-  if (mode == "interleavings")
-    interleavings();
-  else {
-    check(mode == "races");
-    races();
+  if (mode != "interleavings" && mode != "races")
+    fail(std::source_location::current());
+  using namespace boost::ut;
+  if (mode == "interleavings") {
+    [[maybe_unused]] suite control = [] {
+      "control/legal interleavings"_test = interleavings;
+      "control/logical capacity"_test = capacity;
+      "control/encoding capacity"_test = encoding_capacity;
+    };
+  } else {
+    [[maybe_unused]] suite control = [] {
+      "control/publication and shutdown races"_test = races;
+      "control/admission race"_test = admission_race;
+      "control/detached finalizer"_test = detached_finalizer;
+    };
   }
+  return cfg<override>.run();
 }

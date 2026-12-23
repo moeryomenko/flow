@@ -1,6 +1,9 @@
 find_package(Threads REQUIRED)
+set(FLOW_UT_INCLUDE "" CACHE PATH "Directory containing the pinned boost/ut.hpp")
+find_path(flow_control_ut_include boost/ut.hpp HINTS "${FLOW_UT_INCLUDE}" REQUIRED)
 
 add_executable(flow-operation-control-test operation_control.cpp)
+target_include_directories(flow-operation-control-test SYSTEM PRIVATE "${flow_control_ut_include}")
 target_link_libraries(flow-operation-control-test PRIVATE
   flow-operation-control Threads::Threads
 )
@@ -20,9 +23,6 @@ add_test(NAME flow.control.races
   COMMAND flow-operation-control-test races)
 set_tests_properties(flow.control.interleavings flow.control.races
   PROPERTIES LABELS unit TIMEOUT 20)
-
-set(FLOW_UT_INCLUDE "" CACHE PATH "Directory containing the pinned boost/ut.hpp")
-find_path(flow_control_ut_include boost/ut.hpp HINTS "${FLOW_UT_INCLUDE}" REQUIRED)
 
 add_executable(flow-callback-retirement-test callback_retirement.cpp)
 target_include_directories(flow-callback-retirement-test SYSTEM PRIVATE "${flow_control_ut_include}")

@@ -31,7 +31,12 @@ using sched_flow::control::stop_notification;
   std::abort();
 }
 
-using boost::ut::expect;
+void check(bool condition,
+           std::source_location where = std::source_location::current()) {
+  boost::ut::expect(condition);
+  if (!condition)
+    fail(where);
+}
 
 template <class T>
 T &require(std::optional<T> &value,
@@ -126,7 +131,7 @@ void paused_callback(bool reject_publication) {
     stop_requested = source->request_stop();
   });
   probe.entered.wait();
-  expect(!service.try_reserve());
+  check(!service.try_reserve());
 
   // Keep the management worker and its only pending slot occupied throughout
   // teardown. This pending slot and the application queue have no role in RET.
@@ -139,16 +144,16 @@ void paused_callback(bool reject_publication) {
   management_busy.wait();
   operation management_queue{1};
   auto management_entry = management_queue.control.try_publish();
-  expect(management_entry.status() == admission::accepted);
-  expect(management_queue.control.try_publish().status() == admission::full);
+  check(management_entry.status() == admission::accepted);
+  check(management_queue.control.try_publish().status() == admission::full);
   operation application_queue{1};
   auto queued = application_queue.control.try_publish();
-  expect(queued.status() == admission::accepted);
-  expect(application_queue.control.try_publish().status() == admission::full);
+  check(queued.status() == admission::accepted);
+  check(application_queue.control.try_publish().status() == admission::full);
 
   auto publish = f.control.try_publish();
-  expect(publish.status() ==
-         (reject_publication ? admission::full : admission::accepted));
+  check(publish.status() ==
+        (reject_publication ? admission::full : admission::accepted));
   std::move(publish).retire();
   f.control.seal();
   auto drain = f.control.try_take_drain();
@@ -156,11 +161,11 @@ void paused_callback(bool reject_publication) {
 
   // This owner continues while a separate lane is inside deregistration.
   probe.deregistering.wait();
-  expect(!service.try_reserve());
-  expect(!f.control.try_take_finalizer() && f.finalizer_wakes == 0);
-  expect(application_queue.control.try_publish().status() == admission::full);
-  expect(management_queue.control.try_publish().status() == admission::full);
-  expect(f.source && f.deliveries == 0);
+  check(!service.try_reserve());
+  check(!f.control.try_take_finalizer() && f.finalizer_wakes == 0);
+  check(application_queue.control.try_publish().status() == admission::full);
+  check(management_queue.control.try_publish().status() == admission::full);
+  check(f.source && f.deliveries == 0);
 
   operation unrelated;
   unrelated.control.seal();
@@ -168,28 +173,27 @@ void paused_callback(bool reject_publication) {
   std::move(require(unrelated_drain)).complete();
   auto unrelated_terminal = unrelated.control.try_take_finalizer();
   std::move(require(unrelated_terminal)).deliver();
-  expect(unrelated.deliveries == 1 && f.deliveries == 0);
+  check(unrelated.deliveries == 1 && f.deliveries == 0);
 
   probe.resume.count_down();
   f.finalizer_wakes.wait(0, std::memory_order_acquire);
   auto terminal = f.control.try_take_finalizer();
-  expect(probe.returned && probe.destroyed);
-  expect(service.try_reserve().has_value());
+  check(probe.returned && probe.destroyed);
+  check(service.try_reserve().has_value());
   std::move(require(terminal)).deliver();
-  expect(f.deliveries == 1 && !f.source && !f.control.try_take_finalizer());
+  check(f.deliveries == 1 && !f.source && !f.control.try_take_finalizer());
   release_management.count_down();
   stopper.join();
   management.join();
-  expect(stop_requested);
+  check(stop_requested);
 }
 
 void immediate_stop_and_unused_capacity() {
   operation f{1};
   unsigned notifications{};
   service_type service{1};
-  expect(
-      service.try_reserve().has_value()); // unused reservation returns credit
-  expect(f.source->request_stop());
+  check(service.try_reserve().has_value()); // unused reservation returns credit
+  check(f.source->request_stop());
   auto retirement = service.try_reserve();
   require(retirement)
       .register_callback(
@@ -197,14 +201,14 @@ void immediate_stop_and_unused_capacity() {
           stop_notification{&notifications, +[](void *context) noexcept {
                               ++*static_cast<unsigned *>(context);
                             }});
-  expect(notifications == 1);
+  check(notifications == 1);
   f.control.seal();
   auto drain = f.control.try_take_drain();
   std::move(require(retirement)).retire(std::move(require(drain)));
   f.finalizer_wakes.wait(0, std::memory_order_acquire);
   auto terminal = f.control.try_take_finalizer();
   std::move(require(terminal)).deliver();
-  expect(notifications == 1 && f.deliveries == 1);
+  check(notifications == 1 && f.deliveries == 1);
 }
 
 void concurrent_retirement_of_pending_callbacks() {
@@ -232,20 +236,20 @@ void concurrent_retirement_of_pending_callbacks() {
           std::move(retirement).retire(std::move(require(drain)));
         });
   }
-  expect(!service.try_reserve());
+  check(!service.try_reserve());
   start.arrive_and_wait();
   for (auto &f : operations) {
     f.finalizer_wakes.wait(0, std::memory_order_acquire);
     auto terminal = f.control.try_take_finalizer();
     // Request on a formerly registered source before releasing its last owner.
     // A surviving registration would invoke the failure thunk.
-    expect(f.source->request_stop());
+    check(f.source->request_stop());
     std::move(require(terminal)).deliver();
-    expect(f.deliveries == 1 && f.finalizer_wakes == 1 && !f.source);
+    check(f.deliveries == 1 && f.finalizer_wakes == 1 && !f.source);
   }
   for (auto &owner : owners)
     owner.join();
-  expect(!unexpected_callback.load());
+  check(!unexpected_callback.load());
 }
 
 void external_driver_notifications() {
@@ -277,13 +281,13 @@ void external_driver_notifications() {
   idle.wait();
   service.wake_driver();
   driver.join();
-  expect(drove_work);
-  expect(!drove_extra);
+  check(drove_work);
+  check(!drove_extra);
 
-  expect(f.finalizer_wakes == 1 && f.source->request_stop());
+  check(f.finalizer_wakes == 1 && f.source->request_stop());
   auto terminal = f.control.try_take_finalizer();
   std::move(require(terminal)).deliver();
-  expect(f.deliveries == 1);
+  check(f.deliveries == 1);
 }
 
 } // namespace
