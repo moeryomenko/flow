@@ -17,7 +17,7 @@ transfer quota and reconciles each proposal with acknowledged owner credit
 before publishing new grants.
 
 The experimental installed entry point is
-`<sched-flow/memory/adaptive.hpp>`. Construct an `adaptive_cache` to obtain
+`<flow/memory/adaptive.hpp>`. Construct an `adaptive_cache` to obtain
 participating worker resources and a shared scheduler resource. Pass the
 worker span to the hosted pool or runtime options. The ordinary system and
 fixed resource entry points select their existing policies.

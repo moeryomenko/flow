@@ -1,5 +1,5 @@
-#include <sched-flow/hosted.hpp>
-#include <sched-flow/detail/native-wait.hpp>
+#include <flow/hosted.hpp>
+#include <flow/detail/native-wait.hpp>
 
 #include <functional>
 #include <stop_token>

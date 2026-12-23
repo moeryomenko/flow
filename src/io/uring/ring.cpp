@@ -41,7 +41,7 @@ auto kernel_timeout(clock::duration remaining) noexcept -> __kernel_timespec {
 [[noreturn]] void control_failure(const char *action, int error) noexcept {
   std::array<char, 128> message{};
   const int length = std::snprintf(message.data(), message.size(),
-                                   "sched-flow ring: %s (%d)\n", action, error);
+                                   "flow ring: %s (%d)\n", action, error);
   if (length > 0 && static_cast<std::size_t>(length) < message.size()) {
     static_cast<void>(::write(STDERR_FILENO, message.data(),
                               static_cast<std::size_t>(length)));

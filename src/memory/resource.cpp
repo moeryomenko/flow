@@ -2,8 +2,8 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
-#include <sched-flow/memory/cache_budget.hpp>
-#include <sched-flow/memory/resource.hpp>
+#include <flow/memory/cache_budget.hpp>
+#include <flow/memory/resource.hpp>
 
 #include <bit>
 #include <cstddef>

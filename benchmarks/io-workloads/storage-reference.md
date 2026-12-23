@@ -1,6 +1,6 @@
 # Hardware-backed storage reference
 
-The standalone I/O workload build includes `sched-flow-storage-reference`
+The standalone I/O workload build includes `flow-storage-reference`
 linked against the liburing version selected by the installed package.
 This development reference exercises a block-backed regular filesystem.
 The existing FILE replay retains its isolated memfd fixture.
@@ -14,9 +14,9 @@ fixture bounds the total allocated file extent to 1 GiB and releases it
 when the descriptor closes.
 
 ```sh
-flock /tmp/sched-flow-performance.lock /path/to/sched-flow-storage-reference \
+flock /tmp/flow-performance.lock /path/to/flow-storage-reference \
   /path/to/scratch buffered sequential read 4096 4 128
-flock /tmp/sched-flow-performance.lock /path/to/sched-flow-storage-reference \
+flock /tmp/flow-performance.lock /path/to/flow-storage-reference \
   /path/to/scratch direct random mixed 4096 16 128
 ```
 
@@ -56,9 +56,9 @@ The native tests use a configured scratch directory and run under the
 host measurement lock.
 
 ```sh
-SCHED_FLOW_STORAGE_REFERENCE=/path/to/sched-flow-storage-reference \
+SCHED_FLOW_STORAGE_REFERENCE=/path/to/flow-storage-reference \
 SCHED_FLOW_STORAGE_SCRATCH=/path/to/scratch \
-  flock /tmp/sched-flow-performance.lock python3 -B -m unittest discover \
+  flock /tmp/flow-performance.lock python3 -B -m unittest discover \
     -s benchmarks -p test_storage_reference.py
 ```
 
@@ -75,9 +75,9 @@ this arm.
 
 ```sh
 python3 -B benchmarks/io-workloads/replay.py generate file > file-ledger.json
-flock /tmp/sched-flow-performance.lock python3 -B \
+flock /tmp/flow-performance.lock python3 -B \
   benchmarks/io-workloads/replay.py replay file-ledger.json \
-  /path/to/sched-flow-io-workloads fixed --cpu "$cpu" \
+  /path/to/flow-io-workloads fixed --cpu "$cpu" \
   --hardware-scratch /path/to/scratch
 ```
 
@@ -113,7 +113,7 @@ qualification and for each evaluation pair.
 
 ```sh
 python3 -B benchmarks/io-workloads/storage_pair.py design.json \
-  /path/to/sched-flow-storage-reference /path/to/scratch \
+  /path/to/flow-storage-reference /path/to/scratch \
   --design-sha256 "$design_sha256" --mode measurement --out /path/to/evidence
 ```
 

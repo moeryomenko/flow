@@ -7,11 +7,11 @@ Build it against an explicitly selected, already installed liburing:
 ```shell
 cmake --preset gcc -DSCHED_FLOW_BUILD_URING=ON -DSCHED_FLOW_LIBURING_VERSION=2.15
 cmake --build --preset gcc
-ctest --preset gcc -R 'sched-flow.uring-' -V
+ctest --preset gcc -R 'flow.uring-' -V
 ```
 
 The default portable build does not look for liburing or install
-the optional `sched_flow::linux_uring` target. Its supported consumer
+the optional `flow::linux_uring` target. Its supported consumer
 interface is documented in the [FILE reference](../../../docs/api/files.md).
 The installed feature manifest lists the liburing dependency and provider
 options. The [lab inventory](../../../docs/platforms/lab-inventory.md)
@@ -158,12 +158,12 @@ attached operation/waiter lifetimes. Ordinary sockets use the
   possibly reused numeric descriptor. A close error does not imply
   successful reclamation.
 
-`sched-flow.uring-retirement` injects short enters and both CQ orders through
+`flow.uring-retirement` injects short enters and both CQ orders through
 the native service using the same submission ledger as the ring port.
-`sched-flow.uring-native` uses a process-owned temporary file and forces a
+`flow.uring-native` uses a process-owned temporary file and forces a
 short enter through the real development ring. It verifies readback and
 joined close without certifying a host for the pinned profile.
-`sched-flow.files-native` exercises positional and direct transfers with
+`flow.files-native` exercises positional and direct transfers with
 process-owned temporary files. Its `pinned RELEASE BUILD` invocation
 requires the test filesystem to report `STATX_DIOALIGN` for a regular file.
 
@@ -179,13 +179,13 @@ descriptor controls remain retained through the corresponding release CQE.
 The owner verifies the tag's slot, generation, result and flags before
 releasing it.
 
-`sched-flow.uring-fixed-named` exercises real registrations, fixed SQEs,
+`flow.uring-fixed-named` exercises real registrations, fixed SQEs,
 replacement and teardown on the exact tuple. The installed consumer runs
 `consumer.linux-fixed-named` from a relocated prefix. Deterministic
 retirement tests inject delayed tags, failed replacements and cancellation
 ordering; those cases complement native observations.
 
-`sched-flow.uring-clone-named` and relocated `consumer.linux-clone-named`
+`flow.uring-clone-named` and relocated `consumer.linux-clone-named`
 exercise native whole-table cloning of a sparse FIXED source, fixed reads
 and writes on both rings, and both destruction orders. The clone has no
 resource tags of its own. Its backing leases retire after service quiescence
@@ -236,10 +236,10 @@ authorized range during the command.
 
 ## Optional profile probes
 
-`sched-flow.uring-poll-config` checks invalid options and incorrect pins
+`flow.uring-poll-config` checks invalid options and incorrect pins
 without opening a ring. With `SCHED_FLOW_TEST_NAMED_URING=ON`, the normal
 and SQPOLL cases use the host release and build recorded at configure time. Invoke
-`sched-flow-files-test` separately with
+`flow-files-test` separately with
 `poll-normal`, `poll-sqpoll`, or `poll-iopoll`, and with no suffix, `-batch`,
 `-workers`, or `-batch-workers`, followed by `RELEASE BUILD` for a named
 run. Each invocation uses a fresh process and

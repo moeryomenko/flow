@@ -1,4 +1,4 @@
-#include <sched-flow/hosted.hpp>
+#include <flow/hosted.hpp>
 
 #include <atomic>
 #include <cstdlib>

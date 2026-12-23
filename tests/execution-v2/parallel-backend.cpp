@@ -2,7 +2,7 @@
 #include "../../src/execution/parallel-pool.hpp"
 #include "custom-stop.hpp"
 
-#include <sched-flow/execution.hpp>
+#include <flow/execution.hpp>
 
 #include <array>
 #include <atomic>
@@ -1195,6 +1195,7 @@ bool wrap_arm(void *agent, std::atomic<unsigned> &event) noexcept {
     auto &probe = *on_arm;
     if (--probe.arms_remaining == 0)
       on_arm = nullptr;
+
     probe.armed.release();
     // This first wait is test-only. It ensures the sticky signal is set
     // before the real run_loop can attempt to wait on it.

@@ -46,13 +46,13 @@ function(sched_flow_check_toolchain configuration)
       }
     ]=]
     CMAKE_FLAGS ${probe_flags}
-    LOG_DESCRIPTION "Sched-Flow C++23 hosted baseline (${configuration_label})"
+    LOG_DESCRIPTION "Flow C++23 hosted baseline (${configuration_label})"
     NO_CACHE
     OUTPUT_VARIABLE probe_output
   )
   if(NOT supports_hosted_baseline)
     message(FATAL_ERROR
-      "sched-flow requires C++23 std::expected, exceptions and RTTI in the "
+      "flow requires C++23 std::expected, exceptions and RTTI in the "
       "producer's toolchain.\n"
       "Rejected build configuration '${configuration_label}'.\n${probe_output}")
   endif()
@@ -62,13 +62,13 @@ function(sched_flow_check_toolchain configuration)
     CMAKE_FLAGS ${probe_flags}
       "-DINCLUDE_DIRECTORIES:STRING=${PROJECT_SOURCE_DIR}/include"
     LINK_LIBRARIES Threads::Threads
-    LOG_DESCRIPTION "Sched-Flow C++23 core contract (${configuration_label})"
+    LOG_DESCRIPTION "Flow C++23 core contract (${configuration_label})"
     NO_CACHE
     OUTPUT_VARIABLE probe_output
   )
   if(NOT supports_core_contract)
     message(FATAL_ERROR
-      "sched-flow requires a producer toolchain that can compile its C++23 "
+      "flow requires a producer toolchain that can compile its C++23 "
       "core headers, including unstoppable_token, static forwarding queries "
       "with non-default-constructible keys and the internal C++23 wait probe.\n"
       "Rejected build configuration '${configuration_label}'.\n${probe_output}")
@@ -82,7 +82,7 @@ function(sched_flow_check_toolchain configuration)
       SOURCE_FROM_CONTENT stdlib.cpp
         "#include <version>\n#ifndef ${macro_name}\n#error Different standard library\n#endif\nint main() {}"
       CMAKE_FLAGS ${probe_flags}
-      LOG_DESCRIPTION "Sched-Flow ${library_name} detection (${configuration_label})"
+      LOG_DESCRIPTION "Flow ${library_name} detection (${configuration_label})"
       NO_CACHE
     )
     if(matches_library)
@@ -91,7 +91,7 @@ function(sched_flow_check_toolchain configuration)
     endif()
   endforeach()
   message(FATAL_ERROR
-    "Could not identify the C++ standard library for sched-flow configuration '${configuration_label}'.")
+    "Could not identify the C++ standard library for flow configuration '${configuration_label}'.")
 endfunction()
 
 get_property(multi_config GLOBAL PROPERTY GENERATOR_IS_MULTI_CONFIG)

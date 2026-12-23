@@ -1,11 +1,11 @@
-# Sched-Flow agent rules
+# Flow agent rules
 
 These rules apply throughout this repository. Keep changes scoped to the
 requested task and preserve unrelated work.
 
 ## Project overview
 
-Sched-Flow is a C++23 scheduling library distributed as a CMake package. The
+Flow is a C++23 scheduling library distributed as a CMake package. The
 library's public API and its installable package are the product: consumers
 build against installed headers and imported targets, not against this source
 tree.
@@ -26,7 +26,7 @@ that topic and this file must be updated to match.
 ## Repository layout
 
 ```text
-include/sched-flow/   installed public headers
+include/flow/   installed public headers
 src/                  implementation and private headers
 tests/                unit, integration, and consumer tests
 examples/             buildable usage examples (not installed)
@@ -38,7 +38,7 @@ CMakeLists.txt        thin orchestrator
 CMakePresets.json     checked-in configure/build/test presets
 ```
 
-- Keep every public header under `include/sched-flow/`; everything else is
+- Keep every public header under `include/flow/`; everything else is
   implementation detail.
 - Put component targets near their sources and reusable CMake modules under
   `cmake/`. Do not accumulate logic in the root `CMakeLists.txt`.
@@ -78,7 +78,7 @@ Example (subject: 41 characters):
 ```bash
 git commit --signoff \
   -m "cmake: export installable package targets" \
-  -m "Let consumers link SchedFlow::sched-flow from a prefix." \
+  -m "Let consumers link flow::core from a prefix." \
   -m "Assisted-By: LLM"
 ```
 
@@ -103,7 +103,7 @@ force pushes, or `git commit --no-verify`.
 
 ## Public API and compatibility
 
-- `include/sched-flow/` is the API. Anything a consumer can name is part of
+- `include/flow/` is the API. Anything a consumer can name is part of
   the contract, including macros, inline functions, default arguments, and
   template specializations.
 - Use `#pragma once` in headers. The opt-in execution API uses
@@ -192,7 +192,7 @@ tasks can proceed directly when no delegation is needed.
 
 - Require CMake **4.4 or newer** for first-party builds. Start the root
   `CMakeLists.txt` with `cmake_minimum_required(VERSION 4.4)`, then declare
-  `project(SchedFlow VERSION 0.1.0 LANGUAGES CXX)`. Enable other languages
+  `project(Flow VERSION … LANGUAGES CXX)`. Enable other languages
   only when needed.
 - Keep the version in `project()`. Generate any version header from
   `PROJECT_VERSION`; do not duplicate the number across sources and docs.
@@ -216,8 +216,8 @@ tasks can proceed directly when no delegation is needed.
 ## Target-based build design
 
 - Model each subsystem as a target with explicit direct dependencies. Build
-  the installed library as `sched-flow` and expose it as
-  `SchedFlow::sched-flow`; split components into internal targets instead of
+  the installed library as `flow` and expose it as
+  `flow::core`; split components into internal targets instead of
   one monolithic target. Keep the root file a thin orchestrator; put
   subsystem targets near their sources and reusable CMake modules under
   `cmake/`.
@@ -282,12 +282,12 @@ tasks can proceed directly when no delegation is needed.
 - Ship install rules from day one. Install the library target, its
   `FILE_SET HEADERS`, and the export set. Keep build-tree paths out of
   installed interfaces.
-- Use `CMakePackageConfigHelpers` to generate `SchedFlowConfig.cmake` and a
-  version file. Expose the package under the `SchedFlow::` namespace and
+- Use `CMakePackageConfigHelpers` to generate `flow-config.cmake` and a
+  version file. Expose the package under the `flow::` namespace and
   choose an explicit compatibility policy; prefer the 4.4 `SemanticVersion`
   mode when the public API follows SemVer.
 - Keep a consumer test that installs into a temporary prefix and builds a
-  minimal external project using only `find_package(SchedFlow CONFIG
+  minimal external project using only `find_package(flow CONFIG
   REQUIRED)`. Run it for every packaging change.
 - Register tests through CTest using `add_test(NAME ... COMMAND ...)` and
   executable targets. Set useful names, labels (`unit`, `integration`,

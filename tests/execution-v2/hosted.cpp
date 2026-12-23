@@ -1,4 +1,4 @@
-#include <sched-flow/execution/hosted.hpp>
+#include <flow/execution/hosted.hpp>
 
 #ifdef TEST_NATIVE_CPU_GATE
 #include "native-gates.hpp"

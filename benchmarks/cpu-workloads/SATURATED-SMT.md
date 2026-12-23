@@ -49,8 +49,8 @@ Configure and build from the candidate source tree:
 ```sh
 cmake --preset gcc -DSCHED_FLOW_BUILD_URING=ON \
   -DSCHED_FLOW_LIBURING_VERSION=2.15 -DSCHED_FLOW_BUILD_SATURATED_SMT=ON
-cmake --build --preset gcc --target sched-flow-saturated-smt --parallel 3
-bin=build/gcc/tests/runtime/sched-flow-saturated-smt
+cmake --build --preset gcc --target flow-saturated-smt --parallel 3
+bin=build/gcc/tests/runtime/flow-saturated-smt
 timeout 20s "$bin" 1 fixed1 50 0 1 200000 scalar-integer 0 42 > fixed1-smoke.jsonl
 timeout 20s "$bin" 1 fixed2 50 0 1 200000 scalar-integer 0 42 > fixed2-smoke.jsonl
 ```
@@ -305,7 +305,7 @@ mixed ratios. Each memory class gets its own working set at the requested
 footprint, with a separate deterministic seed.
 
 ```sh
-flock /tmp/sched-flow-performance.lock "$binary" \
+flock /tmp/flow-performance.lock "$binary" \
   1 fixed2 50 0 1 5000 pointer-chase+avx2-fma 512 9921
 ```
 

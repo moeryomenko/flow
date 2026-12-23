@@ -1,6 +1,6 @@
 # Buffered FILE and ordinary TCP development workloads
 
-The Linux-only adapter consumes the installed `sched-flow` package. It runs
+The Linux-only adapter consumes the installed `flow` package. It runs
 two bounded §35.6 workload families and emits development evidence for the
 observable §33 boundaries. The ledgers use their own `native-io-dev` split.
 No release comparisons, calibration thresholds or held-out inputs are used.
@@ -24,7 +24,7 @@ cmake -S benchmarks/io-workloads -B build/io-adapter -G Ninja \
 cmake --build build/io-adapter
 
 runner=benchmarks/io-workloads/replay.py
-binary=build/io-adapter/sched-flow-io-workloads
+binary=build/io-adapter/flow-io-workloads
 python3 -B "$runner" generate file > build/io-adapter/file.json
 python3 -B "$runner" generate tcp > build/io-adapter/tcp.json
 python3 -B "$runner" replay build/io-adapter/file.json "$binary" fixed --cpu "$cpu" \
@@ -127,7 +127,7 @@ Run each requested backend separately and check the reported actual backend.
 ```sh
 python3 -B benchmarks/io-workloads/replay.py generate tcp \
   --count 4 --spacing-ns 8000000 > tcp-research.json
-flock /tmp/sched-flow-performance.lock python3 -B \
+flock /tmp/flow-performance.lock python3 -B \
   benchmarks/io-workloads/replay.py replay tcp-research.json "$binary" \
   multishot --cpu "$cpu" --research-frame-bytes 16384
 ```
@@ -195,7 +195,7 @@ falls behind. The reader verifies each completed frame and the drain.
 ```sh
 python3 -B benchmarks/io-workloads/replay.py generate tcp --count 64 \
   --spacing-ns 0 --window-ns 150000000 --deadline-ns 100000000 > burst.json
-flock /tmp/sched-flow-performance.lock python3 -B \
+flock /tmp/flow-performance.lock python3 -B \
   benchmarks/io-workloads/replay.py replay burst.json "$binary" \
   one-shot --cpu "$cpu" --research-frame-bytes 16384 \
   --receive-pause-ns 50000000
@@ -216,7 +216,7 @@ and close callback. Setup starts before listener creation. The close
 interval includes the scheduled workload lead-in.
 
 For a diagnostic cohort, add `profiler_sha256` to the frozen design and
-pass `--profiler /path/to/sched-flow-perf-counter` to `tcp_cohort.py`.
+pass `--profiler /path/to/flow-perf-counter` to `tcp_cohort.py`.
 The runner retains the raw counter artifacts and reports scaled counters
 per verified frame and per byte through drain. The interval covers the
 whole native subprocess and inherited tasks, including socket setup,
@@ -252,8 +252,8 @@ into registered file slots, closes the listener, and verifies both
 registered sockets by payload before draining the context.
 
 ```sh
-flock /tmp/sched-flow-performance.lock "$binary" tcp direct-accept-probe "$cpu"
-flock /tmp/sched-flow-performance.lock "$binary" tcp zero-copy-probe "$cpu"
+flock /tmp/flow-performance.lock "$binary" tcp direct-accept-probe "$cpu"
+flock /tmp/flow-performance.lock "$binary" tcp zero-copy-probe "$cpu"
 ```
 
 The send probe requests the installed development SEND_ZC profile. It

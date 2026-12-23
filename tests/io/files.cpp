@@ -1,7 +1,7 @@
 #include "file_provider.hpp"
 #include "ring.hpp"
 
-#include <sched-flow/linux_uring.hpp>
+#include <flow/linux_uring.hpp>
 
 #include <fcntl.h>
 #include <sys/stat.h>
@@ -212,7 +212,7 @@ auto run(ring_owner &ring, auto sender) {
 }
 
 int make_file() {
-  char path[] = "./sched-flow-file-XXXXXX";
+  char path[] = "./flow-file-XXXXXX";
   const int fd = ::mkostemp(path, O_CLOEXEC);
   check(fd >= 0 && ::unlink(path) == 0, "could not own temporary descriptor");
 
@@ -348,7 +348,7 @@ bool polling_live(std::string_view mode, std::optional<baseline_pin> pin = {}) {
           "IOPOLL accepted buffered I/O or consumed its descriptor");
     check(::close(fd) == 0, "could not close rejected descriptor");
 
-    char path[] = "./sched-flow-poll-XXXXXX";
+    char path[] = "./flow-poll-XXXXXX";
     const auto original = ::mkstemp(path);
     check(original >= 0, "could not create process-owned IOPOLL fixture");
     fd = ::open(path, O_DIRECT | O_RDWR | O_CLOEXEC);
@@ -752,7 +752,7 @@ void ordering_and_close(ring_owner &ring, native_service &service) {
 }
 
 void direct_io(ring_owner &ring, native_service &service) {
-  char path[] = "./sched-flow-direct-XXXXXX";
+  char path[] = "./flow-direct-XXXXXX";
   auto const ordinary = ::mkstemp(path);
   check(ordinary >= 0, "could not create named temporary file");
   const auto fd = ::open(path, O_DIRECT | O_RDWR | O_CLOEXEC);

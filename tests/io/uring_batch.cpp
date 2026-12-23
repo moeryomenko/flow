@@ -3,7 +3,7 @@
 #include "poll/batch_issuer.hpp"
 #include "ring.hpp"
 
-#include <sched-flow/linux_uring.hpp>
+#include <flow/linux_uring.hpp>
 
 #include <fcntl.h>
 #include <poll.h>
@@ -658,7 +658,7 @@ void run_reverse(std::string_view mode) {
         state.gates[1] = ::eventfd(0, EFD_NONBLOCK | EFD_CLOEXEC);
         check(state.gates[1] >= 0);
       }
-      char name[] = "./sched-flow-reverse-XXXXXX";
+      char name[] = "./flow-reverse-XXXXXX";
       const auto fd = ::mkostemp(name, O_CLOEXEC);
       check(state.gates[0] >= 0 && fd >= 0 && ::unlink(name) == 0);
       auto file = context.adopt_file(fd).value();
@@ -835,7 +835,7 @@ void run_park(std::string_view mode) {
     check(state.writes == 0);
 
     if (!state.idle_close) {
-      char name[] = "./sched-flow-park-XXXXXX";
+      char name[] = "./flow-park-XXXXXX";
       const auto fd = ::mkostemp(name, O_CLOEXEC);
       constexpr char value = 'a';
       check(fd >= 0 && ::unlink(name) == 0 && __real_write(fd, &value, 1) == 1);
@@ -895,7 +895,7 @@ void run(bool retire, bool kernel_progress) {
           caps.batch_sq_entries == 32 && caps.batch_cq_entries == 64 &&
           caps.batch_bridge_entries == 64 && caps.minimum_wait.delay == 1ms &&
           caps.minimum_wait.completions == requests);
-    char name[] = "./sched-flow-batch-XXXXXX";
+    char name[] = "./flow-batch-XXXXXX";
     const auto fd = ::mkostemp(name, O_CLOEXEC);
     const std::array input{'a', 'b', 'c', 'd'};
     check(fd >= 0 && ::unlink(name) == 0 &&

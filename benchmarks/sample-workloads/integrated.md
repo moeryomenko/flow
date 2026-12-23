@@ -7,7 +7,7 @@ transition invariants. Choose steady, burst, ramp-up, ramp-down,
 periodic, phase-transition or overload geometry.
 
 ```sh
-bin=/tmp/sched-flow-cpu/sched-flow-cpu-workloads
+bin=/tmp/flow-cpu/flow-cpu-workloads
 digest=$(sha256sum "$bin" | cut -d' ' -f1)
 python3 -B benchmarks/sample-workloads/integrated_run.py "$bin" \
   --binary-sha256 "$digest" --workload mixed-cpu \
@@ -18,7 +18,7 @@ python3 -B benchmarks/sample-workloads/integrated_run.py "$bin" \
 `file-transform` exercises the runtime FILE read/transform/write/close
 graph. `tcp-stream` uses the ordinary loopback 16 KiB multishot receive
 fixture. Use the existing I/O executable for the latter two cases.
-`dag` uses the `sched-flow-integrated-dag` target. Each accepted flow
+`dag` uses the `flow-integrated-dag` target. Each accepted flow
 runs two TS nodes that write disjoint input ranges, followed by a VES
 affine transform that depends on both writes. The fixture checks all
 three node outcomes and every output against an independent seeded

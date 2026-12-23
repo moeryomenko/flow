@@ -1,7 +1,7 @@
 # Native CPU development workloads
 
 This standalone CMake consumer builds against the installed Linux x86-64
-`sched_flow::runtime` target. It has no install rules. Its ledgers use a
+`flow::runtime` target. It has no install rules. Its ledgers use a
 separate development split and do not produce release comparisons.
 
 ## Producer timing diagnostic (partial)
@@ -124,7 +124,7 @@ cmake --install "$out/product" --prefix "$out/prefix"
 cmake -S benchmarks/cpu-workloads -B "$out/consumer" -G Ninja \
   -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH="$out/prefix"
 cmake --build "$out/consumer"
-bin="$out/consumer/sched-flow-cpu-workloads"
+bin="$out/consumer/flow-cpu-workloads"
 driver=benchmarks/cpu-workloads/cpu_workloads.py
 
 python3 -B "$driver" generate --workload mixed > "$out/mixed.ledger.json"
@@ -260,9 +260,9 @@ enabled. Choose an allowed SMT pair and a coordinator CPU on a separate
 physical core. CPU IDs below are examples.
 
     cmake --preset gcc -DSCHED_FLOW_BUILD_URING=ON -DSCHED_FLOW_LIBURING_VERSION=2.15
-    cmake --build --preset gcc --target sched-flow-smt-replay
+    cmake --build --preset gcc --target flow-smt-replay
     python3 benchmarks/cpu-workloads/smt_trials.py run \
-      build/gcc/tests/runtime/sched-flow-smt-replay \
+      build/gcc/tests/runtime/flow-smt-replay \
       --cpu 0 --sibling-cpu 8 --coordinator-cpu 1 > pair.json
     python3 benchmarks/cpu-workloads/smt_trials.py audit pair.json
 
@@ -286,7 +286,7 @@ have separate input and support contracts.
 
 ## Native allocation workload development smoke
 
-The optional `sched-flow-saturated-smt` target accepts the workloads
+The optional `flow-saturated-smt` target accepts the workloads
 `allocation-system` and `allocation-fixed-fallback`, with footprint 0. Both
 execute the same sequence of 16-byte allocations, two-word writes and reads,
 and frees in each native TS or VES task. `STEPS` is the number of allocation cycles per
@@ -302,8 +302,8 @@ have distinct identities and are development-only, not release audit inputs.
 For example, after building with `SCHED_FLOW_BUILD_URING=ON` and
 `SCHED_FLOW_BUILD_SATURATED_SMT=ON`, run each profile with identical inputs:
 
-    sched-flow-saturated-smt 1 fixed2 50 0 1 32 allocation-system 0 42
-    sched-flow-saturated-smt 1 fixed2 50 0 1 32 allocation-fixed-fallback 0 42
+    flow-saturated-smt 1 fixed2 50 0 1 32 allocation-system 0 42
+    flow-saturated-smt 1 fixed2 50 0 1 32 allocation-fixed-fallback 0 42
 
 The runner requires available sibling CPUs and a working native provider; it
 returns 77 when the provider or topology is unsupported. A smoke run does not
@@ -326,7 +326,7 @@ driver=benchmarks/cpu-workloads/cpu_workloads.py
 python3 -B "$driver" generate --count 96 --spacing-ns 1500000 \
   --window-ns 160000000 --seed 50501 > "$out/probe.json"
 for mode in next adaptive-next; do
-  flock /tmp/sched-flow-performance.lock python3 -B "$driver" replay \
+  flock /tmp/flow-performance.lock python3 -B "$driver" replay \
     "$out/probe.json" "$binary" --prefetch "$mode" > "$out/$mode.json"
 done
 python3 -B "$driver" compare "$out/probe.json" "$out/next.json" \

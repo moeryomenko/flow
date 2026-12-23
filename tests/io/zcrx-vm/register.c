@@ -131,7 +131,7 @@ int main(int argc, char **argv) {
     fprintf(stderr, "Usage: %s INTERFACE 1\n", argv[0]);
     return 2;
   }
-  if (!dmi_matches("/sys/class/dmi/id/sys_vendor", "SchedFlow\n") ||
+  if (!dmi_matches("/sys/class/dmi/id/sys_vendor", "Flow\n") ||
       !dmi_matches("/sys/class/dmi/id/product_name", "ZCRX queue fixture\n")) {
     fputs("registration check requires the disposable QEMU guest\n", stderr);
     return 2;

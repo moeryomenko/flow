@@ -1,6 +1,6 @@
 # Environment and cleanup adaptors
 
-Include `<sched-flow/ext/cleanup.hpp>` and link `sched_flow::extensions`
+Include `<flow/ext/cleanup.hpp>` and link `flow::extensions`
 from the `extensions` package component. The factories and their function
 object types (`write_env_t`, `unstoppable_t`, `finally_t`, `finally_always_t`,
 and `with_resource_t`) are in `sched_flow::ext`.
@@ -83,7 +83,7 @@ value before release. The resulting value or error must not contain a
 pointer, view, reference wrapper, or other borrow invalidated by release.
 An independently owning lease can escape. A user sender that hides retained
 states behind its operation must ensure that destroying the use operation
-ends all hidden borrows of the handle. Sched-Flow's retained child controls
+ends all hidden borrows of the handle. Flow's retained child controls
 participate in retirement through their forwarding environments; a custom
 boundary must not erase that lifetime dependency while retaining borrows.
 The use sender must obey the terminal completion contract: after handing off
@@ -108,7 +108,7 @@ independent capture-error slot. They do not query an allocator, create
 threads, or allocate a release record after start. Each user sender,
 callable, and payload still has its own cost and progress contract.
 
-Checked STATIC connection via `<sched-flow/static-connect.hpp>` uses caller
+Checked STATIC connection via `<flow/static-connect.hpp>` uses caller
 backing for these controls and their participating nested controls. It
 rejects insufficient storage before connection. This form requires
 nonthrowing receiver and factory capture into the operation, nonthrowing

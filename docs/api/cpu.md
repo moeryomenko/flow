@@ -1,8 +1,8 @@
 # Registered vector dispatch
 
-Include `<sched-flow/cpu.hpp>` and link `sched_flow::cpu`
-(`find_package(sched-flow CONFIG REQUIRED COMPONENTS cpu)`). The target
-uses the same hosted task/vector worker fabric as `sched_flow::hosted`,
+Include `<flow/cpu.hpp>` and link `flow::cpu`
+(`find_package(flow CONFIG REQUIRED COMPONENTS cpu)`). The target
+uses the same hosted task/vector worker fabric as `flow::hosted`,
 which also remains usable for this API. `schedule(vector_scheduler)`
 still schedules arbitrary work.
 

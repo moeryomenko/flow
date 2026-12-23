@@ -325,9 +325,7 @@ def main():
     )
     parser.add_argument("--profiler", type=Path)
     parser.add_argument("--profiler-sha256")
-    parser.add_argument(
-        "--lock", type=Path, default=Path("/tmp/sched-flow-performance.lock")
-    )
+    parser.add_argument("--lock", type=Path, default=Path("/tmp/flow-performance.lock"))
     args = parser.parse_args()
     if not args.lock.is_absolute():
         parser.error("measurement lock path must be absolute")

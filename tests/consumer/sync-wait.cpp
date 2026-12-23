@@ -1,4 +1,4 @@
-#include <sched-flow/detail/native-wait.hpp>
+#include <flow/detail/native-wait.hpp>
 
 #include <cstdlib>
 #include <exception>

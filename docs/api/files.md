@@ -1,16 +1,16 @@
 # File transfers and synchronization
 
-The installed Linux provider supplies `<sched-flow/linux_uring.hpp>` and
-`<sched-flow/files.hpp>`. Enable it when building the package with
+The installed Linux provider supplies `<flow/linux_uring.hpp>` and
+`<flow/files.hpp>`. Enable it when building the package with
 `-DSCHED_FLOW_BUILD_URING=ON` and set `SCHED_FLOW_LIBURING_VERSION` to the
 exact installed liburing `major.minor`. The consumer's configuration
 locates the same pin through pkg-config. Consumer C++ sources need only
-sched-flow headers for the provider. The portable `sched_flow::io` target
+flow headers for the provider. The portable `flow::io` target
 provides value types and FILE error codes without liburing.
 
 ```cmake
-find_package(sched-flow CONFIG REQUIRED COMPONENTS linux_uring)
-target_link_libraries(app PRIVATE sched_flow::linux_uring)
+find_package(flow CONFIG REQUIRED COMPONENTS linux_uring)
+target_link_libraries(app PRIVATE flow::linux_uring)
 ```
 
 ## Starting and driving the provider
@@ -254,7 +254,7 @@ the `sched_flow.file` category without allocating. The category's
 
 ## Fixed registrations
 
-The installed `sched-flow/linux_uring.hpp` exposes optional regular-file
+The installed `flow/linux_uring.hpp` exposes optional regular-file
 profiles. Start a caller-driven `file_context` with `start(fixed)`, where
 `fixed` is a `fixed_registration_config`. The overload
 `start(release, build, fixed)` additionally checks the caller pin. A nonzero

@@ -1,7 +1,7 @@
 # Hosted execution resources
 
-Include `<sched-flow/execution/hosted.hpp>` and link
-`sched_flow::execution_hosted` for the C++26 hosted bindings. This header
+Include `<flow/execution/hosted.hpp>` and link
+`flow::execution_hosted` for the C++26 hosted bindings. This header
 also exposes the execution umbrella. See the [buildable example](../../examples/hosted.cpp).
 
 - `flow::execution::inline_scheduler` and `flow::execution::run_loop` use the
@@ -120,7 +120,7 @@ retirement. The driver releases it before invoking a receiver. The
 condition variable checks the queue and finish predicate under the same
 mutex, so a signal can race the start of the wait without losing progress.
 Build all translation units that use `run_loop` against the same
-Sched-Flow headers. Its private storage layout can change between builds.
+Flow headers. Its private storage layout can change between builds.
 
 The loop destructor does not call `finish()`, drive work, or join a thread.
 Ensure no driver or submitter is still using the loop before destroying it.

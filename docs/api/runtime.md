@@ -1,10 +1,10 @@
 # Managed Linux runtime
 
-Include `<sched-flow/runtime.hpp>` and link `sched_flow::runtime`:
+Include `<flow/runtime.hpp>` and link `flow::runtime`:
 
 ```cmake
-find_package(sched-flow CONFIG REQUIRED COMPONENTS runtime)
-target_link_libraries(app PRIVATE sched_flow::runtime)
+find_package(flow CONFIG REQUIRED COMPONENTS runtime)
+target_link_libraries(app PRIVATE flow::runtime)
 ```
 
 The target is installed on Linux x86-64 with supported GCC or Clang GNU
@@ -255,8 +255,8 @@ fixed-mode spending is not included in those counters.
 
 ## Composing managed flows
 
-Include `<sched-flow/execution/runtime.hpp>` and link
-`sched_flow::execution_runtime`. The header supports the retained task,
+Include `<flow/execution/runtime.hpp>` and link
+`flow::execution_runtime`. The header supports the retained task,
 vector and I/O schedulers through `as_scheduler` and `enqueue`.
 `flow::execution::submit_flow(runtime, view)` returns a lazy, movable,
 single-shot sender. Supply the same explicit FLOW description, stage

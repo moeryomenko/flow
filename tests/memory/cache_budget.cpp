@@ -1,5 +1,5 @@
 #include <array>
-#include <sched-flow/memory/cache_budget.hpp>
+#include <flow/memory/cache_budget.hpp>
 #include <span>
 #include <stdexcept>
 

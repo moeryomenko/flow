@@ -1,8 +1,8 @@
 # Outcome-preserving delivery
 
-Include `<sched-flow/ext/handoff.hpp>` and link `sched_flow::extensions`. The
+Include `<flow/ext/handoff.hpp>` and link `flow::extensions`. The
 exception-enabled hosted facility implements the strong handoff in
-[revision 1.1 §30.2](../../specs/sched_flow.spec.md). For example:
+[revision 1.1 §30.2](../../specs/flow.spec.md). For example:
 
 ```cpp
 auto delivery = sched_flow::ext::deliver_on_preserving(

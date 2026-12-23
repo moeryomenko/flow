@@ -162,7 +162,7 @@ def main():
         "statistical_evaluation": {"status": "NOT_RUN"},
     }
     try:
-        with measurement_lock(Path("/tmp/sched-flow-performance.lock")):
+        with measurement_lock(Path("/tmp/flow-performance.lock")):
             record(args, report)
     except BlockingIOError:
         report.update(status="NOT_RUN", reason="host-lock-busy")

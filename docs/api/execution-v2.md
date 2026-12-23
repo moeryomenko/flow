@@ -44,7 +44,7 @@ shared registry receives this flag. On ELF loaders honoring `DF_1_NODELETE`,
 its selection survives closing the last plugin and reopening it or another
 plugin in the same namespace using that registry. Even with `-Bsymbolic`,
 loading a conflicting plugin aborts the process with
-`Sched-Flow execution profiles are incompatible`. This includes sequential
+`Flow execution profiles are incompatible`. This includes sequential
 loads. There is no recoverable negotiation or guarantee that the check runs
 before arbitrary user initializers.
 
@@ -67,22 +67,22 @@ and make it available to the platform dynamic loader. This is an ABI and
 packaging change for consumers that previously deployed only static archives.
 
 The guard makes inclusion of the execution protocol require a link to
-`sched_flow::execution`, even when the translation unit uses only inline
+`flow::execution`, even when the translation unit uses only inline
 facilities. A successful guard does not allocate. The profile symbols and
 operation-state implementation change the binary interface, so rebuild all
 components and consumers together. Execution ABI stability is not promised.
 
 ```cmake
-find_package(sched-flow CONFIG REQUIRED COMPONENTS execution)
-target_link_libraries(app PRIVATE sched_flow::execution)
+find_package(flow CONFIG REQUIRED COMPONENTS execution)
+target_link_libraries(app PRIVATE flow::execution)
 ```
 
-Include `<sched-flow/execution.hpp>`. All algorithms and synchronous consumers
+Include `<flow/execution.hpp>`. All algorithms and synchronous consumers
 are in `flow::execution`. The library maps the two standard `std::this_thread`
 wait CPOs into this namespace. Standard execution policy objects retain their
 identity. Use the same namespace for customizations and pipelines. Similar
 contracts do not imply type identity or bidirectional interoperability with
-`std::execution`; Sched-Flow CPOs and sender types are distinct.
+`std::execution`; Flow CPOs and sender types are distinct.
 
 The [clause inventory](execution-v2-inventory.md) records the WG21 N5050
 baseline, namespace mapping, test coverage, and open wording. The installed feature
@@ -154,7 +154,7 @@ throwing is unavailable in this mode. This limits N5050 conformance.
 
 `when_all` discovers each child and checks its value count and decay
 construction before proceeding to the next child. The first failure wins.
-Sched-Flow checks callback validity across matching `let_*` alternatives
+Flow checks callback validity across matching `let_*` alternatives
 before querying nested senders in signature-list order. For `continues_on`,
 it queries the source before the schedule sender. These last two ordering
 choices are library policies.
@@ -365,7 +365,7 @@ one value or a tuple for a multi-datum success. A sender error becomes an
 exception. Stopped invokes the promise's `unhandled_stopped` hook.
 
 Native `co_await` resolves member and non-member operators together in the
-coroutine's lookup context. Sched-Flow uses separate explicit-call probes
+coroutine's lookup context. Flow uses separate explicit-call probes
 for automatic sender classification and signature discovery. When both
 probes succeed, discovery leaves the awaiter unresolved even if the native
 expression has a unique winner. A failed probe can hide a deleted or
@@ -393,7 +393,7 @@ An explicit sender can supply `sender_concept`, static
 `get_completion_signatures`, and member `connect`. Static signatures take
 priority over inference. `as_awaitable` honors a valid explicit member
 customization first. With mixed operators and an explicit sender protocol,
-Sched-Flow can adapt the sender in a `with_awaitable_senders` promise even
+Flow can adapt the sender in a `with_awaitable_senders` promise even
 when the raw operand would have a valid native await. An ordinary `task`
 await requires a sender.
 
@@ -539,8 +539,8 @@ causes `get_parallel_scheduler()` to invoke `std::terminate`.
 ## Hosted resources
 
 Request the `execution_hosted` component, link
-`sched_flow::execution_hosted`, and include
-`<sched-flow/execution/hosted.hpp>`. `enqueue(handle)` accepts the ordinary
+`flow::execution_hosted`, and include
+`<flow/execution/hosted.hpp>`. `enqueue(handle)` accepts the ordinary
 legacy loop handle and the native task and vector handles. The returned
 senders keep the native empty value alternative and the native typed
 errors. Their operations submit once. Vector scheduling places a completion
@@ -578,7 +578,7 @@ The separate task route returns a `task_pool_scheduler`.
 
 ## Resource extensions
 
-Include `<sched-flow/execution/extensions.hpp>` and request both
+Include `<flow/execution/extensions.hpp>` and request both
 `execution` and `extensions`. All functions below use `flow::execution`.
 Connect once per consumed sender. Keep the receiver's borrowed resources
 alive through completion. Connection may allocate or throw unless the
@@ -633,8 +633,8 @@ same operation twice.
 ## Managed resources
 
 When the installed package provides native runtime support, request
-`execution_runtime`, link `sched_flow::execution_runtime`, and include
-`<sched-flow/execution/runtime.hpp>`. The hosted task and vector enqueue
+`execution_runtime`, link `flow::execution_runtime`, and include
+`<flow/execution/runtime.hpp>`. The hosted task and vector enqueue
 overloads also accept handles retained by the runtime. They preserve the
 native pool's result types and placement.
 

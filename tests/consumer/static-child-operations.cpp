@@ -1,5 +1,5 @@
-#include <sched-flow/hosted.hpp>
-#include <sched-flow/static-connect.hpp>
+#include <flow/hosted.hpp>
+#include <flow/static-connect.hpp>
 
 #include <array>
 #include <cstdlib>

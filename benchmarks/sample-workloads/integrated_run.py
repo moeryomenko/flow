@@ -268,7 +268,7 @@ def main():
         "statistical_evaluation": {"status": "NOT_RUN"},
     }
     try:
-        with measurement_lock(Path("/tmp/sched-flow-performance.lock")):
+        with measurement_lock(Path("/tmp/flow-performance.lock")):
             args.cpu = min(os.sched_getaffinity(0)) if args.cpu is None else args.cpu
             if args.cpu not in os.sched_getaffinity(0):
                 raise ValueError("fixture CPU is outside the effective mask")

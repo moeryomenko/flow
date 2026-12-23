@@ -1,5 +1,5 @@
 #include "native.hpp"
-#include <sched-flow/memory/resource.hpp>
+#include <flow/memory/resource.hpp>
 
 #include <fcntl.h>
 #include <unistd.h>
@@ -949,7 +949,7 @@ int clone_error{};
 void fixed_generations_and_retirement() {
   using namespace sched_flow::memory;
   auto owned_file = [] {
-    char path[] = "./sched-flow-retirement-XXXXXX";
+    char path[] = "./flow-retirement-XXXXXX";
     const int fd = ::mkostemp(path, O_CLOEXEC);
     check(fd >= 0 && ::unlink(path) == 0, "could not own temporary descriptor");
 

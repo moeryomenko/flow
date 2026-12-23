@@ -1,6 +1,6 @@
-#include <sched-flow/ext/scope.hpp>
-#include <sched-flow/hosted.hpp>
-#include <sched-flow/memory/execution.hpp>
+#include <flow/ext/scope.hpp>
+#include <flow/hosted.hpp>
+#include <flow/memory/execution.hpp>
 
 #include <cstdlib>
 #include <memory>

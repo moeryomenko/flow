@@ -1,8 +1,8 @@
 # Portable I/O values
 
-Include `<sched-flow/io.hpp>` for `sched_flow::io` and `<sched-flow/net.hpp>`
-for `sched_flow::net`. Request the `io` component of the `sched-flow` CMake
-package and link `sched_flow::io`. Both headers work independently of native
+Include `<flow/io.hpp>` for `sched_flow::io` and `<flow/net.hpp>`
+for `sched_flow::net`. Request the `io` component of the `flow` CMake
+package and link `flow::io`. Both headers work independently of native
 socket or kernel headers. The installed manifest lists the implemented values
 under `partial_modules.IO`; these values require no scheduling profile or
 I/O provider.
@@ -113,8 +113,8 @@ The [Linux ring owner](../../src/io/uring/README.md) implements
 bounded admission and native retirement for single-shot operations, including
 independent cancellation results and descriptor close barriers. A cancellation
 result by itself does not release a borrowed buffer. The implementation is
-an opt-in installation; `sched_flow::io` provides the portable vocabulary
-independently. The optional `sched_flow::linux_uring` target provides
+an opt-in installation; `flow::io` provides the portable vocabulary
+independently. The optional `flow::linux_uring` target provides
 [FILE senders](files.md) and a caller-driven file context. Its installed
 manifest reports the build-time liburing dependency and provider options.
 Startup checks live capabilities and any explicit caller kernel pin.

@@ -28,7 +28,7 @@ TRAIN = (
     ("managed-ves", "scalar-recurrence", 2048, 24, 131),
     ("affine-ves", "affine-f32", 2048, 8192, 197),
 )
-BINARY = "driver/sched-flow-lifecycle"
+BINARY = "driver/flow-lifecycle"
 PATHS = {
     "managed-ts": "scalar-recurrence",
     "dependency-chain": "scalar-recurrence",
@@ -281,7 +281,7 @@ def main():
     }
     original = os.sched_getaffinity(0)
     try:
-        with measurement_lock(Path("/tmp/sched-flow-performance.lock")):
+        with measurement_lock(Path("/tmp/flow-performance.lock")):
             args.cpu = min(original) if args.cpu is None else args.cpu
             if args.cpu not in original:
                 raise ValueError("requested CPU outside effective mask")

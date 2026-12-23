@@ -8,13 +8,13 @@ cmake -S benchmarks/cpu-workloads -B "$cpu_build" -G Ninja \
   -DCMAKE_PREFIX_PATH="$prefix" \
   -DSCHED_FLOW_TBB_REFERENCE_VERSION="$(pkg-config --modversion tbb)"
 cmake --build "$cpu_build" --target \
-  sched-flow-scheduler-sched-flow sched-flow-scheduler-onetbb --parallel 2
+  flow-scheduler-flow flow-scheduler-onetbb --parallel 2
 ```
 
 Both arms run one outstanding independent integer task per submitter
 in a closed loop. Both have the same maximum worker count and are
 confined to the same inherited CPU mask. The producer waits for
-completion without running the body. The Sched-Flow arm uses
+completion without running the body. The Flow arm uses
 `schedule` and `sync_wait`. The oneTBB arm uses an arena with zero
 master reservations, `enqueue`, and an external condition-variable
 wait. These choices include the respective completion and wakeup

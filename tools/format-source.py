@@ -70,9 +70,8 @@ def context_for(path, known, recipe):
     file = str(VIRTUAL_ROOT / path)
     if file in known:
         return [], None
-    if path == Path("include/sched-flow/detail/native-execution.hpp") or (
-        path.parent == Path("include/sched-flow/detail")
-        and path.stem in EXECUTION_HEADERS
+    if path == Path("include/flow/detail/native-execution.hpp") or (
+        path.parent == Path("include/flow/detail") and path.stem in EXECUTION_HEADERS
     ):
         tu = "/src/tests/execution/execution.cpp"
         if tu not in known:
@@ -88,13 +87,13 @@ def context_for(path, known, recipe):
     language = "c++-header" if path.suffix == ".hpp" else "c++"
     std = "-std=c++23"
     execution_headers = (
-        Path("include/sched-flow/detail/execution"),
-        Path("include/sched-flow/execution"),
+        Path("include/flow/detail/execution"),
+        Path("include/flow/execution"),
     )
     if (
         path
         in {
-            Path("include/sched-flow/execution.hpp"),
+            Path("include/flow/execution.hpp"),
             Path("examples/execution.cpp"),
             Path("examples/pipe.cpp"),
             Path("examples/scheduling.cpp"),
@@ -121,8 +120,8 @@ def context_for(path, known, recipe):
         flags.extend(f"-I/src/{include}" for include in PRIVATE_INCLUDES)
     flags.append(f"-I/src/{BUILD}/tests/uring-fixture")
     if path in {
-        Path("include/sched-flow/ext/scope.hpp"),
-        Path("include/sched-flow/detail/scope-spawn.hpp"),
+        Path("include/flow/ext/scope.hpp"),
+        Path("include/flow/detail/scope-spawn.hpp"),
     }:
         return ["--tu", "/src/tests/consumer/scope.cpp"], flags[2:]
     if path in {
@@ -374,14 +373,14 @@ def prepare(root, jobs, clang_dir):
             "--build",
             str(BUILD),
             "--target",
-            "sched-flow-compiler",
+            "flow-compiler",
             "--parallel",
             str(jobs),
         ],
         cwd=root,
         check=True,
     )
-    tool = root / BUILD / "tools/compiler/sched-flow-compiler"
+    tool = root / BUILD / "tools/compiler/flow-compiler"
     manifest = BUILD / "package/features-selected.json"
     for plan in ("recipe", "ranges"):
         output = root / RECIPE / plan

@@ -1,17 +1,17 @@
 cmake_minimum_required(VERSION 4.4)
-project(SchedFlowNetConsumer LANGUAGES CXX)
+project(FlowNetConsumer LANGUAGES CXX)
 
 if(producer_libdir)
   # The relocation test supplies the moved prefix and the producer's libdir.
-  find_package(sched-flow CONFIG REQUIRED COMPONENTS linux_uring
+  find_package(flow CONFIG REQUIRED COMPONENTS linux_uring
     PATHS "${CMAKE_PREFIX_PATH}"
-    PATH_SUFFIXES "${producer_libdir}/cmake/sched-flow"
+    PATH_SUFFIXES "${producer_libdir}/cmake/flow"
     NO_DEFAULT_PATH
   )
 else()
-  find_package(sched-flow CONFIG REQUIRED COMPONENTS linux_uring)
+  find_package(flow CONFIG REQUIRED COMPONENTS linux_uring)
 endif()
-file(READ "${sched-flow_DIR}/features.json" manifest)
+file(READ "${flow_DIR}/features.json" manifest)
 string(JSON default_receive GET "${manifest}" linux_liburing receive_stream_profiles default)
 string(JSON certified_receive LENGTH "${manifest}" linux_liburing receive_stream_profiles certified_optional_profiles)
 if(NOT default_receive STREQUAL "one_shot" OR NOT certified_receive EQUAL 0)
@@ -46,7 +46,7 @@ if(NOT default_bundle STREQUAL "disabled" OR NOT certified_bundle EQUAL 0 OR
   message(FATAL_ERROR "Installed bundle selection, certification, or budgets do not match.")
 endif()
 add_executable(net-consumer main.cpp)
-target_link_libraries(net-consumer PRIVATE sched_flow::linux_uring)
+target_link_libraries(net-consumer PRIVATE flow::linux_uring)
 set_target_properties(net-consumer PROPERTIES CXX_EXTENSIONS OFF)
 enable_testing()
 add_test(NAME consumer.net COMMAND net-consumer)
@@ -57,7 +57,7 @@ if(zcrx_default)
   message(FATAL_ERROR "Hardware receive must remain off by default.")
 endif()
 add_executable(net-hardware-receive-consumer hardware_receive.cpp)
-target_link_libraries(net-hardware-receive-consumer PRIVATE sched_flow::linux_uring)
+target_link_libraries(net-hardware-receive-consumer PRIVATE flow::linux_uring)
 set_target_properties(net-hardware-receive-consumer PROPERTIES CXX_EXTENSIONS OFF)
 add_test(NAME consumer.net-hardware-receive COMMAND net-hardware-receive-consumer "${zcrx_interface}")
 set_tests_properties(consumer.net-hardware-receive PROPERTIES TIMEOUT 20)

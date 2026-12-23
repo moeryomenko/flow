@@ -188,7 +188,7 @@ def main():
         "statistical_evaluation": {"status": "NOT_RUN"},
     }
     try:
-        with measurement_lock(Path("/tmp/sched-flow-performance.lock")):
+        with measurement_lock(Path("/tmp/flow-performance.lock")):
             binary = bind(args.binary, args.binary_sha256)
             stdout, stderr = (
                 args.out / name for name in ("fixture.json", "fixture.stderr")

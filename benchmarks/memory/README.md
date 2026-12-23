@@ -10,11 +10,11 @@ batch is limited to 64 MiB. All other dimensions are fixed in the report.
 Build and run with CMake 4.4 and a C++23 compiler, using a fresh build tree:
 
 ```sh
-cmake -S benchmarks/memory -B /tmp/sched-flow-memory -G Ninja -DCMAKE_BUILD_TYPE=Release
-cmake --build /tmp/sched-flow-memory --parallel 4
-python3 benchmarks/memory/capture.py /tmp/sched-flow-memory/sched-flow-memory \
+cmake -S benchmarks/memory -B /tmp/flow-memory -G Ninja -DCMAKE_BUILD_TYPE=Release
+cmake --build /tmp/flow-memory --parallel 4
+python3 benchmarks/memory/capture.py /tmp/flow-memory/flow-memory \
   --revision "$(git rev-parse HEAD)" \
-  --expected-sha256 "$(sha256sum /tmp/sched-flow-memory/sched-flow-memory | cut -d' ' -f1)" \
+  --expected-sha256 "$(sha256sum /tmp/flow-memory/flow-memory | cut -d' ' -f1)" \
   --build-description 'record compiler version, flags, allocator version and linking'
 ```
 
@@ -87,11 +87,11 @@ its timing is not a qualified performance result.
 ```sh
 cmake -S benchmarks/memory -B /tmp/memory-bench -G Ninja \
   -DCMAKE_BUILD_TYPE=Release -DSCHED_FLOW_MEMORY_SCHEDULER_BENCH=ON \
-  -DCMAKE_PREFIX_PATH=/path/to/installed/sched-flow
+  -DCMAKE_PREFIX_PATH=/path/to/installed/flow
 cmake --build /tmp/memory-bench --parallel 4
-sha256sum /tmp/memory-bench/sched-flow-memory-scheduler
-/tmp/memory-bench/sched-flow-memory-scheduler system 2 100
-/tmp/memory-bench/sched-flow-memory-scheduler fixed 2 100
+sha256sum /tmp/memory-bench/flow-memory-scheduler
+/tmp/memory-bench/flow-memory-scheduler system 2 100
+/tmp/memory-bench/flow-memory-scheduler fixed 2 100
 ```
 
 Record the binary hash, source revision, compiler, flags, package build and
@@ -106,7 +106,7 @@ steady-clock deadlines, without waiting for earlier results or retrying
 rejections. For example:
 
 ```sh
-/tmp/memory-bench/sched-flow-memory-scheduler open-loop system 2 100 100 1000
+/tmp/memory-bench/flow-memory-scheduler open-loop system 2 100 100 1000
 ```
 
 Arguments are resource, workers (1–32), offers (2–10000), period in
@@ -166,8 +166,8 @@ builds or other benchmark processes.
 
 ```sh
 python3 benchmarks/memory/local_adaptive.py \
-  --scheduler /tmp/memory-bench/sched-flow-memory-scheduler \
-  --pressure /tmp/memory-bench/sched-flow-memory-pressure \
+  --scheduler /tmp/memory-bench/flow-memory-scheduler \
+  --pressure /tmp/memory-bench/flow-memory-pressure \
   --provenance /tmp/memory-build.txt --output /tmp/memory-local-results
 python3 benchmarks/memory/local_adaptive.py \
   --replay /tmp/memory-local-results > /tmp/memory-local-replayed.json
@@ -211,13 +211,13 @@ Controller grant fairness requires the separate requested and granted
 credit populations.
 
 The installed-package scheduler option also builds
-`sched-flow-memory-capacity` on Linux. For a qualification smoke, use
+`flow-memory-capacity` on Linux. For a qualification smoke, use
 two permitted worker CPUs and run both policies:
 
 ```sh
-cmake --build "$build" --target sched-flow-memory-capacity --parallel 2
+cmake --build "$build" --target flow-memory-capacity --parallel 2
 for policy in fixed adaptive; do
-  flock /tmp/sched-flow-performance.lock "$build/sched-flow-memory-capacity" \
+  flock /tmp/flow-performance.lock "$build/flow-memory-capacity" \
     "$policy" 2 256 100 100 50 mixed "$worker_cpus"
 done
 ```
@@ -278,10 +278,10 @@ Use the optional private controller replay to capture per-owner credit.
 ```sh
 cmake -S benchmarks/memory -B build/memory-credit -G Ninja \
   -DSCHED_FLOW_MEMORY_CREDIT_DIAGNOSTIC=ON
-cmake --build build/memory-credit --target sched-flow-memory-credit-diagnostic
+cmake --build build/memory-credit --target flow-memory-credit-diagnostic
 ctest --test-dir build/memory-credit -R '^memory-credit-diagnostic$' \
   --output-on-failure --no-tests=error
-build/memory-credit/sched-flow-memory-credit-diagnostic > credit-diagnostic.jsonl
+build/memory-credit/flow-memory-credit-diagnostic > credit-diagnostic.jsonl
 ```
 
 Each JSON line records a publication or reconciliation boundary for a

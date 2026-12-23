@@ -1,12 +1,12 @@
-#include <sched-flow/memory.hpp>
-#include <sched-flow/memory/adaptive.hpp>
-#include <sched-flow/memory/cache_budget.hpp>
-#include <sched-flow/memory/execution.hpp>
-#include <sched-flow/memory/object_pool.hpp>
-#include <sched-flow/memory/region.hpp>
-#include <sched-flow/memory/resource.hpp>
-#include <sched-flow/memory/vector.hpp>
-#include <sched-flow/memory/worker.hpp>
+#include <flow/memory.hpp>
+#include <flow/memory/adaptive.hpp>
+#include <flow/memory/cache_budget.hpp>
+#include <flow/memory/execution.hpp>
+#include <flow/memory/object_pool.hpp>
+#include <flow/memory/region.hpp>
+#include <flow/memory/resource.hpp>
+#include <flow/memory/vector.hpp>
+#include <flow/memory/worker.hpp>
 
 #include <array>
 

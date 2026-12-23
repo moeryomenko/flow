@@ -1,6 +1,6 @@
 #define SCHED_FLOW_EXECUTION_PROFILE_PROBE 1
-#include <sched-flow/execution.hpp>
-#include <sched-flow/detail/native-execution.hpp>
+#include <flow/execution.hpp>
+#include <flow/detail/native-execution.hpp>
 
 #include <exception>
 #include <execution>

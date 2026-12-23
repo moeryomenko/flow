@@ -1,7 +1,7 @@
 #include "../consumer/test-latch.hpp"
 #include "platform.hpp"
 
-#include <sched-flow/cpu.hpp>
+#include <flow/cpu.hpp>
 
 #include <algorithm>
 #include <array>

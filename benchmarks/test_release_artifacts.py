@@ -59,9 +59,7 @@ class InvalidArtifacts(unittest.TestCase):
                     "sha256": release.file_digest(artifact),
                 }
             checkout = CLI.parent.parent
-            supplied = (
-                checkout / ".agent/tasks/sched-flow-0o5.53.5/input/sched_flow.spec.md"
-            )
+            supplied = checkout / ".agent/tasks/flow-0o5.53.5/input/sched_flow.spec.md"
             if supplied.is_file():
                 files["frozen-spec"] = {
                     "path": str(supplied),
@@ -199,7 +197,7 @@ class InstalledArtifactChecks(unittest.TestCase):
             self.assertEqual(smt.returncode, 0, smt.stdout + smt.stderr)
             smt_receipt = json.loads(smt.stdout)
             self.assertIn(
-                str(self.paths(self.build)["sched-flow-smt-replay"]),
+                str(self.paths(self.build)["flow-smt-replay"]),
                 smt_receipt["development_argv"],
             )
             self.assertFalse(smt_receipt["authorizes_run"])
@@ -215,12 +213,10 @@ class InstalledArtifactChecks(unittest.TestCase):
             directory = Path(temporary)
             paths = self.copy_fixture(directory)
             shutil.copy2(
-                self.build / "io-workloads/sched-flow-io-workloads",
-                paths["sched-flow-scan"],
+                self.build / "io-workloads/flow-io-workloads",
+                paths["flow-scan"],
             )
-            shutil.copy2(
-                self.build / "scan/sched-flow-scan", paths["sched-flow-io-workloads"]
-            )
+            shutil.copy2(self.build / "scan/flow-scan", paths["flow-io-workloads"])
             self.assert_rejected(
                 paths, "ELF adapter role or build binding differs", directory
             )
@@ -229,7 +225,7 @@ class InstalledArtifactChecks(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             directory = Path(temporary)
             paths = self.copy_fixture(directory)
-            scan = paths["sched-flow-scan"]
+            scan = paths["flow-scan"]
             original = scan.read_bytes()
             scan.write_bytes(original[:18] + b"\xb7\x00" + original[20:])
             self.assert_rejected(paths, "ELF architecture", directory)

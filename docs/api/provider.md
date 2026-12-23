@@ -1,8 +1,8 @@
 # Managed CPU task providers (ABI 1)
 
-Use `<sched-flow/runtime.hpp>` and link `sched_flow::runtime` from
-`find_package(sched-flow CONFIG REQUIRED COMPONENTS runtime)`. The provider
-ABI header, `<sched-flow/provider.h>`, is also usable from C. The installed
+Use `<flow/runtime.hpp>` and link `flow::runtime` from
+`find_package(flow CONFIG REQUIRED COMPONENTS runtime)`. The provider
+ABI header, `<flow/provider.h>`, is also usable from C. The installed
 runtime supports this ABI on its Linux x86-64 platform. `RT.task_provider` in
 the installed feature manifest reports the ABI version, module owner and
 direct-link support.

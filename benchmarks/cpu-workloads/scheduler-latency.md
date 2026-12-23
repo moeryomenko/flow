@@ -40,7 +40,7 @@ The local probe could not read scheduler tracepoints with the available
 permissions, so live attribution is `NOT_RUN`.
 
 Run `scheduler_run.py` against the installed hosted
-`sched-flow-scheduler-contention` fixture to qualify idle, restricted,
+`flow-scheduler-contention` fixture to qualify idle, restricted,
 oversubscribed, sibling, or separate-core execution. It records
 inherited CPU affinity, completed work, raw timing, and cgroup
 `cpu.stat` and PSI before and after the run. The quota scenario
@@ -61,7 +61,7 @@ CPU ticks during the fixture invocation. The runner verifies the actual
 CPU mask and nice value and reaps the competitor on completion.
 
 Use `scheduler_trace_run.py` with the native
-`sched-flow-saturated-smt` executable and its SHA256 digest to record
+`flow-saturated-smt` executable and its SHA256 digest to record
 and join a bounded mixed TS/VES diagnostic. The recorder requires
 access to all four scheduler tracepoints and complete online CPU
 coverage. Supply `--common-namespace` only after verifying that

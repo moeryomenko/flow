@@ -1,5 +1,5 @@
 #include "ring.hpp"
-#include <sched-flow/memory/resource.hpp>
+#include <flow/memory/resource.hpp>
 
 #include <fcntl.h>
 #include <unistd.h>
@@ -185,7 +185,7 @@ void close_done(void *context,
 }
 
 int owned_file() {
-  char path[] = "./sched-flow-native-XXXXXX";
+  char path[] = "./flow-native-XXXXXX";
   const int fd = ::mkostemp(path, O_CLOEXEC);
   check(fd >= 0 && ::unlink(path) == 0, "could not own temporary descriptor");
 

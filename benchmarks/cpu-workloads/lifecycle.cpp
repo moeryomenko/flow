@@ -1,9 +1,9 @@
 #include "managed_lifecycle_probe.hpp"
 
-#include <sched-flow/detail/native-execution.hpp>
-#include <sched-flow/hosted.hpp>
-#include <sched-flow/runtime.hpp>
-#include <sched-flow/detail/native-wait.hpp>
+#include <flow/detail/native-execution.hpp>
+#include <flow/hosted.hpp>
+#include <flow/runtime.hpp>
+#include <flow/detail/native-wait.hpp>
 
 #include <algorithm>
 #include <array>

@@ -1,8 +1,8 @@
 # Transport services
 
 Build the Linux provider with `-DSCHED_FLOW_ENABLE_TRANSPORT=ON`. Use
-`find_package(sched-flow CONFIG REQUIRED COMPONENTS transport)`, link
-`sched_flow::transport`, and include `<sched-flow/transport.hpp>`. The target
+`find_package(flow CONFIG REQUIRED COMPONENTS transport)`, link
+`flow::transport`, and include `<flow/transport.hpp>`. The target
 uses the portable NET endpoint and I/O lease types. Its connections own Linux
 nonblocking sockets; they do not depend on an io_uring context or the managed
 runtime.
@@ -63,7 +63,7 @@ uses an empty optional to indicate **pending**. A terminal result is
 delivered once. Polls do not wait for network readiness; the caller must
 drive each pending operation and its timers. Setup may allocate and read
 provider or certificate files. Establishment may allocate provider and
-connection state. There is no background Sched-Flow thread or native I/O
+connection state. There is no background Flow thread or native I/O
 completion left behind when an operation is destroyed. `resolution`,
 `establishment`, `listener` and `connection` are move-only and single-owner.
 Serialize calls on each object and on a listener and its pending accept.

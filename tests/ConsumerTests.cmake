@@ -76,11 +76,11 @@ elseif(evidence_suite STREQUAL "runtime")
       prefetch-backlog-owned prefetch-service-caller prefetch-service-owned prefetch-stale-caller
       prefetch-rates-caller prefetch-rates-owned prefetch-handoff-caller prefetch-handoff-owned
       prefetch-handoff-loss-caller prefetch-handoff-loss-owned telemetry-none telemetry-opt-out)
-    list(APPEND required_tests "sched-flow.runtime-${phase}")
+    list(APPEND required_tests "flow.runtime-${phase}")
   endforeach()
 elseif(evidence_suite STREQUAL "runtime-provider")
-  set(required_tests sched-flow.runtime-provider-registration sched-flow.runtime-provider-linked
-    sched-flow.runtime-provider-module)
+  set(required_tests flow.runtime-provider-registration flow.runtime-provider-linked
+    flow.runtime-provider-module)
 elseif(evidence_suite STREQUAL "memory")
   set(required_tests consumer.memory-hosted consumer.memory-no-exceptions)
 elseif(evidence_suite STREQUAL "flow")

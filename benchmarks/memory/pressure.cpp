@@ -1,5 +1,5 @@
-#include <sched-flow/memory/adaptive.hpp>
-#include <sched-flow/memory/resource.hpp>
+#include <flow/memory/adaptive.hpp>
+#include <flow/memory/resource.hpp>
 
 #include <algorithm>
 #include <array>
@@ -193,7 +193,7 @@ int main(int argc, char **argv) {
   auto const mode =
       argc >= 2 && argc <= 4 ? std::string_view{argv[1]} : std::string_view{};
   if (mode != "system" && mode != "fixed" && mode != "adaptive") {
-    std::cerr << "usage: sched-flow-memory-pressure system|fixed|adaptive "
+    std::cerr << "usage: flow-memory-pressure system|fixed|adaptive "
                  "[seconds|residency [cycles]|concurrent [cycles]]\n";
 
     return 2;

@@ -6,7 +6,7 @@ ordinary library and installed runtime build do not link the collector.
 ```sh
 cmake -S benchmarks -B build/performance-tools -G Ninja -DCMAKE_CXX_COMPILER=clang++
 cmake --build build/performance-tools
-build/performance-tools/sched-flow-perf-counter --output /tmp/counters.json -- /path/to/benchmark
+build/performance-tools/flow-perf-counter --output /tmp/counters.json -- /path/to/benchmark
 ```
 
 The native collector preserves workload stdout and stderr. It creates a new

@@ -1,6 +1,6 @@
 #pragma once
 
-#include <sched-flow/runtime.hpp>
+#include <flow/runtime.hpp>
 
 #include <atomic>
 #include <chrono>

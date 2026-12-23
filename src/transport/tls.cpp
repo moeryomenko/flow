@@ -57,8 +57,7 @@ auto socket_bio() noexcept -> BIO_METHOD * {
   }
   auto const type = static_cast<unsigned>(index) |
                     static_cast<unsigned>(BIO_TYPE_SOURCE_SINK);
-  auto *method =
-      BIO_meth_new(static_cast<int>(type), "sched-flow nonblocking TCP");
+  auto *method = BIO_meth_new(static_cast<int>(type), "flow nonblocking TCP");
   if (method &&
       (!BIO_meth_set_read_ex(method, bio_read) ||
        !BIO_meth_set_write_ex(method, bio_write) ||

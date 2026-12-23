@@ -1,6 +1,6 @@
 #pragma once
 
-#include <sched-flow/cpu.hpp>
+#include <flow/cpu.hpp>
 
 #include <cstddef>
 #include <cstdint>

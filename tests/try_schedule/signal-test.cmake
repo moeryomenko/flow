@@ -1,7 +1,7 @@
 function(add_signal_schedule_test name)
   find_program(SCHED_FLOW_TRY_OBJDUMP NAMES objdump REQUIRED)
   add_executable("${name}" "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/signal.cpp")
-  target_link_libraries("${name}" PRIVATE sched_flow::try_schedule)
+  target_link_libraries("${name}" PRIVATE flow::try_schedule)
   set_target_properties("${name}" PROPERTIES
     CXX_EXTENSIONS OFF CXX_SCAN_FOR_MODULES OFF COMPILE_WARNING_AS_ERROR ON
   )

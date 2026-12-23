@@ -1,10 +1,10 @@
-#include <sched-flow/execution/hosted.hpp>
+#include <flow/execution/hosted.hpp>
 
-#include <sched-flow/hosted.hpp>
-#include <sched-flow/memory.hpp>
+#include <flow/hosted.hpp>
+#include <flow/memory.hpp>
 
 #ifdef HAS_NATIVE_RUNTIME
-#include <sched-flow/execution/runtime.hpp>
+#include <flow/execution/runtime.hpp>
 #endif
 
 #ifdef _MSVC_LANG

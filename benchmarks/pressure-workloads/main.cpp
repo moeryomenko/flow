@@ -15,7 +15,7 @@ void require(bool ok, char const *message) {
 }
 
 [[noreturn]] void fail_live(char const *message) noexcept {
-  std::cerr << "sched-flow-pressure: " << message << '\n';
+  std::cerr << "flow-pressure: " << message << '\n';
 
   std::_Exit(2);
 }
@@ -488,7 +488,7 @@ int main(int argc, char **argv) {
   using namespace pressure;
   try {
     require(argc == 2 || argc == 3,
-            "usage: sched-flow-pressure CPU [POLICY] < native-input");
+            "usage: flow-pressure CPU [POLICY] < native-input");
 
     const std::string_view argument{argv[1]};
 
@@ -519,7 +519,7 @@ int main(int argc, char **argv) {
     else
       shutdown(fixture, cpu);
   } catch (std::exception const &error) {
-    std::cerr << "sched-flow-pressure: " << error.what() << '\n';
+    std::cerr << "flow-pressure: " << error.what() << '\n';
     return 1;
   }
 

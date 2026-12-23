@@ -1,6 +1,6 @@
 #include "native_endpoint.hpp"
 
-#include <sched-flow/net.hpp>
+#include <flow/net.hpp>
 
 #include <arpa/inet.h>
 #include <array>

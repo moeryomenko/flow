@@ -43,7 +43,7 @@ class AllocatorReferenceTests(unittest.TestCase):
                         SimpleNamespace(out=Path(output)),
                         {"cpus": [2, 3], "rounds": 20, "free_mode": mode},
                         {
-                            component: "sched-flow",
+                            component: "flow",
                             "path": "test-binary",
                             "sha256": "pin",
                         },
@@ -66,7 +66,7 @@ class AllocatorReferenceTests(unittest.TestCase):
                 "seed": 29,
                 "repetitions": 6,
                 "arms": [
-                    {component: "sched-flow", "version": "installed-package"},
+                    {component: "flow", "version": "installed-package"},
                     {component: reference, "version": "pinned", "library": {}},
                 ],
             }
@@ -88,10 +88,10 @@ class AllocatorReferenceTests(unittest.TestCase):
 
     def test_receipt_requires_same_work_and_worker_placement(self):
         cpu = min(os.sched_getaffinity(0))
-        arm = {"allocator": "sched-flow", "version": "installed-package"}
+        arm = {"allocator": "flow", "version": "installed-package"}
         row = {
             "schema_version": 1,
-            "allocator": "sched-flow",
+            "allocator": "flow",
             "allocator_version": "installed-package",
             "free_mode": "local",
             "rounds": 2,
@@ -126,7 +126,7 @@ class AllocatorReferenceTests(unittest.TestCase):
         seed = 29
         row = {
             "schema_version": 1,
-            "allocator": "sched-flow",
+            "allocator": "flow",
             "allocator_version": "installed-package",
             "free_mode": "ring",
             "rounds": rounds,
@@ -154,7 +154,7 @@ class AllocatorReferenceTests(unittest.TestCase):
                 for cpu in cpus
             ],
         }
-        arm = {"allocator": "sched-flow", "version": "installed-package"}
+        arm = {"allocator": "flow", "version": "installed-package"}
         result = verify(row, arm, cpus, rounds, seed, "ring")
         self.assertEqual(result.numerator, len(cpus) * rounds * 32)
 

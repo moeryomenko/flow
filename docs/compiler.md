@@ -1,6 +1,6 @@
 # Optional Clang recipe analyzer
 
-`sched-flow-compiler` is a build-time Clang LibTooling executable for the
+`flow-compiler` is a build-time Clang LibTooling executable for the
 finite caller-backed [FLOW](api/flow.md) DAG and [built-in vector kernel
 manifests](api/cpu.md). It is off by default. The portable package and its
 explicit C++ descriptions need no Clang or LLVM dependencies.
@@ -25,14 +25,14 @@ cmake --build --preset clang
 ctest --preset clang -L compiler
 
 cmake -E make_directory build/recipe
-build/clang/tools/compiler/sched-flow-compiler generate \
+build/clang/tools/compiler/flow-compiler generate \
   tests/compiler/consumer/recipe.cpp build/clang/package/features.json build/recipe
-build/clang/tools/compiler/sched-flow-compiler check \
+build/clang/tools/compiler/flow-compiler check \
   tests/compiler/consumer/recipe.cpp build/clang/package/features.json build/recipe
 ```
 
 In a consumer, pass the feature manifest from the selected installation
-(`sched-flow_FEATURE_MANIFEST`). The tool checks the package, flow, kernel and
+(`flow_FEATURE_MANIFEST`). The tool checks the package, flow, kernel and
 cost-model schemas. `generate` writes `plan.hpp` and `manifest.json` to an
 existing directory; use one output directory per recipe, with a single
 writer. `check` reanalyzes the recipe and compares both files exactly. A
@@ -73,6 +73,10 @@ registers a new kernel implementation.
 
 ## Annotation schema 2
 
+When migrating a recipe from Sched-Flow, use `flow-compiler` and replace
+the `sched-flow:` annotation prefix with `flow:` before regenerating its
+headers.
+
 Provide a standalone C++23 translation unit with no includes, macro
 definitions, preprocessing directives or backslashes (which can splice
 source lines). The analyzer accepts only file-scope
@@ -82,12 +86,12 @@ fields:
 
 | Declaration | Annotation text |
 |---|---|
-| Exactly one parameterless `void` flow descriptor declaration | `sched-flow:flow;NAME` |
-| `noexcept` leaf function definition | `sched-flow:task;NAME;DOMAIN;CLASS;TARGET;STAGE;1` |
-| Task definition, repeatable | `sched-flow:after;PREDECESSOR;POLICY` |
-| Task pointer parameter | `sched-flow:read;RESOURCE;OFFSET;LENGTH;OWNERSHIP` or `sched-flow:write;RESOURCE;OFFSET;LENGTH;OWNERSHIP` |
-| Known blocking function declaration | `sched-flow:blocking` |
-| Parameterless `void` declaration (descriptor only) | `sched-flow:kernel;NAME;KIND;ISA;NUMERICAL;STORES;HOPS;ROUNDS;PREFETCH` |
+| Exactly one parameterless `void` flow descriptor declaration | `flow:flow;NAME` |
+| `noexcept` leaf function definition | `flow:task;NAME;DOMAIN;CLASS;TARGET;STAGE;1` |
+| Task definition, repeatable | `flow:after;PREDECESSOR;POLICY` |
+| Task pointer parameter | `flow:read;RESOURCE;OFFSET;LENGTH;OWNERSHIP` or `flow:write;RESOURCE;OFFSET;LENGTH;OWNERSHIP` |
+| Known blocking function declaration | `flow:blocking` |
+| Parameterless `void` declaration (descriptor only) | `flow:kernel;NAME;KIND;ISA;NUMERICAL;STORES;HOPS;ROUNDS;PREFETCH` |
 
 - Names begin with an ASCII letter; remaining characters may be ASCII
   letters, digits or underscores. Task names and kernel names are unique in

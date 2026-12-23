@@ -6,8 +6,8 @@ and [migration inventory](execution-v2-inventory.md#remaining-native-dependencie
 for the current public bindings and outstanding integrations.
 
 
-Include `<sched-flow/ext/bulk.hpp>` and link `sched_flow::extensions` from
-`find_package(sched-flow CONFIG REQUIRED COMPONENTS bulk)`. The optional
+Include `<flow/ext/bulk.hpp>` and link `flow::extensions` from
+`find_package(flow CONFIG REQUIRED COMPONENTS bulk)`. The optional
 BULK module is enabled by default; configure the producer with
 `-DSCHED_FLOW_ENABLE_BULK=OFF` to omit the component and its installed
 header. The installed feature manifest lists the available forms and their

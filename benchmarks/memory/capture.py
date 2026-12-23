@@ -158,7 +158,7 @@ def main():
     print(
         json.dumps(
             {
-                "schema": "sched-flow-memory-baseline-v1",
+                "schema": "flow-memory-baseline-v1",
                 "qualification": "development-only",
                 "baseline": (
                     args.adapter_id if args.adapter_config else "raw-system-malloc"

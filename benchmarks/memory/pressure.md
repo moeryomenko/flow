@@ -3,13 +3,13 @@
 Build separately against an installed candidate package.
 
 ```sh
-cmake -S benchmarks/memory -B /tmp/sched-flow-pressure -G Ninja \
+cmake -S benchmarks/memory -B /tmp/flow-pressure -G Ninja \
   -DSCHED_FLOW_MEMORY_PRESSURE_BENCH=ON -DCMAKE_PREFIX_PATH=<install-prefix>
-cmake --build /tmp/sched-flow-pressure --target sched-flow-memory-pressure
-/tmp/sched-flow-pressure/sched-flow-memory-pressure system
-/tmp/sched-flow-pressure/sched-flow-memory-pressure fixed
-python3 benchmarks/memory/pressure_test.py /tmp/sched-flow-pressure/sched-flow-memory-pressure
-python3 -O benchmarks/memory/pressure_test.py /tmp/sched-flow-pressure/sched-flow-memory-pressure
+cmake --build /tmp/flow-pressure --target flow-memory-pressure
+/tmp/flow-pressure/flow-memory-pressure system
+/tmp/flow-pressure/flow-memory-pressure fixed
+python3 benchmarks/memory/pressure_test.py /tmp/flow-pressure/flow-memory-pressure
+python3 -O benchmarks/memory/pressure_test.py /tmp/flow-pressure/flow-memory-pressure
 python3 -B -m unittest discover -s benchmarks -p test_memory_pressure_smoke.py
 ```
 
@@ -34,10 +34,10 @@ Use the optional `residency` mode to observe the same four interior
 extent ranges through touch, free, page advice and refill.
 
 ```sh
-flock /tmp/sched-flow-performance.lock \
-  /tmp/sched-flow-pressure/sched-flow-memory-pressure fixed residency
-flock /tmp/sched-flow-performance.lock \
-  /tmp/sched-flow-pressure/sched-flow-memory-pressure adaptive residency
+flock /tmp/flow-performance.lock \
+  /tmp/flow-pressure/flow-memory-pressure fixed residency
+flock /tmp/flow-performance.lock \
+  /tmp/flow-pressure/flow-memory-pressure adaptive residency
 ```
 
 The receipt identifies the tracked page count and base-page size.
@@ -80,15 +80,15 @@ membership and limits before touching memory. Use a fresh output
 directory and unit name per run.
 
 ```sh
-bin=/tmp/sched-flow-pressure/sched-flow-memory-pressure
+bin=/tmp/flow-pressure/flow-memory-pressure
 digest=$(sha256sum "$bin" | cut -d' ' -f1)
-unit=sched-flow-pressure-sudden.service
+unit=flow-pressure-sudden.service
 systemd-run --user --wait --pipe --collect --unit="$unit" \
   -p MemoryHigh=32M -p MemoryMax=96M -p MemorySwapMax=0 \
   -p RuntimeMaxSec=45s -p TimeoutStopSec=3s --working-directory="$PWD" \
   python3 -B benchmarks/memory/reclaim_profiles.py "$bin" \
   --binary-sha256 "$digest" --scope "$unit" --profile sudden \
-  --policy fixed --cycles 2 --out /tmp/sched-flow-sudden-evidence
+  --policy fixed --cycles 2 --out /tmp/flow-sudden-evidence
 ```
 
 Choose `stable`, `increasing`, `sudden`, or `removal`. Each active

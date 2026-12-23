@@ -1,8 +1,8 @@
 # TIME extension
 
-Include `<sched-flow/ext/time.hpp>` and link `sched_flow::extensions`.
+Include `<flow/ext/time.hpp>` and link `flow::extensions`.
 The declarations below are in `sched_flow::ext` and use the standard
-Sched-Flow [sender/receiver protocol](execution.md). The installed feature
+Flow [sender/receiver protocol](execution.md). The installed feature
 manifest identifies the timed providers and supported STATIC forms.
 
 ## Scheduling a timer

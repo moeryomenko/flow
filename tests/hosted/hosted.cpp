@@ -1,5 +1,5 @@
 #include "test-latch.hpp"
-#include <sched-flow/hosted.hpp>
+#include <flow/hosted.hpp>
 
 #include <array>
 #include <chrono>

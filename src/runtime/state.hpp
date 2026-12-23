@@ -9,8 +9,8 @@
 #include "ring.hpp"
 #include "scheduled-io-queue.hpp"
 
-#include <sched-flow/ext/scope.hpp>
-#include <sched-flow/runtime.hpp>
+#include <flow/ext/scope.hpp>
+#include <flow/runtime.hpp>
 
 #include <atomic>
 #include <bit>

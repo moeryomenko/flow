@@ -2,7 +2,7 @@
 
 Inventory date: 2026-12-01 UTC. This is a snapshot of the authorized
 local Arch Linux x86-64 host and a validation plan for other profiles.
-The contract is `specs/sched_flow.spec.md` §§1, 18, 23, 28, 32, 34,
+The contract is `specs/flow.spec.md` §§1, 18, 23, 28, 32, 34,
 SHA-256 `54ce8208cb7962ccc5edaa41596fb5bd7d3df36cf0053091bd9ec9449ba56669`.
 No configuration below is certified. **Observed** means inventory or a small
 standalone probe ran. **Unverified** means the required behavior was not
@@ -21,7 +21,7 @@ the authorized lab for this run.
 | liburing | pkg-config `2.15`, Arch package `2.15-1`, shared object `liburing.so.2.15`. `kernel.io_uring_disabled=0`, `kernel.io_uring_group=-1`. |
 | Build tools | CMake and CTest `4.5.1` (CMake package `4.5.1-1`); Ninja `1.13.2`; pkg-config `3.0.11`. This supplies a host toolchain above the project's CMake 4.4 minimum. The pinned 4.4 patch release was not exercised. |
 | GCC and Clang | GCC/G++ `16.2.1 20260810` (Arch `16.2.1+r23+gd564253eb6c8-1`); Clang/Clang++ `23.1.5` (Arch `23.1.5-1`). Both target `x86_64-pc-linux-gnu`. Both default to libstdc++ release 16 (`__GLIBCXX__=20260810`); the Clang `-stdlib=libc++` probe could not find `<version>`. |
-| TLS candidates | OpenSSL CLI and linked library `4.1.0` (23 Oct 2026); the `default` provider was active in `openssl list -providers`. GnuTLS `3.8.14` is also present. These are installed candidates, with no Sched-Flow binding, trust-store validation, or handshake tested. |
+| TLS candidates | OpenSSL CLI and linked library `4.1.0` (23 Oct 2026); the `default` provider was active in `openssl list -providers`. GnuTLS `3.8.14` is also present. These are installed candidates, with no Flow binding, trust-store validation, or handshake tested. |
 | Resolver candidates | glibc `2.44` (Arch `2.44+r83+g625054f30f0e-1`), `hosts: mymachines files myhostname dns`, regular `/etc/resolv.conf` with one non-loopback nameserver entry. c-ares `1.34.9` is installed. No DNS query was sent and no resolver binding or behavior was validated. |
 
 Inventory uses `uname -srmv`, `lscpu`, `lscpu -e=CPU,SOCKET,CORE,NODE,ONLINE`,
@@ -61,8 +61,8 @@ documented no-effects failure and complete retirement.
 
 | Feature | Evidence or remaining gate |
 |---|---|
-| Fixed files | Named A3 `sched-flow.uring-fixed-named` exercises real ring-local indices, replacement and tagged close. `consumer.linux-fixed-named` checks explicit startup and the relocated interface; deterministic retirement tests cover cancellation and failed updates. |
-| Fixed buffers | Named A3 `sched-flow.uring-fixed-named` exercises `READ_FIXED` and `WRITE_FIXED` on bounded application leases, update and tagged release. The relocated consumer checks bounded reads and teardown; deterministic tests delay retirement CQEs and inject update failures. |
+| Fixed files | Named A3 `flow.uring-fixed-named` exercises real ring-local indices, replacement and tagged close. `consumer.linux-fixed-named` checks explicit startup and the relocated interface; deterministic retirement tests cover cancellation and failed updates. |
+| Fixed buffers | Named A3 `flow.uring-fixed-named` exercises `READ_FIXED` and `WRITE_FIXED` on bounded application leases, update and tagged release. The relocated consumer checks bounded reads and teardown; deterministic tests delay retirement CQEs and inject update failures. |
 | Multishot receive | Persistent ownership, bounded delivery and final-event decode. |
 | Incremental receive | Publication cursor, independent fragment budget and selected flag exclusions. |
 | Receive bundles | Publication order rather than numeric IDs, wrap and partial last buffer. |
@@ -139,20 +139,20 @@ smoke runs do not establish a batching latency pass.
 
 ## Portable consumer configurations (§34)
 
-The specification calls for `find_package(sched-flow CONFIG REQUIRED)` and
+The specification calls for `find_package(flow CONFIG REQUIRED)` and
 imported `sched_flow::` targets. A portable core consumer links
-`sched_flow::core` and builds ordinary C++23 headers without Linux/x86-only
+`flow::core` and builds ordinary C++23 headers without Linux/x86-only
 headers or liburing. Test `extensions`, `memory` and `io` with only their
 documented public dependencies; keep `cpu`, `linux_uring`, `runtime` and
 `transport` behind their declared build/profile boundaries. The integrated
 Linux/x86-64 configuration keeps the default target portable across the
 declared execution domain, with ISA-specific kernels in separate objects.
 
-There was no project build or installed `sched-flow` package in this checkout.
+There was no project build or installed `flow` package in this checkout.
 The two observed rows below are standalone CMake configure/build/CTest smoke
 runs with `cxx_std_23` and extensions disabled; both checked `std::expected`
 including `transform`, exceptions and RTTI. Neither exercised `find_package`
-or a Sched-Flow imported target.
+or a Flow imported target.
 
 | Configuration | Status |
 |---|---|

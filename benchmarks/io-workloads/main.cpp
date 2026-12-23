@@ -20,7 +20,7 @@ int main(int argc, char **argv) {
 
   require(
       argc >= 4 && argc <= 11,
-      "usage: sched-flow-io-workloads FILE_OR_TCP ARM CPU "
+      "usage: flow-io-workloads FILE_OR_TCP ARM CPU "
       "[--input-witness | --hardware-scratch DIR | "
       "--research-frame-bytes N [--cancel-probe] [--research-start-ns NS] "
       "[--receive-pause-ns NS] [--rpc | --vector-service | --mixed-service]]");

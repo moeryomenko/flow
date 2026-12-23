@@ -19,17 +19,17 @@ if(NOT try_schedule_abi)
 endif()
 
 find_program(SCHED_FLOW_TRY_OBJDUMP NAMES objdump REQUIRED)
-add_library(sched-flow-try-schedule-start OBJECT start.cpp)
-set_target_properties(sched-flow-try-schedule-start PROPERTIES
+add_library(flow-try-schedule-start OBJECT start.cpp)
+set_target_properties(flow-try-schedule-start PROPERTIES
   CXX_EXTENSIONS OFF
   CXX_SCAN_FOR_MODULES OFF
   CXX_VISIBILITY_PRESET hidden
   COMPILE_WARNING_AS_ERROR ON
   INTERPROCEDURAL_OPTIMIZATION OFF
 )
-target_link_libraries(sched-flow-try-schedule-start PRIVATE sched_flow::core)
-target_include_directories(sched-flow-try-schedule-start PRIVATE "${PROJECT_SOURCE_DIR}/include")
-target_compile_options(sched-flow-try-schedule-start PRIVATE
+target_link_libraries(flow-try-schedule-start PRIVATE flow::core)
+target_include_directories(flow-try-schedule-start PRIVATE "${PROJECT_SOURCE_DIR}/include")
+target_compile_options(flow-try-schedule-start PRIVATE
   -Wall -Wextra -Wpedantic -fno-exceptions
 )
 
@@ -39,27 +39,27 @@ set(try_schedule_audit_stamp "${audit_stamp}" PARENT_SCOPE)
 add_custom_command(OUTPUT "${audit_stamp}"
   COMMAND "${CMAKE_COMMAND}" -E rm -f "${feature_manifest}"
   COMMAND "${CMAKE_COMMAND}"
-    "-Dobjdump=${SCHED_FLOW_TRY_OBJDUMP}" "-Dartifact=$<TARGET_OBJECTS:sched-flow-try-schedule-start>"
+    "-Dobjdump=${SCHED_FLOW_TRY_OBJDUMP}" "-Dartifact=$<TARGET_OBJECTS:flow-try-schedule-start>"
     -P "${audit_script}"
   COMMAND "${CMAKE_COMMAND}" -E touch "${audit_stamp}"
-  DEPENDS sched-flow-try-schedule-start
-    $<TARGET_OBJECTS:sched-flow-try-schedule-start> "${audit_script}"
+  DEPENDS flow-try-schedule-start
+    $<TARGET_OBJECTS:flow-try-schedule-start> "${audit_script}"
   VERBATIM
 )
-add_custom_target(sched-flow-try-schedule-audit DEPENDS "${audit_stamp}")
+add_custom_target(flow-try-schedule-audit DEPENDS "${audit_stamp}")
 
-add_library(sched-flow-try-schedule STATIC $<TARGET_OBJECTS:sched-flow-try-schedule-start>)
-add_library(sched_flow::try_schedule ALIAS sched-flow-try-schedule)
-add_dependencies(sched-flow-try-schedule sched-flow-try-schedule-audit)
-set_target_properties(sched-flow-try-schedule PROPERTIES EXPORT_NAME try_schedule)
-target_link_libraries(sched-flow-try-schedule PUBLIC sched_flow::core)
-target_sources(sched-flow-try-schedule PUBLIC
+add_library(flow-try-schedule STATIC $<TARGET_OBJECTS:flow-try-schedule-start>)
+add_library(flow::try_schedule ALIAS flow-try-schedule)
+add_dependencies(flow-try-schedule flow-try-schedule-audit)
+set_target_properties(flow-try-schedule PROPERTIES EXPORT_NAME try_schedule)
+target_link_libraries(flow-try-schedule PUBLIC flow::core)
+target_sources(flow-try-schedule PUBLIC
   FILE_SET HEADERS
   BASE_DIRS "${PROJECT_SOURCE_DIR}/include"
-  FILES "${PROJECT_SOURCE_DIR}/include/sched-flow/try_schedule.hpp"
+  FILES "${PROJECT_SOURCE_DIR}/include/flow/try_schedule.hpp"
 )
 
-if(TARGET sched-flow-execution)
-  target_sources(sched-flow-execution PUBLIC FILE_SET HEADERS FILES
-    "${PROJECT_SOURCE_DIR}/include/sched-flow/execution/try_schedule.hpp")
+if(TARGET flow-execution)
+  target_sources(flow-execution PUBLIC FILE_SET HEADERS FILES
+    "${PROJECT_SOURCE_DIR}/include/flow/execution/try_schedule.hpp")
 endif()

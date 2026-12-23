@@ -173,7 +173,7 @@ def main():
     }
     buffers = []
     try:
-        with measurement_lock(Path("/tmp/sched-flow-performance.lock")):
+        with measurement_lock(Path("/tmp/flow-performance.lock")):
             binary = bind(args.binary, args.binary_sha256)
             report["limits"] = preflight(resource_snapshot(), args.scope)
             phase(args, binary, "baseline", 0, buffers, report)

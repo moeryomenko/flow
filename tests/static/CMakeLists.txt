@@ -1,15 +1,15 @@
 cmake_minimum_required(VERSION 4.4)
-project(SchedFlowStaticAcceptance LANGUAGES CXX)
+project(FlowStaticAcceptance LANGUAGES CXX)
 enable_testing()
 
-find_package(sched-flow CONFIG REQUIRED COMPONENTS hosted extensions memory io
+find_package(flow CONFIG REQUIRED COMPONENTS hosted extensions memory io
   OPTIONAL_COMPONENTS runtime
   PATHS "${CMAKE_PREFIX_PATH}"
-  PATH_SUFFIXES "${producer_libdir}/cmake/sched-flow"
+  PATH_SUFFIXES "${producer_libdir}/cmake/flow"
   NO_DEFAULT_PATH
 )
 
-file(READ "${sched-flow_FEATURE_MANIFEST}" features)
+file(READ "${flow_FEATURE_MANIFEST}" features)
 string(JSON revision GET "${features}" design_revision)
 string(JSON profile_revision TYPE "${features}" profile_revision)
 string(JSON status GET "${features}" implementation_status)
@@ -29,16 +29,16 @@ if(NOT revision STREQUAL "1.1" OR NOT profile_revision STREQUAL revision OR
    NOT amendments MATCHES "\"A1\"" OR NOT amendments MATCHES "\"A2\"")
   message(FATAL_ERROR "Unexpected STATIC acceptance inventory")
 endif()
-if((targets MATCHES "\"sched_flow::runtime\"" AND NOT TARGET sched_flow::runtime) OR
-   (TARGET sched_flow::runtime AND NOT targets MATCHES "\"sched_flow::runtime\""))
+if((targets MATCHES "\"flow::runtime\"" AND NOT TARGET flow::runtime) OR
+   (TARGET flow::runtime AND NOT targets MATCHES "\"flow::runtime\""))
   message(FATAL_ERROR "Installed STATIC runtime availability differs from its manifest")
 endif()
 if(DEFINED expect_runtime AND
-   ((expect_runtime AND NOT TARGET sched_flow::runtime) OR
-    (NOT expect_runtime AND TARGET sched_flow::runtime)))
+   ((expect_runtime AND NOT TARGET flow::runtime) OR
+    (NOT expect_runtime AND TARGET flow::runtime)))
   message(FATAL_ERROR "Installed STATIC runtime availability differs from the producer")
 endif()
-if(named_uring AND NOT TARGET sched_flow::runtime)
+if(named_uring AND NOT TARGET flow::runtime)
   message(FATAL_ERROR "Named STATIC acceptance requires the installed runtime")
 endif()
 
@@ -95,11 +95,11 @@ function(add_static_probe target source)
 endfunction()
 
 add_static_probe(static-portable portable.cpp)
-target_link_libraries(static-portable PRIVATE sched_flow::extensions sched_flow::hosted sched_flow::memory)
+target_link_libraries(static-portable PRIVATE flow::extensions flow::hosted flow::memory)
 add_test(NAME static.portable COMMAND static-portable)
 set_tests_properties(static.portable PROPERTIES LABELS static TIMEOUT 20)
 
-if(TARGET sched_flow::runtime)
+if(TARGET flow::runtime)
   require_static_forms(RT agent_modes caller-driven runtime-owned)
   require_static_forms(RT facilities managed_flow managed_file_affine fixed_cpu_admission)
   string(JSON rt_static GET "${features}" partial_modules RT exceptions_disabled_forms)
@@ -109,7 +109,7 @@ if(TARGET sched_flow::runtime)
   endif()
   add_static_probe(static-runtime runtime.cpp)
   target_sources(static-runtime PRIVATE native-audit.cpp)
-  target_link_libraries(static-runtime PRIVATE sched_flow::runtime)
+  target_link_libraries(static-runtime PRIVATE flow::runtime)
   target_link_options(static-runtime PRIVATE
     "LINKER:--wrap=_ZN10sched_flow14runtime_detail5state9flow_turnEj")
   foreach(symbol IN ITEMS eventfd close io_uring_queue_init_params io_uring_queue_exit mmap mmap64 munmap)

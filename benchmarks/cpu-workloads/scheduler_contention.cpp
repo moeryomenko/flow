@@ -1,8 +1,8 @@
 #include "contention_fixture.hpp"
 
-#include <sched-flow/detail/native-execution.hpp>
-#include <sched-flow/hosted.hpp>
-#include <sched-flow/detail/native-wait.hpp>
+#include <flow/detail/native-execution.hpp>
+#include <flow/hosted.hpp>
+#include <flow/detail/native-wait.hpp>
 
 #include <algorithm>
 #include <atomic>

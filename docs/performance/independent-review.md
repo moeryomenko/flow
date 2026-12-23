@@ -69,7 +69,7 @@ binary for the top-level pressure tests, which failed 11 assertions.
 The suites use distinct bindings after the correction. Set
 `SCHED_FLOW_PRESSURE_BINARY` to the `benchmarks/pressure-workloads`
 binary and `SCHED_FLOW_RECLAIM_PRESSURE_BINARY` to
-`sched-flow-memory-pressure` from the `benchmarks/memory` build.
+`flow-memory-pressure` from the `benchmarks/memory` build.
 
 With the matching fixtures, top-level benchmark discovery passed
 265 tests with five capability or fixture skips. The focused scheduler,

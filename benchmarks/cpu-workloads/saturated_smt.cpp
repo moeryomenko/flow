@@ -4,8 +4,8 @@
 #include "saturated_kernels.hpp"
 #include "state.hpp"
 
-#include <sched-flow/memory/adaptive.hpp>
-#include <sched-flow/memory/resource.hpp>
+#include <flow/memory/adaptive.hpp>
+#include <flow/memory/resource.hpp>
 
 #include <algorithm>
 #include <array>
@@ -1568,7 +1568,7 @@ auto run(unsigned count, unsigned permits, unsigned vector_percent,
 int main(int argc, char **argv) {
   try {
     require(argc == 7 || (argc >= 10 && argc <= 13),
-            "usage: sched-flow-saturated-smt CORES POLICY VES_PERCENT WARMUP_S "
+            "usage: flow-saturated-smt CORES POLICY VES_PERCENT WARMUP_S "
             "MEASURE_S STEPS [WORKLOAD FOOTPRINT_KIB SEED [OFFERED_PER_CORE_S "
             "[BACKGROUND_MIB_S [successor-v1|successor-resources-v1]]]]");
 

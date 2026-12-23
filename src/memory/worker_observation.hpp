@@ -1,6 +1,6 @@
 #pragma once
 #include <cstddef>
-#include <sched-flow/memory/worker.hpp>
+#include <flow/memory/worker.hpp>
 namespace sched_flow::memory::detail {
 // Internal diagnostic for observing owner collection from test threads.
 struct worker_observation {

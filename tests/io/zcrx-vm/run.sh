@@ -94,7 +94,7 @@ done
 # The only NIC is connected to an internal hub with no other port or backend.
 timeout -k 5s 90s qemu-system-x86_64 -machine q35,accel=kvm -cpu host -smp 2 -m 512M \
 	-nodefaults -no-reboot -display none -serial stdio -monitor none -nic none \
-	-smbios 'type=1,manufacturer=SchedFlow,product=ZCRX queue fixture' \
+	-smbios 'type=1,manufacturer=Flow,product=ZCRX queue fixture' \
 	-netdev 'hubport,id=isolated,hubid=0' \
 	-device 'igb,netdev=isolated,mac=52:54:00:5a:50:01' \
 	-kernel "$kernel" -initrd "$work/initrd.gz" \

@@ -3,7 +3,7 @@
 
 #include <algorithm>
 #include <limits>
-#include <sched-flow/memory/adaptive.hpp>
+#include <flow/memory/adaptive.hpp>
 #include <stdexcept>
 
 namespace sched_flow::memory {

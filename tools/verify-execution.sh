@@ -33,21 +33,21 @@ row() (
     -DCMAKE_BUILD_TYPE=Release -DCMAKE_EXPORT_COMPILE_COMMANDS=ON \
     -DSCHED_FLOW_ENABLE_EXECUTION=ON -DSCHED_FLOW_EXECUTION_PROFILE="$profile" \
     -DSCHED_FLOW_ENABLE_CLANG_EXECUTION_COMPAT="$compat" -DBUILD_TESTING=ON
-  cmake --build "$b/build" --parallel "${JOBS:-2}" --target sched-flow-execution-profile
-  ctest --test-dir "$b/build" -R '^sched-flow[.]execution[.]profile$' --no-tests=error --output-on-failure
+  cmake --build "$b/build" --parallel "${JOBS:-2}" --target flow-execution-profile
+  ctest --test-dir "$b/build" -R '^flow[.]execution[.]profile$' --no-tests=error --output-on-failure
   cmake --build "$b/build" --parallel "${JOBS:-2}"
   ctest --test-dir "$b/build" --no-tests=error --output-on-failure
   cmake --install "$b/build" --prefix "$p"
   cpack --config "$b/build/CPackConfig.cmake" -G TGZ -B "$b/packages"
   mv "$p" "$b/relocated"
-  config=$(find "$b/relocated" -name sched-flow-config.cmake -print -quit)
+  config=$(find "$b/relocated" -name flow-config.cmake -print -quit)
   test -n "$config"
   for mode in "$dialect" 26; do
     dest=$b/consumer-$mode
     cmake -G Ninja -S "$row_src/tests/execution-v2/cxx23-consumer" -B "$dest" \
       -DCMAKE_CXX_COMPILER="$cxx" -DCMAKE_CXX_FLAGS="$flags" \
       -DCMAKE_CXX_STANDARD="$mode" -DCMAKE_BUILD_TYPE=Release \
-      -Dsched-flow_DIR="$(dirname "$config")" -DCMAKE_EXPORT_COMPILE_COMMANDS=ON
+      -Dflow_DIR="$(dirname "$config")" -DCMAKE_EXPORT_COMPILE_COMMANDS=ON
     cmake --build "$dest" --verbose
     ctest --test-dir "$dest" --output-on-failure --no-tests=error
     if [[ $dialect = 26 ]]; then break; fi

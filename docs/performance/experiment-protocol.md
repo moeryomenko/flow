@@ -6,7 +6,7 @@ local research evidence. Release eligibility and thresholds remain governed
 by the release scorer and its existing requirements.
 
 Use a quiet host, a stable environment and the same absolute lock path
-across checkouts. The default `/tmp/sched-flow-performance.lock` coordinates
+across checkouts. The default `/tmp/flow-performance.lock` coordinates
 participants with a common filesystem namespace and access to that inode.
 For multiple users or mount namespaces, provision an owner-controlled
 location shared by all participants and pass it with `--lock`. Leave the
@@ -30,8 +30,8 @@ cmake -S benchmarks/cpu-workloads -B "$lab/cpu" -G Ninja \
   -DCMAKE_PREFIX_PATH="$lab/prefix"
 cmake --build "$lab/cpu" --parallel 3
 pin=$(python3 -B benchmarks/paired-score/research_baseline.py \
-  "$lab/cpu/sched-flow-cpu-workloads" "$lab/design" \
-  --compiler-record "$lab/prefix/lib/cmake/sched-flow/toolchain.json")
+  "$lab/cpu/flow-cpu-workloads" "$lab/design" \
+  --compiler-record "$lab/prefix/lib/cmake/flow/toolchain.json")
 python3 -B benchmarks/paired-score/research.py "$lab/design/config.json" \
   --config-sha256 "$pin" --mode measurement --out "$lab/evidence"
 ```

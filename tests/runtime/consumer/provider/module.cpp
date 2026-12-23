@@ -1,6 +1,6 @@
 #include "fixture.hpp"
 
-#include <sched-flow/provider.h>
+#include <flow/provider.h>
 
 namespace {
 struct fixture_lifetime {

@@ -1,6 +1,6 @@
 # Result normalization and synchronous waits
 
-Include `<sched-flow/execution.hpp>` and link `sched_flow::execution`
+Include `<flow/execution.hpp>` and link `flow::execution`
 for both waits and the result normalization adaptors. Use the
 `flow::execution` namespace for all of them. The
 [C++26 reference](execution-v2.md) describes the active contract. The

@@ -337,7 +337,7 @@ def build_plan(repo, root):
                     "--build",
                     str(product),
                     "--target",
-                    "sched-flow-runtime",
+                    "flow-runtime",
                     "--parallel",
                     "3",
                 ],
@@ -589,7 +589,7 @@ def compare_commands(command_sets, roots, repo, target):
         else "-DPERF_OBS_02_RUNTIME_COUNTERS"
     )
     extra_source = str(Path(repo) / "src/memory/diagnostic/perf.cpp")
-    extra_object = "src/memory/CMakeFiles/sched-flow-memory.dir/diagnostic/perf.cpp.o"
+    extra_object = "src/memory/CMakeFiles/flow-memory.dir/diagnostic/perf.cpp.o"
     signatures = {}
     for label in labels:
         instrumented = label.startswith("instrumented")
@@ -618,8 +618,8 @@ def compare_commands(command_sets, roots, repo, target):
                 object_target = tokens[tokens.index("-MT") + 1]
                 expected_macro = target == "fixture" or object_target.startswith(
                     (
-                        "src/memory/CMakeFiles/sched-flow-memory.dir/",
-                        "src/cpu/workers/CMakeFiles/sched-flow-hosted.dir/",
+                        "src/memory/CMakeFiles/flow-memory.dir/",
+                        "src/cpu/workers/CMakeFiles/flow-hosted.dir/",
                     )
                 )
             else:
@@ -735,7 +735,7 @@ def collect(out):
                         "--build",
                         str(product),
                         "--target",
-                        "sched-flow-runtime",
+                        "flow-runtime",
                         "--parallel",
                         "3",
                     ],
@@ -818,9 +818,7 @@ def collect(out):
         raise ValueError("a build tool changed during builds")
     commands = {
         label: {
-            "product": overhead.build_commands(
-                item["product_build"], "sched-flow-runtime"
-            ),
+            "product": overhead.build_commands(item["product_build"], "flow-runtime"),
             "fixture": overhead.build_commands(item["fixture_build"], "perf-obs-02"),
         }
         for label, item in fixtures.items()
@@ -987,7 +985,7 @@ def verify_build_record(path, expected_sha256, repo):
             verify_driver_records(item["driver_traces"], stage, root)
             commands[label] = {}
             for target, directory, name in (
-                ("product", product, "sched-flow-runtime"),
+                ("product", product, "flow-runtime"),
                 ("fixture", fixture, "perf-obs-02"),
             ):
                 output = subprocess.check_output(

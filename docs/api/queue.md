@@ -1,7 +1,7 @@
 # Bounded queues (QUEUE)
 
-Include `<sched-flow/ext/queue.hpp>`. Installed consumers request the
-`extensions` component of `sched-flow` and link `sched_flow::extensions`.
+Include `<flow/ext/queue.hpp>`. Installed consumers request the
+`extensions` component of `flow` and link `flow::extensions`.
 The feature manifest lists `QUEUE` and its checked caller-backed forms.
 
 ## Construction and lifetime

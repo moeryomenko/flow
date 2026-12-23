@@ -641,7 +641,7 @@ def replay(
 
     total, groups = 0, []
     coordinate = 0
-    with tempfile.TemporaryDirectory(prefix="sched-flow-smt-score-") as scratch:
+    with tempfile.TemporaryDirectory(prefix="flow-smt-score-") as scratch:
         for group in ("primary", "reserve"):
             pairs = []
             for slot in plan[group]:

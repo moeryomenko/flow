@@ -1,10 +1,10 @@
-add_executable(sched-flow-transport-test consumer/main.cpp)
-target_link_libraries(sched-flow-transport-test PRIVATE sched_flow::transport)
+add_executable(flow-transport-test consumer/main.cpp)
+target_link_libraries(flow-transport-test PRIVATE flow::transport)
 include(consumer/test.cmake)
-add_transport_test(sched-flow.transport sched-flow-transport-test)
+add_transport_test(flow.transport flow-transport-test)
 
 get_property(transport_multi_config GLOBAL PROPERTY GENERATOR_IS_MULTI_CONFIG)
-add_test(NAME sched-flow.transport-installed-consumer
+add_test(NAME flow.transport-installed-consumer
   COMMAND "${CMAKE_COMMAND}" -Devidence_suite=transport
     "-Devidence_python=${Python3_EXECUTABLE}"
     "-Dproducer_build=${PROJECT_BINARY_DIR}"
@@ -20,5 +20,5 @@ add_test(NAME sched-flow.transport-installed-consumer
     "-Dctest=${CMAKE_CTEST_COMMAND}"
     -P "${CMAKE_CURRENT_SOURCE_DIR}/../installed-consumer.cmake"
 )
-set_tests_properties(sched-flow.transport-installed-consumer
+set_tests_properties(flow.transport-installed-consumer
   PROPERTIES LABELS consumer TIMEOUT 180)

@@ -61,7 +61,7 @@ class BuildEvidenceTest(unittest.TestCase):
             macro = " -DSCHED_FLOW_PERF_OBS_02" if instrumented else ""
 
             def compile_for(source):
-                obj = "src/memory/CMakeFiles/sched-flow-memory.dir/" + source + ".o"
+                obj = "src/memory/CMakeFiles/flow-memory.dir/" + source + ".o"
                 return (
                     f"/usr/bin/clang++{macro} -I{root}/product/include -O3 "
                     f"-MT {obj} -MF {obj}.d -o {obj} -c /source/src/memory/{source}"
@@ -69,7 +69,7 @@ class BuildEvidenceTest(unittest.TestCase):
 
             extra = [compile_for("diagnostic/perf.cpp")] if instrumented else []
             obj = (
-                " src/memory/CMakeFiles/sched-flow-memory.dir/diagnostic/perf.cpp.o"
+                " src/memory/CMakeFiles/flow-memory.dir/diagnostic/perf.cpp.o"
                 if instrumented
                 else ""
             )

@@ -1,6 +1,6 @@
 # Memory hierarchy and independent access chains
 
-Build `sched-flow-memory-hierarchy` in the installed-package CPU workload
+Build `flow-memory-hierarchy` in the installed-package CPU workload
 project. Generate a workload matrix from the effective CPU topology, or pass
 a previously retained manifest with `--hardware`. Plan generation performs
 no measurements.
@@ -15,7 +15,7 @@ binary, in that order. The kernel checks CPU affinity and validates the data
 or the pointer-chain endpoints. For an implementation smoke, run:
 
 ```sh
-SCHED_FLOW_MEMORY_HIERARCHY_BINARY=/path/to/sched-flow-memory-hierarchy \
+SCHED_FLOW_MEMORY_HIERARCHY_BINARY=/path/to/flow-memory-hierarchy \
   python3 -B -m unittest discover -s benchmarks -p test_memory_hierarchy.py
 ```
 

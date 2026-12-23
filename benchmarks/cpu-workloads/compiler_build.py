@@ -14,9 +14,9 @@ from research import bind, file_digest, launch, measurement_lock, write_json
 
 VARIANTS = ("baseline", "thinlto", "full-lto", "pgo-instrument", "pgo-use")
 TARGETS = (
-    "sched-flow-lifecycle",
-    "sched-flow-cpu-workloads",
-    "sched-flow-integrated-dag",
+    "flow-lifecycle",
+    "flow-cpu-workloads",
+    "flow-integrated-dag",
 )
 
 
@@ -129,7 +129,7 @@ def build(args, report):
         # CMake's synthetic try_compile sources.
         global_options = []
         hook = args.out / "profile-targets.cmake"
-        targets = "sched-flow-runtime sched-flow-hosted sched-flow-lifecycle"
+        targets = "flow-runtime flow-hosted flow-lifecycle"
         options_cmake = "\n".join(f'        "{option}"' for option in options)
         hook.write_text(
             "function(apply_research_profile)\n"
@@ -253,7 +253,7 @@ def main():
     }
     try:
         with measurement_lock(
-            Path("/tmp/sched-flow-performance.lock"), timeout=args.lock_wait_seconds
+            Path("/tmp/flow-performance.lock"), timeout=args.lock_wait_seconds
         ):
             build(args, report)
     except BlockingIOError:

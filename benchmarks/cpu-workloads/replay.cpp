@@ -1,7 +1,7 @@
 #include "fixture.hpp"
 #include "producer_diag.hpp"
 
-#include <sched-flow/runtime.hpp>
+#include <flow/runtime.hpp>
 
 #include <atomic>
 #include <bit>
@@ -1210,10 +1210,10 @@ int main(int argc, char **argv) {
     const auto result = replay(input, config);
     write_run(input, config, result, argc == 10);
   } catch (unsupported const &error) {
-    std::cerr << "sched-flow-cpu-workloads: " << error.what() << '\n';
+    std::cerr << "flow-cpu-workloads: " << error.what() << '\n';
     return 2;
   } catch (std::exception const &error) {
-    std::cerr << "sched-flow-cpu-workloads: " << error.what() << '\n';
+    std::cerr << "flow-cpu-workloads: " << error.what() << '\n';
     return 1;
   }
 

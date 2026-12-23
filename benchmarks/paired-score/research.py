@@ -399,9 +399,7 @@ def main():
     parser.add_argument(
         "--mode", choices=("qualification", "measurement", "diagnostic"), required=True
     )
-    parser.add_argument(
-        "--lock", type=Path, default=Path("/tmp/sched-flow-performance.lock")
-    )
+    parser.add_argument("--lock", type=Path, default=Path("/tmp/flow-performance.lock"))
     parser.add_argument("--lock-wait-seconds", type=int, default=0)
     args = parser.parse_args()
     if not 0 <= args.lock_wait_seconds <= 3600:

@@ -1,8 +1,8 @@
 # Explicit erasure
 
-Include `<sched-flow/ext/erased.hpp>` and link `sched_flow::core`. The types
+Include `<flow/ext/erased.hpp>` and link `flow::core`. The types
 below are in `sched_flow::ext`. The optional ERASED boundary follows
-[design §12.3](../../specs/sched_flow.spec.md). The installed manifest lists
+[design §12.3](../../specs/flow.spec.md). The installed manifest lists
 the implemented forms under `partial_modules.ERASED`.
 
 | Boundary | Environment and queries | Storage and allocation |

@@ -20,7 +20,7 @@ namespace {
 
 using llvm::StringRef;
 
-constexpr StringRef prefix = "sched-flow:";
+constexpr StringRef prefix = "flow:";
 
 struct prerequisite {
   std::size_t successor;
@@ -87,7 +87,7 @@ public:
       output << position.getFilename() << ':' << position.getLine() << ':'
              << position.getColumn() << ": ";
 
-    output << "sched-flow: error: " << message << '\n';
+    output << "flow: error: " << message << '\n';
 
     return false;
   }
@@ -118,7 +118,7 @@ bool analyzer::diagnose_calls(clang::Stmt const &statement) {
   if (auto const *call = llvm::dyn_cast<clang::CallExpr>(&statement)) {
     if (auto const *callee = call->getDirectCallee()) {
       for (auto const *attr : callee->specific_attrs<clang::AnnotateAttr>()) {
-        if (attr->getAnnotation() == "sched-flow:blocking")
+        if (attr->getAnnotation() == "flow:blocking")
           return error(call->getExprLoc(), "blocking call in protected task");
       }
     }
@@ -313,7 +313,7 @@ bool analyzer::parse_task(clang::FunctionDecl const &function,
     access region;
 
     if (spec.size() != 5 ||
-        (spec[0] != "sched-flow:read" && spec[0] != "sched-flow:write") ||
+        (spec[0] != "flow:read" && spec[0] != "flow:write") ||
         !decimal(spec[1], region.resource) ||
         !resolve(spec[2], region.offset) || !resolve(spec[3], region.length) ||
         (spec[4] != "borrow" && spec[4] != "transfer"))
@@ -325,7 +325,7 @@ bool analyzer::parse_task(clang::FunctionDecl const &function,
              std::numeric_limits<std::uint32_t>::max() - region.offset.literal))
       return error(param->getLocation(), "invalid bounded range extent");
 
-    region.writes = spec[0] == "sched-flow:write";
+    region.writes = spec[0] == "flow:write";
     region.transfers = spec[4] == "transfer";
 
     if (pointee.isConstQualified() == region.writes)

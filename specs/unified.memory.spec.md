@@ -1,4 +1,4 @@
-# sched-flow Memory Subsystem — Implementation Specification
+# flow Memory Subsystem — Implementation Specification
 
 Revision: 2 — unified allocator and capacity control specification.
 
@@ -18,7 +18,7 @@ SHALL denotes a mandatory requirement; SHOULD denotes a recommendation; MAY deno
 | mimalloc | Page-local free-list sharding, owner-local heaps, remote free, temporal cadence, abandoned heap adoption | Lock-free algorithms require independent proof |
 | TCMalloc | Batch transfer, adaptive cache capacity, hugepage-aware placement | Per-CPU caches and rseq optional; worker ownership first |
 | jemalloc | Logical arenas, extent splitting/coalescing, decay, reclamation, profiling | Avoid excessive arena fragmentation |
-| sched-flow | Allocation elimination, lifetime-aware resources, TS/VES isolation, SMT-aware maintenance | Adaptive policies require measured evidence |
+| flow | Allocation elimination, lifetime-aware resources, TS/VES isolation, SMT-aware maintenance | Adaptive policies require measured evidence |
 
 Prefer inline operation states, intrusive nodes, fixed-capacity structures and reusable buffers before custom allocation. Lifetime hints never authorize reclamation. Core caches and remote-free batching are optional, not correctness dependencies.
 
@@ -281,7 +281,7 @@ Track allocation/deallocation counts, local fast path, remote free, pending byte
 ## 18. Proposed repository layout
 
 ```text
-include/sched-flow/memory/  # API, properties, pools, resources, PMR, environment
+include/flow/memory/  # API, properties, pools, resources, PMR, environment
 src/memory/                 # size classes, slabs, directory, heaps, remote free
                             # retirement, transfer, extents, maintenance, controller
 src/memory/linux/           # virtual memory, topology, pressure, optional rseq
@@ -408,7 +408,7 @@ Run separate ASan, UBSan, TSan and leak-detection configurations where supported
 
 ## 26. Benchmark matrix
 
-Compare existing sched-flow behavior, glibc malloc, TCMalloc, jemalloc, mimalloc, custom fixed and custom adaptive. Record versions, linking, build flags and configurations. Separate raw allocation tests from end-to-end scheduler tests.
+Compare existing flow behavior, glibc malloc, TCMalloc, jemalloc, mimalloc, custom fixed and custom adaptive. Record versions, linking, build flags and configurations. Separate raw allocation tests from end-to-end scheduler tests.
 
 | Dimension | Values |
 |---|---|
@@ -465,9 +465,9 @@ Profiles: `system` for compatibility and baseline; `fixed` as first production c
 
 Pinned controller sources (audit in M00):
 
-- [Implementation](https://github.com/moeryomenko/sched-flow/blob/e67fe33f65a3940d9a896828306035c92a040771/src/memory/capacity_controller.cpp)
-- [Documentation](https://github.com/moeryomenko/sched-flow/blob/e67fe33f65a3940d9a896828306035c92a040771/docs/memory/capacity-controller.md)
-- [Tests](https://github.com/moeryomenko/sched-flow/blob/e67fe33f65a3940d9a896828306035c92a040771/tests/memory/capacity_controller.cpp)
+- [Implementation](https://github.com/moeryomenko/flow/blob/e67fe33f65a3940d9a896828306035c92a040771/src/memory/capacity_controller.cpp)
+- [Documentation](https://github.com/moeryomenko/flow/blob/e67fe33f65a3940d9a896828306035c92a040771/docs/memory/capacity-controller.md)
+- [Tests](https://github.com/moeryomenko/flow/blob/e67fe33f65a3940d9a896828306035c92a040771/tests/memory/capacity_controller.cpp)
 
 
 - [TCMalloc design](https://google.github.io/tcmalloc/design.html)

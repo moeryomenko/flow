@@ -1,13 +1,13 @@
 cmake_minimum_required(VERSION 4.4)
-project(SchedFlowExecutionConsumer LANGUAGES CXX)
+project(FlowExecutionConsumer LANGUAGES CXX)
 
 set(CMAKE_FIND_USE_PACKAGE_REGISTRY OFF)
 set(CMAKE_FIND_USE_SYSTEM_PACKAGE_REGISTRY OFF)
-find_package(sched-flow CONFIG REQUIRED COMPONENTS execution execution_hosted
+find_package(flow CONFIG REQUIRED COMPONENTS execution execution_hosted
   OPTIONAL_COMPONENTS execution_runtime try_schedule)
 
-cmake_path(IS_PREFIX CMAKE_PREFIX_PATH "${sched-flow_DIR}" NORMALIZE relocated_package)
-set(expected_manifest "${CMAKE_PREFIX_PATH}/${producer_libdir}/cmake/sched-flow/features.json")
+cmake_path(IS_PREFIX CMAKE_PREFIX_PATH "${flow_DIR}" NORMALIZE relocated_package)
+set(expected_manifest "${CMAKE_PREFIX_PATH}/${producer_libdir}/cmake/flow/features.json")
 if(NOT relocated_package OR NOT EXISTS "${expected_manifest}")
   message(FATAL_ERROR "execution did not resolve from the relocated test install.")
 endif()
@@ -28,7 +28,7 @@ if(component_count GREATER 0)
   endforeach()
 endif()
 set(expected_components execution execution_hosted)
-if(sched-flow_execution_runtime_FOUND)
+if(flow_execution_runtime_FOUND)
   list(APPEND expected_components execution_runtime)
 endif()
 list(SORT components)
@@ -39,22 +39,22 @@ if(NOT execution_enabled OR NOT components STREQUAL expected_components OR
   message(FATAL_ERROR "Unexpected execution capabilities in the installed manifest")
 endif()
 
-get_target_property(core_features sched_flow::core INTERFACE_COMPILE_FEATURES)
-get_target_property(new_features sched_flow::execution INTERFACE_COMPILE_FEATURES)
-get_target_property(new_links sched_flow::execution INTERFACE_LINK_LIBRARIES)
-get_target_property(hosted_links sched_flow::execution_hosted INTERFACE_LINK_LIBRARIES)
-get_target_property(hosted_features sched_flow::hosted INTERFACE_COMPILE_FEATURES)
+get_target_property(core_features flow::core INTERFACE_COMPILE_FEATURES)
+get_target_property(new_features flow::execution INTERFACE_COMPILE_FEATURES)
+get_target_property(new_links flow::execution INTERFACE_LINK_LIBRARIES)
+get_target_property(hosted_links flow::execution_hosted INTERFACE_LINK_LIBRARIES)
+get_target_property(hosted_features flow::hosted INTERFACE_COMPILE_FEATURES)
 if(NOT core_features STREQUAL "cxx_std_23" OR NOT new_features STREQUAL "cxx_std_23" OR
-   NOT new_links STREQUAL "Threads::Threads;$<LINK_ONLY:sched_flow::hosted>;$<LINK_ONLY:sched_flow::_execution_profile_registry>" OR
+   NOT new_links STREQUAL "Threads::Threads;$<LINK_ONLY:flow::hosted>;$<LINK_ONLY:flow::_execution_profile_registry>" OR
    "cxx_std_26" IN_LIST hosted_features OR
-   NOT hosted_links STREQUAL "sched_flow::execution;sched_flow::hosted")
+   NOT hosted_links STREQUAL "flow::execution;flow::hosted")
   message(FATAL_ERROR "Unexpected profile usage requirements")
 endif()
 
-get_target_property(execution_definitions sched_flow::execution INTERFACE_COMPILE_DEFINITIONS)
-get_target_property(execution_options sched_flow::execution INTERFACE_COMPILE_OPTIONS)
-get_target_property(execution_link_options sched_flow::execution INTERFACE_LINK_OPTIONS)
-file(READ "${sched-flow_TOOLCHAIN_MANIFEST}" execution_toolchain)
+get_target_property(execution_definitions flow::execution INTERFACE_COMPILE_DEFINITIONS)
+get_target_property(execution_options flow::execution INTERFACE_COMPILE_OPTIONS)
+get_target_property(execution_link_options flow::execution INTERFACE_LINK_OPTIONS)
+file(READ "${flow_TOOLCHAIN_MANIFEST}" execution_toolchain)
 string(JSON recorded_minimum GET "${execution_toolchain}" compiled_components execution minimum_cxx_standard)
 string(JSON recorded_profile GET "${execution_toolchain}" compiled_components execution profile)
 string(JSON registry_linkage GET "${execution_toolchain}" compiled_components execution profile_registry)
@@ -63,8 +63,8 @@ if(NOT registry_linkage STREQUAL "shared" OR NOT feature_registry STREQUAL "shar
   message(FATAL_ERROR "Execution registry linkage metadata is missing")
 endif()
 string(JSON feature_profile GET "${features}" execution language_profile)
-get_target_property(target_profile sched_flow::execution INTERFACE_SCHED_FLOW_EXECUTION_PROFILE)
-get_target_property(profile_compatibility sched_flow::execution COMPATIBLE_INTERFACE_STRING)
+get_target_property(target_profile flow::execution INTERFACE_SCHED_FLOW_EXECUTION_PROFILE)
+get_target_property(profile_compatibility flow::execution COMPATIBLE_INTERFACE_STRING)
 if(NOT target_profile STREQUAL recorded_profile OR
    NOT "SCHED_FLOW_EXECUTION_PROFILE" IN_LIST profile_compatibility)
   message(FATAL_ERROR "Execution target profile requirement is missing")
@@ -77,7 +77,7 @@ endif()
 execute_process(
   COMMAND "${CMAKE_COMMAND}" -S "${CMAKE_CURRENT_SOURCE_DIR}/profile-graph"
     -B "${CMAKE_CURRENT_BINARY_DIR}/profile-graph"
-    "-Dsched-flow_DIR=${sched-flow_DIR}" "-Dconflicting_profile=${conflicting_profile}"
+    "-Dflow_DIR=${flow_DIR}" "-Dconflicting_profile=${conflicting_profile}"
     "-DCMAKE_CXX_COMPILER=${CMAKE_CXX_COMPILER}" "-DCMAKE_CXX_FLAGS=${CMAKE_CXX_FLAGS}"
   RESULT_VARIABLE graph_result OUTPUT_VARIABLE graph_output ERROR_VARIABLE graph_error)
 if(graph_result EQUAL 0 OR NOT "${graph_output}\n${graph_error}" MATCHES
@@ -119,11 +119,11 @@ endif()
 if(execution_consumer_standard EQUAL 26)
   try_compile(profile_accepts_cxx23
     SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/profile-mode.cpp"
-    LINK_LIBRARIES sched_flow::execution
+    LINK_LIBRARIES flow::execution
     CXX_STANDARD 23 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF
     NO_CACHE OUTPUT_VARIABLE profile_mode_report)
   if(profile_accepts_cxx23 OR NOT profile_mode_report MATCHES
-     "selected Sched-Flow execution profile requires C[+][+]26")
+     "selected Flow execution profile requires C[+][+]26")
     message(FATAL_ERROR "C++26 profile must reject a C++23 consumer without upgrading it:\n${profile_mode_report}")
   endif()
 endif()
@@ -132,9 +132,9 @@ include(CheckCXXSourceCompiles)
 set(CMAKE_CXX_STANDARD ${execution_consumer_standard})
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
-set(CMAKE_REQUIRED_LIBRARIES sched_flow::execution_hosted)
+set(CMAKE_REQUIRED_LIBRARIES flow::execution_hosted)
 check_cxx_source_compiles([=[
-  #include <sched-flow/execution/hosted.hpp>
+  #include <flow/execution/hosted.hpp>
   static_assert(flow::execution::sender<decltype(flow::execution::just(42))>);
   int main() {}
 ]=] unified_header_available)
@@ -149,30 +149,30 @@ function(require_retired probe source)
   endif()
 endfunction()
 require_retired(old_execution_header [=[
-  #include <sched-flow/v2/execution.hpp>
+  #include <flow/v2/execution.hpp>
   int main() {}
 ]=])
 require_retired(old_wait_header [=[
-  #include <sched-flow/sync_wait.hpp>
+  #include <flow/sync_wait.hpp>
   int main() {}
 ]=])
 require_retired(old_execution_namespace [=[
-  #include <sched-flow/execution/hosted.hpp>
+  #include <flow/execution/hosted.hpp>
   int main() { (void)sched_flow::execution::just(42); }
 ]=])
 require_retired(old_v2_namespace [=[
-  #include <sched-flow/execution/hosted.hpp>
+  #include <flow/execution/hosted.hpp>
   int main() { (void)sched_flow::v2::execution::just(42); }
 ]=])
 require_retired(old_wait_namespace [=[
-  #include <sched-flow/execution/hosted.hpp>
+  #include <flow/execution/hosted.hpp>
   int main() { (void)sched_flow::this_thread::sync_wait; }
 ]=])
 unset(CMAKE_REQUIRED_LIBRARIES)
 
 enable_testing()
 
-get_target_property(registry_type sched_flow::_execution_profile_registry TYPE)
+get_target_property(registry_type flow::_execution_profile_registry TYPE)
 if(NOT registry_type STREQUAL "SHARED_LIBRARY" OR
    execution_definitions MATCHES "SCHED_FLOW_EXECUTION_PROFILE_PROBE")
   message(FATAL_ERROR "Invalid installed registry or profile probe usage")
@@ -183,7 +183,7 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
   add_executable(deployment-app profile-mode.cpp)
   add_library(deployment-plugin MODULE deployment.cpp)
   foreach(image IN ITEMS deployment-app deployment-plugin)
-    target_link_libraries(${image} PRIVATE sched_flow::execution)
+    target_link_libraries(${image} PRIVATE flow::execution)
     set_target_properties(${image} PROPERTIES BUILD_WITH_INSTALL_RPATH ON)
   endforeach()
   set_target_properties(deployment-app PROPERTIES INSTALL_RPATH "$ORIGIN/../${producer_libdir}")
@@ -192,50 +192,50 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     COMMAND "${CMAKE_COMMAND}" -E env --unset=LD_LIBRARY_PATH --unset=LD_PRELOAD
       "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/deployment.py"
       "${readelf}" "${CMAKE_PREFIX_PATH}" "${producer_libdir}"
-      "$<TARGET_FILE:sched_flow::_execution_profile_registry>"
-      "$<TARGET_SONAME_FILE_NAME:sched_flow::_execution_profile_registry>"
+      "$<TARGET_FILE:flow::_execution_profile_registry>"
+      "$<TARGET_SONAME_FILE_NAME:flow::_execution_profile_registry>"
       "$<TARGET_FILE:deployment-app>" "$<TARGET_FILE:deployment-plugin>")
 endif()
 foreach(example IN ITEMS pipe scheduling hosted)
   add_executable("example-${example}" "examples/${example}.cpp")
-  target_link_libraries("example-${example}" PRIVATE sched_flow::execution_hosted)
+  target_link_libraries("example-${example}" PRIVATE flow::execution_hosted)
   set_target_properties("example-${example}" PROPERTIES CXX_EXTENSIONS OFF)
   add_test(NAME "execution.consumer.example-${example}" COMMAND "example-${example}")
   set_tests_properties("execution.consumer.example-${example}" PROPERTIES TIMEOUT 20)
 endforeach()
 foreach(case IN ITEMS external example parallel parallel-replacement domain-transform)
   add_executable("${case}" "${case}.cpp")
-  target_link_libraries("${case}" PRIVATE sched_flow::execution)
+  target_link_libraries("${case}" PRIVATE flow::execution)
   set_target_properties("${case}" PROPERTIES CXX_EXTENSIONS OFF)
   add_test(NAME "execution.consumer.${case}" COMMAND "${case}")
   set_tests_properties("execution.consumer.${case}" PROPERTIES TIMEOUT 10)
 endforeach()
 
 add_executable(hosted-pool hosted-pool.cpp)
-target_link_libraries(hosted-pool PRIVATE sched_flow::execution_hosted)
+target_link_libraries(hosted-pool PRIVATE flow::execution_hosted)
 set_target_properties(hosted-pool PROPERTIES CXX_EXTENSIONS OFF)
 add_test(NAME execution.consumer.hosted-pool COMMAND hosted-pool)
 set_tests_properties(execution.consumer.hosted-pool PROPERTIES TIMEOUT 10)
 
 add_executable(memory-resource memory-resource.cpp)
-target_link_libraries(memory-resource PRIVATE sched_flow::execution sched_flow::memory)
+target_link_libraries(memory-resource PRIVATE flow::execution flow::memory)
 set_target_properties(memory-resource PROPERTIES CXX_EXTENSIONS OFF)
 add_test(NAME execution.consumer.memory-resource COMMAND memory-resource)
 set_tests_properties(execution.consumer.memory-resource PROPERTIES TIMEOUT 10)
 
 add_library(legacy OBJECT legacy.cpp)
-target_link_libraries(legacy PRIVATE sched_flow::memory)
+target_link_libraries(legacy PRIVATE flow::memory)
 set_target_properties(legacy PROPERTIES
   CXX_STANDARD 23 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF CXX_SCAN_FOR_MODULES OFF)
 add_executable(mixed mixed.cpp reversed.cpp)
-target_link_libraries(mixed PRIVATE legacy sched_flow::memory sched_flow::execution_hosted)
+target_link_libraries(mixed PRIVATE legacy flow::memory flow::execution_hosted)
 set_target_properties(mixed PROPERTIES CXX_EXTENSIONS OFF CXX_SCAN_FOR_MODULES OFF)
 if(execution_consumer_standard EQUAL 26)
   target_compile_definitions(mixed PRIVATE EXPECT_EXECUTION_CXX26)
 endif()
 if(execution_consumer_standard EQUAL 23 AND "cxx_std_26" IN_LIST CMAKE_CXX_COMPILE_FEATURES)
   add_executable(mixed-cxx26 mixed.cpp reversed.cpp)
-  target_link_libraries(mixed-cxx26 PRIVATE legacy sched_flow::memory sched_flow::execution_hosted)
+  target_link_libraries(mixed-cxx26 PRIVATE legacy flow::memory flow::execution_hosted)
   set_target_properties(mixed-cxx26 PROPERTIES CXX_STANDARD 26 CXX_STANDARD_REQUIRED ON
     CXX_EXTENSIONS OFF CXX_SCAN_FOR_MODULES OFF)
   target_compile_definitions(mixed-cxx26 PRIVATE EXPECT_EXECUTION_CXX26)
@@ -245,39 +245,39 @@ endif()
 add_test(NAME execution.consumer.mixed COMMAND mixed)
 set_tests_properties(execution.consumer.mixed PROPERTIES TIMEOUT 10)
 
-if(sched-flow_execution_runtime_FOUND)
+if(flow_execution_runtime_FOUND)
   add_executable(example-managed examples/managed.cpp)
-  target_link_libraries(example-managed PRIVATE sched_flow::execution_runtime)
+  target_link_libraries(example-managed PRIVATE flow::execution_runtime)
   set_target_properties(example-managed PROPERTIES CXX_EXTENSIONS OFF)
   add_test(NAME execution.consumer.example-managed COMMAND example-managed)
   set_tests_properties(execution.consumer.example-managed PROPERTIES TIMEOUT 20 SKIP_RETURN_CODE 77)
-  get_target_property(runtime_links sched_flow::execution_runtime INTERFACE_LINK_LIBRARIES)
-  if(NOT runtime_links STREQUAL "sched_flow::execution_hosted;sched_flow::runtime")
+  get_target_property(runtime_links flow::execution_runtime INTERFACE_LINK_LIBRARIES)
+  if(NOT runtime_links STREQUAL "flow::execution_hosted;flow::runtime")
     message(FATAL_ERROR "Unexpected runtime link interface: ${runtime_links}")
   endif()
-  target_link_libraries(legacy PRIVATE sched_flow::runtime)
-  target_link_libraries(mixed PRIVATE sched_flow::execution_runtime)
+  target_link_libraries(legacy PRIVATE flow::runtime)
+  target_link_libraries(mixed PRIVATE flow::execution_runtime)
   target_compile_definitions(legacy PRIVATE HAS_NATIVE_RUNTIME)
   target_compile_definitions(mixed PRIVATE HAS_NATIVE_RUNTIME)
   if(TARGET mixed-cxx26)
-    target_link_libraries(mixed-cxx26 PRIVATE sched_flow::execution_runtime)
+    target_link_libraries(mixed-cxx26 PRIVATE flow::execution_runtime)
     target_compile_definitions(mixed-cxx26 PRIVATE HAS_NATIVE_RUNTIME)
   endif()
 else()
-  find_package(sched-flow CONFIG QUIET COMPONENTS execution_runtime)
-  if(sched-flow_FOUND OR TARGET sched_flow::execution_runtime)
+  find_package(flow CONFIG QUIET COMPONENTS execution_runtime)
+  if(flow_FOUND OR TARGET flow::execution_runtime)
     message(FATAL_ERROR "A required missing execution_runtime component was accepted")
   endif()
 endif()
 
-find_package(sched-flow CONFIG REQUIRED COMPONENTS extensions)
+find_package(flow CONFIG REQUIRED COMPONENTS extensions)
 add_executable(extensions extensions.cpp)
-target_link_libraries(extensions PRIVATE sched_flow::execution_hosted sched_flow::extensions)
+target_link_libraries(extensions PRIVATE flow::execution_hosted flow::extensions)
 add_test(NAME execution.consumer.extensions COMMAND extensions)
 set_tests_properties(execution.consumer.extensions PROPERTIES TIMEOUT 10)
-if(sched-flow_execution_runtime_FOUND)
+if(flow_execution_runtime_FOUND)
   add_executable(resources resources.cpp)
-  target_link_libraries(resources PRIVATE sched_flow::execution_runtime)
+  target_link_libraries(resources PRIVATE flow::execution_runtime)
   add_test(NAME execution.consumer.resources COMMAND resources)
   set_tests_properties(execution.consumer.resources PROPERTIES TIMEOUT 10)
 endif()
@@ -286,7 +286,7 @@ function(check_wait_mandate variant diagnostic)
   try_compile(accepted
     SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/wait-mandates.cpp"
     COMPILE_DEFINITIONS "-D${variant}"
-    LINK_LIBRARIES sched_flow::execution
+    LINK_LIBRARIES flow::execution
     CXX_STANDARD ${execution_consumer_standard}
     CXX_STANDARD_REQUIRED ON
     CXX_EXTENSIONS OFF
@@ -308,9 +308,9 @@ check_wait_mandate(MULTIPLE "sync_wait_t invalid value alternatives")
 check_wait_mandate(BAD_RESULT "sync_wait_t requires the exact apply_sender result")
 check_wait_mandate(BAD_VARIANT "sync_wait_with_variant_t requires the exact apply_sender result")
 
-if(TARGET sched_flow::try_schedule)
+if(TARGET flow::try_schedule)
   add_executable(signal signal.cpp)
-  target_link_libraries(signal PRIVATE sched_flow::execution sched_flow::try_schedule)
+  target_link_libraries(signal PRIVATE flow::execution flow::try_schedule)
   add_test(NAME execution.consumer.signal COMMAND signal)
   set_tests_properties(execution.consumer.signal PROPERTIES TIMEOUT 10)
 endif()
@@ -319,7 +319,7 @@ function(check_signature_query variant diagnostic)
   try_compile(accepted
     SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/signature-rejection.cpp"
     COMPILE_DEFINITIONS "-D${variant}"
-    LINK_LIBRARIES sched_flow::execution
+    LINK_LIBRARIES flow::execution
     CXX_STANDARD ${execution_consumer_standard}
     CXX_STANDARD_REQUIRED ON
     CXX_EXTENSIONS OFF
@@ -349,7 +349,7 @@ function(check_domain_transform name diagnostic)
   try_compile(accepted
     SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/domain-transform-${name}.cpp"
     COMPILE_DEFINITIONS -DSCHED_FLOW_TEST_INVALID_DOMAIN_TRANSFORM
-    LINK_LIBRARIES sched_flow::execution
+    LINK_LIBRARIES flow::execution
     CXX_STANDARD ${execution_consumer_standard}
     CXX_STANDARD_REQUIRED ON
     CXX_EXTENSIONS OFF

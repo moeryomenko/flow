@@ -1,6 +1,6 @@
 # Scheduler lifecycle microbenchmarks
 
-Build `sched-flow-lifecycle` with the installed-package CPU workload
+Build `flow-lifecycle` with the installed-package CPU workload
 project. The microbenchmark exercises the same deterministic work across
 execution and composition paths.
 
@@ -28,7 +28,7 @@ calibrated iteration count fixed across matched paths. Calibration results
 do not enter evaluation.
 
 ```sh
-bin=/path/to/sched-flow-lifecycle
+bin=/path/to/flow-lifecycle
 for target in 0 100 1000 10000 100000 1000000; do
   "$bin" calibrate "$target"
 done

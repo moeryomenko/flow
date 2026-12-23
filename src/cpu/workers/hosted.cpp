@@ -3,8 +3,8 @@
 #include "hosted-parallel.hpp"
 #include "kernels.hpp"
 
-#include <sched-flow/detail/execution/wait-assist.hpp>
-#include <sched-flow/hosted.hpp>
+#include <flow/detail/execution/wait-assist.hpp>
+#include <flow/hosted.hpp>
 
 #include <algorithm>
 #include <atomic>

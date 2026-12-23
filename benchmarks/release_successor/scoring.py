@@ -727,7 +727,7 @@ def score_verified_spool(
     copied["pairs"] = {}
     used = set()
     total = 0
-    with tempfile.TemporaryDirectory(prefix="sched-flow-score-") as temporary:
+    with tempfile.TemporaryDirectory(prefix="flow-score-") as temporary:
         directory = Path(temporary)
         for slot, receipt in receipts["pairs"].items():
             if not isinstance(slot, str) or not isinstance(receipt, dict):

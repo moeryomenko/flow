@@ -1,5 +1,5 @@
-#include <sched-flow/detail/native-execution.hpp>
-#include <sched-flow/hosted.hpp>
+#include <flow/detail/native-execution.hpp>
+#include <flow/hosted.hpp>
 
 #include <chrono>
 #include <cstdlib>

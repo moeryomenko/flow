@@ -3,7 +3,7 @@
 #include "fabric.hpp"
 #include "native.hpp"
 
-#include <sched-flow/runtime.hpp>
+#include <flow/runtime.hpp>
 
 namespace sched_flow::runtime_detail {
 

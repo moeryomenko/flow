@@ -1,6 +1,6 @@
 # Stop tokens
 
-Include `<sched-flow/stop_token.hpp>` and link `sched_flow::core`. The
+Include `<flow/stop_token.hpp>` and link `flow::core`. The
 declarations below map the selected [P2300R10 stop-token vocabulary] to
 `sched_flow`, directly under the root namespace. They use C++23 and do not
 extend `std`.

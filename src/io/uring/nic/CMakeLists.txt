@@ -2,7 +2,7 @@ include(CheckCXXSourceCompiles)
 include(CMakePushCheckState)
 
 cmake_push_check_state(RESET)
-set(CMAKE_REQUIRED_LIBRARIES PkgConfig::SchedFlowLiburing)
+set(CMAKE_REQUIRED_LIBRARIES PkgConfig::FlowLiburing)
 set(zcrx_interface_check "SCHED_FLOW_URING_HAS_ZCRX_${uring_major}_${uring_minor}")
 check_cxx_source_compiles([=[
   #include <liburing.h>
@@ -45,11 +45,11 @@ set(SCHED_FLOW_URING_HAS_ZCRX OFF)
 if(${zcrx_interface_check} AND SCHED_FLOW_URING_HAS_ZCRX_NET_ABI)
   set(SCHED_FLOW_URING_HAS_ZCRX ON)
 endif()
-set_property(TARGET sched-flow-linux-uring PROPERTY
+set_property(TARGET flow-linux-uring PROPERTY
   SCHED_FLOW_URING_HAS_ZCRX "${SCHED_FLOW_URING_HAS_ZCRX}")
-target_compile_definitions(sched-flow-linux-uring PRIVATE
+target_compile_definitions(flow-linux-uring PRIVATE
   "SCHED_FLOW_URING_HAS_ZCRX=$<BOOL:${SCHED_FLOW_URING_HAS_ZCRX}>")
-target_sources(sched-flow-linux-uring PRIVATE profile.cpp)
+target_sources(flow-linux-uring PRIVATE profile.cpp)
 if(SCHED_FLOW_URING_HAS_ZCRX)
-  target_sources(sched-flow-linux-uring PRIVATE receive.cpp registration.cpp)
+  target_sources(flow-linux-uring PRIVATE receive.cpp registration.cpp)
 endif()

@@ -1,8 +1,8 @@
 #include "../../src/memory/diagnostic/perf.hpp"
 
-#include <sched-flow/cpu.hpp>
-#include <sched-flow/hosted.hpp>
-#include <sched-flow/detail/native-wait.hpp>
+#include <flow/cpu.hpp>
+#include <flow/hosted.hpp>
+#include <flow/detail/native-wait.hpp>
 
 #include <algorithm>
 #include <array>

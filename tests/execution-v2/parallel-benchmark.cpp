@@ -1,4 +1,4 @@
-#include <sched-flow/execution.hpp>
+#include <flow/execution.hpp>
 
 #if defined(SCHED_FLOW_BENCH_POOL_SETTINGS)
 #include "../../src/execution/parallel-pool.hpp"

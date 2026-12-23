@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 4.4)
-project(sched-flow-consumer LANGUAGES CXX)
+project(flow-consumer LANGUAGES CXX)
 
 if(DEFINED producer_libdir)
   # Verify ordinary installs through prefix discovery. For a custom layout,
@@ -9,18 +9,18 @@ if(DEFINED producer_libdir)
   if(search_lib64 AND CMAKE_SIZEOF_VOID_P EQUAL 8)
     list(APPEND prefix_search_libdirs lib64)
   endif()
-  list(TRANSFORM prefix_search_libdirs APPEND "/cmake/sched-flow" OUTPUT_VARIABLE prefix_search_dirs)
-  cmake_path(APPEND producer_libdir cmake sched-flow OUTPUT_VARIABLE expected_package_dir)
+  list(TRANSFORM prefix_search_libdirs APPEND "/cmake/flow" OUTPUT_VARIABLE prefix_search_dirs)
+  cmake_path(APPEND producer_libdir cmake flow OUTPUT_VARIABLE expected_package_dir)
   cmake_path(NORMAL_PATH expected_package_dir)
   if(NOT expected_package_dir IN_LIST prefix_search_dirs)
-    set(sched-flow_DIR "${CMAKE_PREFIX_PATH}/${expected_package_dir}")
+    set(flow_DIR "${CMAKE_PREFIX_PATH}/${expected_package_dir}")
   endif()
 endif()
-find_package(sched-flow CONFIG REQUIRED)
-if(NOT TARGET sched_flow::core)
-  message(FATAL_ERROR "The base package did not import sched_flow::core")
+find_package(flow CONFIG REQUIRED)
+if(NOT TARGET flow::core)
+  message(FATAL_ERROR "The base package did not import flow::core")
 endif()
-find_package(sched-flow CONFIG REQUIRED COMPONENTS core cpu)
+find_package(flow CONFIG REQUIRED COMPONENTS core cpu)
 set(package_components hosted extensions io)
 if(expect_try_schedule)
   list(APPEND package_components try_schedule)
@@ -28,32 +28,32 @@ endif()
 if(expect_bulk)
   list(APPEND package_components bulk)
 endif()
-find_package(sched-flow CONFIG REQUIRED COMPONENTS ${package_components})
+find_package(flow CONFIG REQUIRED COMPONENTS ${package_components})
 
-find_package(sched-flow CONFIG REQUIRED OPTIONAL_COMPONENTS
+find_package(flow CONFIG REQUIRED OPTIONAL_COMPONENTS
   execution execution_hosted execution_runtime)
 foreach(component IN ITEMS execution execution_hosted execution_runtime)
-  if(NOT sched-flow_${component}_FOUND)
-    find_package(sched-flow CONFIG QUIET COMPONENTS ${component})
-    if(sched-flow_FOUND OR TARGET sched_flow::${component})
+  if(NOT flow_${component}_FOUND)
+    find_package(flow CONFIG QUIET COMPONENTS ${component})
+    if(flow_FOUND OR TARGET flow::${component})
       message(FATAL_ERROR "A required missing ${component} component was accepted")
     endif()
   endif()
 endforeach()
-find_package(sched-flow CONFIG REQUIRED COMPONENTS cpu)
+find_package(flow CONFIG REQUIRED COMPONENTS cpu)
 
 set(prefix "${CMAKE_PREFIX_PATH}")
-set(package_dir "${sched-flow_DIR}")
+set(package_dir "${flow_DIR}")
 cmake_path(IS_PREFIX prefix "${package_dir}" NORMALIZE relocated)
 if(NOT relocated)
   message(FATAL_ERROR "Resolved package outside moved prefix: ${package_dir}")
 endif()
 
-get_target_property(compile_features sched_flow::core INTERFACE_COMPILE_FEATURES)
-get_target_property(compile_options sched_flow::core INTERFACE_COMPILE_OPTIONS)
-get_target_property(link_libraries sched_flow::core INTERFACE_LINK_LIBRARIES)
-get_target_property(include_dirs sched_flow::core INTERFACE_INCLUDE_DIRECTORIES)
-get_target_property(header_dirs sched_flow::core HEADER_DIRS)
+get_target_property(compile_features flow::core INTERFACE_COMPILE_FEATURES)
+get_target_property(compile_options flow::core INTERFACE_COMPILE_OPTIONS)
+get_target_property(link_libraries flow::core INTERFACE_LINK_LIBRARIES)
+get_target_property(include_dirs flow::core INTERFACE_INCLUDE_DIRECTORIES)
+get_target_property(header_dirs flow::core HEADER_DIRS)
 cmake_path(IS_PREFIX prefix "${header_dirs}" NORMALIZE relocated_headers)
 if(NOT "cxx_std_23" IN_LIST compile_features OR compile_options OR
    NOT link_libraries STREQUAL "Threads::Threads" OR
@@ -61,8 +61,8 @@ if(NOT "cxx_std_23" IN_LIST compile_features OR compile_options OR
   message(FATAL_ERROR "Unexpected installed target usage requirements")
 endif()
 
-file(READ "${sched-flow_FEATURE_MANIFEST}" features)
-file(READ "${sched-flow_TOOLCHAIN_MANIFEST}" toolchain)
+file(READ "${flow_FEATURE_MANIFEST}" features)
+file(READ "${flow_TOOLCHAIN_MANIFEST}" toolchain)
 include(package-inventory.cmake)
 string(JSON advertised_execution GET "${features}" execution enabled)
 string(JSON native_execution_visibility GET "${features}" partial_modules execution visibility)
@@ -74,8 +74,8 @@ if(expect_execution AND NOT advertised_execution OR
   message(FATAL_ERROR "Installed execution capability differs from configuration")
 endif()
 if(NOT expect_execution AND
-   (EXISTS "${header_dirs}/sched-flow/execution.hpp" OR
-    EXISTS "${header_dirs}/sched-flow/execution"))
+   (EXISTS "${header_dirs}/flow/execution.hpp" OR
+    EXISTS "${header_dirs}/flow/execution"))
   message(FATAL_ERROR "Resource-only package installed the C++26 execution headers")
 endif()
 string(JSON library_version GET "${features}" library_version)
@@ -86,9 +86,9 @@ string(JSON cleanup_facilities GET "${features}" partial_modules CLEANUP facilit
 string(JSON cleanup_static GET "${features}" partial_modules CLEANUP static_forms)
 string(JSON public_headers GET "${features}" public_headers)
 string(JSON target_names GET "${features}" targets)
-get_target_property(extension_links sched_flow::extensions INTERFACE_LINK_LIBRARIES)
-if(NOT target_names MATCHES "\"sched_flow::extensions\"" OR
-   NOT extension_links STREQUAL "sched_flow::core")
+get_target_property(extension_links flow::extensions INTERFACE_LINK_LIBRARIES)
+if(NOT target_names MATCHES "\"flow::extensions\"" OR
+   NOT extension_links STREQUAL "flow::core")
   message(FATAL_ERROR "Unexpected installed extensions target")
 endif()
 foreach(facility IN ITEMS write_env unstoppable finally finally_always with_resource)
@@ -134,7 +134,7 @@ if(expect_bulk)
 endif()
 manifest_list(modules enabled_modules)
 require_same_names("enabled modules" "${modules}" "${expected_modules}")
-if(NOT library_version STREQUAL sched-flow_VERSION OR
+if(NOT library_version STREQUAL flow_VERSION OR
    NOT status STREQUAL "partial-implementation" OR NOT profile_revision STREQUAL "1.1" OR
    NOT queue_backed OR
    NOT execution_profile_basis STREQUAL "R10-NC23" OR
@@ -155,19 +155,19 @@ if(expect_try_schedule)
   string(JSON try_token GET "${features}" partial_modules TRY-SCHEDULE stop_token)
   string(JSON try_receiver GET "${features}" partial_modules TRY-SCHEDULE receiver)
   string(JSON try_capacity GET "${features}" partial_modules TRY-SCHEDULE capacity_per_slot)
-  if(NOT TARGET sched_flow::try_schedule OR NOT sched-flow_try_schedule_FOUND
+  if(NOT TARGET flow::try_schedule OR NOT flow_try_schedule_FOUND
      OR NOT try_token STREQUAL "never_stop_token" OR NOT try_receiver STREQUAL "signal_schedule_receiver"
      OR NOT try_capacity EQUAL 1)
     message(FATAL_ERROR "The installed TRY-SCHEDULE capability does not match the selected provider")
   endif()
 else()
   require_same_names("enabled profiles" "${profiles}" "STATIC")
-  if(providers OR TARGET sched_flow::try_schedule
-     OR sched-flow_try_schedule_FOUND OR features MATCHES "TRY-SCHEDULE|try_schedule")
+  if(providers OR TARGET flow::try_schedule
+     OR flow_try_schedule_FOUND OR features MATCHES "TRY-SCHEDULE|try_schedule")
     message(FATAL_ERROR "A package without the signal provider advertises TRY-SCHEDULE")
   endif()
   foreach(header_dir IN LISTS header_dirs)
-    if(EXISTS "${header_dir}/sched-flow/try_schedule.hpp")
+    if(EXISTS "${header_dir}/flow/try_schedule.hpp")
       message(FATAL_ERROR "TRY-SCHEDULE header installed without its provider")
     endif()
   endforeach()
@@ -175,8 +175,8 @@ endif()
 
 add_executable(consumer main.cpp)
 set_target_properties(consumer PROPERTIES CXX_EXTENSIONS OFF CXX_SCAN_FOR_MODULES OFF)
-target_link_libraries(consumer PRIVATE sched_flow::core)
-target_compile_definitions(consumer PRIVATE "EXPECTED_VERSION=\"${sched-flow_VERSION}\"")
+target_link_libraries(consumer PRIVATE flow::core)
+target_compile_definitions(consumer PRIVATE "EXPECTED_VERSION=\"${flow_VERSION}\"")
 
 enable_testing()
 add_test(NAME consumer.runs COMMAND consumer)
@@ -191,17 +191,17 @@ endif()
 
 add_executable(consumer-stop stop.cpp)
 set_target_properties(consumer-stop PROPERTIES CXX_EXTENSIONS OFF CXX_SCAN_FOR_MODULES OFF)
-target_link_libraries(consumer-stop PRIVATE sched_flow::core)
+target_link_libraries(consumer-stop PRIVATE flow::core)
 add_test(NAME consumer.stop COMMAND consumer-stop)
 
 add_executable(consumer-execution execution.cpp)
 set_target_properties(consumer-execution PROPERTIES CXX_EXTENSIONS OFF CXX_SCAN_FOR_MODULES OFF)
-target_link_libraries(consumer-execution PRIVATE sched_flow::core)
+target_link_libraries(consumer-execution PRIVATE flow::core)
 add_test(NAME consumer.execution COMMAND consumer-execution)
 
 add_executable(consumer-domains domains.cpp domain-query-mandates.cpp)
 set_target_properties(consumer-domains PROPERTIES CXX_EXTENSIONS OFF CXX_SCAN_FOR_MODULES OFF)
-target_link_libraries(consumer-domains PRIVATE sched_flow::core)
+target_link_libraries(consumer-domains PRIVATE flow::core)
 add_test(NAME consumer.domains COMMAND consumer-domains)
 
 function(check_domain_mandate variant diagnostic)
@@ -209,7 +209,7 @@ function(check_domain_mandate variant diagnostic)
   try_compile(accepted
     SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/domain-query-mandates.cpp"
     COMPILE_DEFINITIONS "-D${variant}"
-    LINK_LIBRARIES sched_flow::core
+    LINK_LIBRARIES flow::core
     CXX_EXTENSIONS OFF
     NO_CACHE
     OUTPUT_VARIABLE compiler_output
@@ -238,7 +238,7 @@ check_domain_mandate(BAD_FORWARDING_RESULT "forwarding_query customization must 
 add_executable(consumer-execution-no-exceptions execution.cpp)
 set_target_properties(consumer-execution-no-exceptions PROPERTIES
   CXX_EXTENSIONS OFF CXX_SCAN_FOR_MODULES OFF)
-target_link_libraries(consumer-execution-no-exceptions PRIVATE sched_flow::core)
+target_link_libraries(consumer-execution-no-exceptions PRIVATE flow::core)
 target_compile_definitions(consumer-execution-no-exceptions PRIVATE TEST_WITHOUT_EXCEPTIONS)
 target_compile_options(consumer-execution-no-exceptions PRIVATE
   "$<$<CXX_COMPILER_FRONTEND_VARIANT:GNU>:-fno-exceptions>"
@@ -249,7 +249,7 @@ add_test(NAME consumer.execution-no-exceptions COMMAND consumer-execution-no-exc
 foreach(target IN ITEMS consumer-inline-senders consumer-inline-senders-no-exceptions)
   add_executable("${target}" inline-senders.cpp)
   set_target_properties("${target}" PROPERTIES CXX_EXTENSIONS OFF CXX_SCAN_FOR_MODULES OFF)
-  target_link_libraries("${target}" PRIVATE sched_flow::core)
+  target_link_libraries("${target}" PRIVATE flow::core)
   add_test(NAME "${target}" COMMAND "${target}")
 endforeach()
 target_compile_definitions(consumer-inline-senders-no-exceptions PRIVATE TEST_WITHOUT_EXCEPTIONS)
@@ -260,7 +260,7 @@ target_compile_options(consumer-inline-senders-no-exceptions PRIVATE
 
 foreach(example IN ITEMS pipe scheduling)
   add_executable("consumer-${example}" "${example}.cpp")
-  target_link_libraries("consumer-${example}" PRIVATE sched_flow::core sched_flow::hosted)
+  target_link_libraries("consumer-${example}" PRIVATE flow::core flow::hosted)
   set_target_properties("consumer-${example}" PROPERTIES CXX_EXTENSIONS OFF CXX_SCAN_FOR_MODULES OFF)
   add_test(NAME "consumer-${example}" COMMAND "consumer-${example}")
   set_tests_properties("consumer-${example}" PROPERTIES TIMEOUT 20)
@@ -268,14 +268,14 @@ endforeach()
 
 add_executable(consumer-hosted hosted-tests.cpp)
 set_target_properties(consumer-hosted PROPERTIES CXX_EXTENSIONS OFF CXX_SCAN_FOR_MODULES OFF)
-target_link_libraries(consumer-hosted PRIVATE sched_flow::core)
+target_link_libraries(consumer-hosted PRIVATE flow::core)
 add_test(NAME consumer.hosted COMMAND consumer-hosted)
 set_tests_properties(consumer.hosted PROPERTIES TIMEOUT 10)
 
 add_executable(consumer-hosted-no-exceptions hosted-example.cpp)
 set_target_properties(consumer-hosted-no-exceptions PROPERTIES
   CXX_EXTENSIONS OFF CXX_SCAN_FOR_MODULES OFF)
-target_link_libraries(consumer-hosted-no-exceptions PRIVATE sched_flow::core)
+target_link_libraries(consumer-hosted-no-exceptions PRIVATE flow::core)
 target_compile_options(consumer-hosted-no-exceptions PRIVATE
   "$<$<CXX_COMPILER_FRONTEND_VARIANT:GNU>:-fno-exceptions>"
   "$<$<CXX_COMPILER_FRONTEND_VARIANT:MSVC>:/EHs-;/EHc->"
@@ -285,7 +285,7 @@ add_test(NAME consumer.hosted-no-exceptions COMMAND consumer-hosted-no-exception
 foreach(target IN ITEMS consumer-hosted-regressions consumer-hosted-regressions-no-exceptions)
   add_executable("${target}" hosted-regressions.cpp)
   set_target_properties("${target}" PROPERTIES CXX_EXTENSIONS OFF CXX_SCAN_FOR_MODULES OFF)
-  target_link_libraries("${target}" PRIVATE sched_flow::core)
+  target_link_libraries("${target}" PRIVATE flow::core)
   add_test(NAME "${target}.stop" COMMAND "${target}" stop)
   add_test(NAME "${target}.deadline" COMMAND "${target}" deadline)
 endforeach()
@@ -297,7 +297,7 @@ target_compile_options(consumer-hosted-regressions-no-exceptions PRIVATE
 foreach(target IN ITEMS consumer-erased consumer-erased-no-exceptions)
   add_executable("${target}" erased.cpp erased-allocation.cpp)
   set_target_properties("${target}" PROPERTIES CXX_EXTENSIONS OFF CXX_SCAN_FOR_MODULES OFF)
-  target_link_libraries("${target}" PRIVATE sched_flow::core)
+  target_link_libraries("${target}" PRIVATE flow::core)
   add_test(NAME "${target}" COMMAND "${target}")
 endforeach()
 target_compile_definitions(consumer-erased-no-exceptions PRIVATE TEST_WITHOUT_EXCEPTIONS)
@@ -309,16 +309,16 @@ target_compile_options(consumer-erased-no-exceptions PRIVATE
 add_executable(consumer-erased-domain erased-domain.cpp erased-allocation.cpp)
 set_target_properties(consumer-erased-domain PROPERTIES
   CXX_EXTENSIONS OFF CXX_SCAN_FOR_MODULES OFF)
-target_link_libraries(consumer-erased-domain PRIVATE sched_flow::core)
+target_link_libraries(consumer-erased-domain PRIVATE flow::core)
 add_test(NAME consumer.erased-domain COMMAND consumer-erased-domain)
 
 add_executable(consumer-fixed-pool fixed-pool.cpp)
 set_target_properties(consumer-fixed-pool PROPERTIES
   CXX_EXTENSIONS OFF CXX_SCAN_FOR_MODULES OFF)
-target_link_libraries(consumer-fixed-pool PRIVATE sched_flow::hosted)
-get_target_property(hosted_links sched_flow::hosted INTERFACE_LINK_LIBRARIES)
-if(NOT hosted_links MATCHES "^sched_flow::core($|;)" OR
-   hosted_links MATCHES "sched-flow-cpu-admission")
+target_link_libraries(consumer-fixed-pool PRIVATE flow::hosted)
+get_target_property(hosted_links flow::hosted INTERFACE_LINK_LIBRARIES)
+if(NOT hosted_links MATCHES "^flow::core($|;)" OR
+   hosted_links MATCHES "flow-cpu-admission")
   message(FATAL_ERROR "Unexpected fixed pool link interface: ${hosted_links}")
 endif()
 add_test(NAME consumer.fixed-pool COMMAND consumer-fixed-pool)
@@ -328,7 +328,7 @@ foreach(target IN ITEMS consumer-cpu consumer-cpu-no-exceptions)
   add_executable("${target}" cpu.cpp)
   set_target_properties("${target}" PROPERTIES
     CXX_EXTENSIONS OFF CXX_SCAN_FOR_MODULES OFF)
-  target_link_libraries("${target}" PRIVATE sched_flow::cpu)
+  target_link_libraries("${target}" PRIVATE flow::cpu)
 endforeach()
 target_compile_options(consumer-cpu-no-exceptions PRIVATE
   "$<$<CXX_COMPILER_FRONTEND_VARIANT:GNU>:-fno-exceptions>"
@@ -337,8 +337,8 @@ string(JSON kernel_schema GET "${features}" kernel_manifest_schema)
 string(JSON vec_native GET "${features}" partial_modules VEC native_linux_x86_64)
 string(JSON vec_count LENGTH "${features}" partial_modules VEC built_variants)
 string(JSON vec_static GET "${features}" partial_modules VEC static_provider)
-if(NOT target_names MATCHES "\"sched_flow::cpu\"" OR
-   NOT public_headers MATCHES "\"sched-flow/cpu\\.hpp\"" OR NOT kernel_schema EQUAL 1 OR
+if(NOT target_names MATCHES "\"flow::cpu\"" OR
+   NOT public_headers MATCHES "\"flow/cpu\\.hpp\"" OR NOT kernel_schema EQUAL 1 OR
    (vec_native AND NOT vec_count EQUAL 3) OR
    (NOT vec_native AND NOT vec_count EQUAL 0) OR vec_static)
   message(FATAL_ERROR "Unexpected installed vector feature manifest")
@@ -361,7 +361,7 @@ endforeach()
 foreach(target IN ITEMS consumer-child-operations consumer-child-operations-no-exceptions)
   add_executable("${target}" child-operations.cpp)
   set_target_properties("${target}" PROPERTIES CXX_EXTENSIONS OFF CXX_SCAN_FOR_MODULES OFF)
-  target_link_libraries("${target}" PRIVATE sched_flow::core)
+  target_link_libraries("${target}" PRIVATE flow::core)
   add_test(NAME "${target}" COMMAND "${target}")
 endforeach()
 target_compile_definitions(consumer-child-operations-no-exceptions PRIVATE TEST_WITHOUT_EXCEPTIONS)
@@ -373,7 +373,7 @@ target_compile_options(consumer-child-operations-no-exceptions PRIVATE
 add_executable(consumer-static-child-operations static-child-operations.cpp erased-allocation.cpp)
 set_target_properties(consumer-static-child-operations PROPERTIES
   CXX_EXTENSIONS OFF CXX_SCAN_FOR_MODULES OFF)
-target_link_libraries(consumer-static-child-operations PRIVATE sched_flow::core)
+target_link_libraries(consumer-static-child-operations PRIVATE flow::core)
 target_compile_definitions(consumer-static-child-operations PRIVATE TEST_WITHOUT_EXCEPTIONS)
 target_compile_options(consumer-static-child-operations PRIVATE
   "$<$<CXX_COMPILER_FRONTEND_VARIANT:GNU>:-fno-exceptions>"
@@ -384,7 +384,7 @@ add_test(NAME consumer-static-child-operations COMMAND consumer-static-child-ope
 foreach(target IN ITEMS consumer-cleanup consumer-cleanup-no-exceptions)
   add_executable("${target}" cleanup.cpp erased-allocation.cpp)
   set_target_properties("${target}" PROPERTIES CXX_EXTENSIONS OFF CXX_SCAN_FOR_MODULES OFF)
-  target_link_libraries("${target}" PRIVATE sched_flow::extensions)
+  target_link_libraries("${target}" PRIVATE flow::extensions)
   add_test(NAME "${target}" COMMAND "${target}")
 endforeach()
 target_compile_definitions(consumer-cleanup-no-exceptions PRIVATE TEST_WITHOUT_EXCEPTIONS)
@@ -409,7 +409,7 @@ foreach(target IN ITEMS consumer-fan consumer-fan-no-exceptions)
   add_executable("${target}" fan.cpp erased-allocation.cpp)
   set_target_properties("${target}" PROPERTIES
     CXX_EXTENSIONS OFF CXX_SCAN_FOR_MODULES OFF COMPILE_WARNING_AS_ERROR ON)
-  target_link_libraries("${target}" PRIVATE sched_flow::core)
+  target_link_libraries("${target}" PRIVATE flow::core)
   target_compile_options("${target}" PRIVATE
     "$<$<CXX_COMPILER_FRONTEND_VARIANT:GNU>:-Wall;-Wextra;-Wpedantic>"
     "$<$<CXX_COMPILER_FRONTEND_VARIANT:MSVC>:/W4>"
@@ -431,7 +431,7 @@ endif()
 foreach(target IN ITEMS consumer-scope consumer-scope-no-exceptions)
   add_executable("${target}" scope.cpp erased-allocation.cpp)
   set_target_properties("${target}" PROPERTIES CXX_EXTENSIONS OFF CXX_SCAN_FOR_MODULES OFF)
-  target_link_libraries("${target}" PRIVATE sched_flow::extensions)
+  target_link_libraries("${target}" PRIVATE flow::extensions)
   add_test(NAME "${target}" COMMAND "${target}")
   set_tests_properties("${target}" PROPERTIES TIMEOUT 15)
 endforeach()
@@ -446,7 +446,7 @@ foreach(facility IN ITEMS schedule_at schedule_after when_any timeout_after repe
     message(FATAL_ERROR "Missing installed TIME facility: ${facility}")
   endif()
 endforeach()
-if(NOT public_headers MATCHES "\"sched-flow/ext/time\\.hpp\"")
+if(NOT public_headers MATCHES "\"flow/ext/time\\.hpp\"")
   message(FATAL_ERROR "TIME header missing from the installed manifest")
 endif()
 
@@ -458,7 +458,7 @@ foreach(target IN ITEMS consumer-time consumer-time-no-exceptions)
     "$<$<CXX_COMPILER_FRONTEND_VARIANT:GNU>:-Wall;-Wextra;-Wpedantic>"
     "$<$<CXX_COMPILER_FRONTEND_VARIANT:MSVC>:/W4>"
   )
-  target_link_libraries("${target}" PRIVATE sched_flow::extensions)
+  target_link_libraries("${target}" PRIVATE flow::extensions)
   add_test(NAME "${target}" COMMAND "${target}")
   set_tests_properties("${target}" PROPERTIES TIMEOUT 10)
 endforeach()
@@ -471,21 +471,21 @@ target_compile_options(consumer-time-no-exceptions PRIVATE
 manifest_list(handoff_facilities partial_modules HAND facilities)
 string(JSON handoff_static_forms LENGTH "${features}" partial_modules HAND static_forms)
 string(JSON handoff_exceptions GET "${features}" partial_modules HAND exceptions)
-get_target_property(extension_headers sched_flow::extensions HEADER_SET)
-if(NOT public_headers MATCHES "\"sched-flow/ext/handoff.hpp\"" OR
+get_target_property(extension_headers flow::extensions HEADER_SET)
+if(NOT public_headers MATCHES "\"flow/ext/handoff.hpp\"" OR
    NOT handoff_facilities STREQUAL "deliver_on_preserving" OR handoff_static_forms OR
    NOT handoff_exceptions)
   message(FATAL_ERROR "Unexpected installed handoff capabilities")
 endif()
 foreach(header IN ITEMS queue cleanup scope time handoff)
-  if(NOT extension_headers MATCHES "/sched-flow/ext/${header}\\.hpp(;|$)")
+  if(NOT extension_headers MATCHES "/flow/ext/${header}\\.hpp(;|$)")
     message(FATAL_ERROR "Header missing from the installed extensions target: ${header}")
   endif()
 endforeach()
 
 add_executable(consumer-handoff handoff.cpp)
 set_target_properties(consumer-handoff PROPERTIES CXX_EXTENSIONS OFF CXX_SCAN_FOR_MODULES OFF)
-target_link_libraries(consumer-handoff PRIVATE sched_flow::extensions sched_flow::io)
+target_link_libraries(consumer-handoff PRIVATE flow::extensions flow::io)
 add_test(NAME consumer.handoff COMMAND consumer-handoff)
 set_tests_properties(consumer.handoff PROPERTIES TIMEOUT 15)
 

@@ -1,12 +1,12 @@
-#include <sched-flow/hosted.hpp>
-#include <sched-flow/execution/hosted.hpp>
-#include <sched-flow/execution.hpp>
+#include <flow/hosted.hpp>
+#include <flow/execution/hosted.hpp>
+#include <flow/execution.hpp>
 
 #include <concepts>
 #include <tuple>
 
-#if __has_include(<sched-flow/v2/execution.hpp>) || \
-    __has_include(<sched-flow/sync_wait.hpp>)
+#if __has_include(<flow/v2/execution.hpp>) || \
+    __has_include(<flow/sync_wait.hpp>)
 #error "Use a clean install prefix with only the unified execution API"
 #endif
 

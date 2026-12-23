@@ -1,7 +1,7 @@
-#include <sched-flow/execution/hosted.hpp>
-#include <sched-flow/execution/memory.hpp>
+#include <flow/execution/hosted.hpp>
+#include <flow/execution/memory.hpp>
 #include <stop_token>
-#include <sched-flow/execution/extensions.hpp>
+#include <flow/execution/extensions.hpp>
 #include <tuple>
 
 namespace ex = flow::execution;

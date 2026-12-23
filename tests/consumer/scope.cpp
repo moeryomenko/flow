@@ -1,7 +1,7 @@
 #include "test-latch.hpp"
-#include <sched-flow/ext/cleanup.hpp>
-#include <sched-flow/ext/scope.hpp>
-#include <sched-flow/hosted.hpp>
+#include <flow/ext/cleanup.hpp>
+#include <flow/ext/scope.hpp>
+#include <flow/hosted.hpp>
 
 #include <array>
 #include <cstdio>

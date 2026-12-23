@@ -1,7 +1,7 @@
 #include "replay.hpp"
 #include "storage_scratch.hpp"
 
-#include <sched-flow/runtime.hpp>
+#include <flow/runtime.hpp>
 
 #include <algorithm>
 #include <array>
@@ -236,8 +236,8 @@ void file(fixture &input, bool wait_for_offer, bool retention_witness,
       fail(error.what());
     }
   };
-  descriptor source(temporary("sched-flow-file-source"));
-  descriptor sink(temporary("sched-flow-file-sink"));
+  descriptor source(temporary("flow-file-source"));
+  descriptor sink(temporary("flow-file-sink"));
 
   const auto extent = static_cast<off_t>(input.offers.size() * block_bytes);
   require(source.get() >= 0 && sink.get() >= 0 &&

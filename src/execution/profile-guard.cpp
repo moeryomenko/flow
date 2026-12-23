@@ -1,4 +1,4 @@
-#include <sched-flow/detail/execution/protocol.hpp>
+#include <flow/detail/execution/protocol.hpp>
 
 #include "execution-registry-export.hpp"
 
@@ -31,7 +31,7 @@ int require_portable_execution_profile() noexcept {
   if (sched_flow_execution_profile_anchor != SCHED_FLOW_EXECUTION_PROFILE_ID ||
       sched_flow_execution_register_profile(SCHED_FLOW_EXECUTION_PROFILE_ID) !=
           0) {
-    std::fputs("Sched-Flow execution profiles are incompatible\n", stderr);
+    std::fputs("Flow execution profiles are incompatible\n", stderr);
     std::abort();
   }
   return 0;

@@ -2,12 +2,12 @@
 
 Build the installed-package memory fixtures with
 `SCHED_FLOW_MEMORY_SCHEDULER_BENCH=ON`, then build the
-`sched-flow-memory-remote-free` target. Use logical CPUs from the
+`flow-memory-remote-free` target. Use logical CPUs from the
 effective affinity mask.
 
 ```sh
-flock /tmp/sched-flow-performance.lock \
-  /tmp/sched-flow-pressure/sched-flow-memory-remote-free \
+flock /tmp/flow-performance.lock \
+  /tmp/flow-pressure/flow-memory-remote-free \
   ring continuous 128 2 "$CPU_LIST"
 ```
 
@@ -43,7 +43,7 @@ cohort.
 Use the paired runner for topology and traffic comparisons.
 
 ```sh
-bin=/tmp/sched-flow-pressure/sched-flow-memory-remote-free
+bin=/tmp/flow-pressure/flow-memory-remote-free
 digest=$(sha256sum "$bin" | cut -d' ' -f1)
 python3 -B benchmarks/memory/remote_free_run.py "$bin" \
   --binary-sha256 "$digest" --case sibling-local-vs-ring \

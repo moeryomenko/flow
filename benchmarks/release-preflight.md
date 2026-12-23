@@ -41,17 +41,17 @@ preflight=benchmarks/release_preflight.py
 mkdir -p "$(dirname "$out")"
 python3 -B "$preflight" build-fixture "$out" --parallel 3
 
-package="$out/prefix/lib/cmake/sched-flow"
+package="$out/prefix/lib/cmake/flow"
 
 # Shared objects below are the locations for the named Arch x86-64 tuple.
 python3 -B "$preflight" freeze-receipt \
-  "sched-flow-scan=$out/scan/sched-flow-scan" \
-  "sched-flow-cpu-workloads=$out/cpu-workloads/sched-flow-cpu-workloads" \
-  "sched-flow-smt-replay=$out/cpu-workloads/sched-flow-smt-replay" \
-  "sched-flow-io-workloads=$out/io-workloads/sched-flow-io-workloads" \
-  "sched-flow-pressure=$out/pressure-workloads/sched-flow-pressure" \
+  "flow-scan=$out/scan/flow-scan" \
+  "flow-cpu-workloads=$out/cpu-workloads/flow-cpu-workloads" \
+  "flow-smt-replay=$out/cpu-workloads/flow-smt-replay" \
+  "flow-io-workloads=$out/io-workloads/flow-io-workloads" \
+  "flow-pressure=$out/pressure-workloads/flow-pressure" \
   "features.json=$package/features.json" "toolchain.json=$package/toolchain.json" \
-  "build-record=$out/build-record.json" "frozen-spec=$input/sched_flow.spec.md" \
+  "build-record=$out/build-record.json" "frozen-spec=$input/flow.spec.md" \
   "liburing=/usr/lib/liburing.so.2" "libc.so.6=/usr/lib/libc.so.6" \
   "libm.so.6=/usr/lib/libm.so.6" "libgcc_s.so.1=/usr/lib/libgcc_s.so.1" \
   "libstdc++.so.6=/usr/lib/libstdc++.so.6" \

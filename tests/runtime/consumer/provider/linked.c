@@ -1,4 +1,4 @@
-#include <sched-flow/provider.h>
+#include <flow/provider.h>
 
 static uint32_t run(void *context, uint32_t node_id) {
   uint32_t *state = context;

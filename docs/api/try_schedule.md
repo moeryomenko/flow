@@ -7,16 +7,16 @@ for the current public bindings and outstanding integrations.
 
 
 The optional `try_schedule` package component exposes
-`<sched-flow/try_schedule.hpp>` through `sched_flow::try_schedule`. Request it
-with `find_package(sched-flow CONFIG REQUIRED COMPONENTS try_schedule)`.
+`<flow/try_schedule.hpp>` through `flow::try_schedule`. Request it
+with `find_package(flow CONFIG REQUIRED COMPONENTS try_schedule)`.
 The installed feature manifest reports `TRY-SCHEDULE` and
 `linux_x86_64_signal_slot` only when the component is enabled.
 
 ## Scheduling and completion
 
 For C++26 request both `execution` and `try_schedule`, link
-`sched_flow::execution` and `sched_flow::try_schedule`, and include
-`<sched-flow/execution/try_schedule.hpp>`. The following names are in
+`flow::execution` and `flow::try_schedule`, and include
+`<flow/execution/try_schedule.hpp>`. The following names are in
 `flow::execution`. The native component owns the audited start symbol.
 
 | API | Contract |

@@ -12,7 +12,7 @@ namespace affine_reference {
 std::size_t highway_affine(const float *, float *, std::size_t, float, float);
 }
 #else
-#include <sched-flow/cpu.hpp>
+#include <flow/cpu.hpp>
 namespace sched_flow::cpu::kernels {
 // Private implementation symbol in the exact installed hosted archive.
 void affine_avx2(std::span<const std::byte>, std::span<std::byte>,
@@ -33,7 +33,7 @@ struct result {
 void run(unsigned rounds, unsigned seed, std::span<const int> placement) {
 #ifndef SCHED_FLOW_COMPARE_HIGHWAY
   if (!__builtin_cpu_supports("avx2"))
-    throw cpu_fixture::unsupported("Sched-Flow AVX2 kernel unavailable");
+    throw cpu_fixture::unsupported("Flow AVX2 kernel unavailable");
 #endif
   std::vector<std::array<std::array<float, elements>, 2>> values(
       placement.size());
@@ -86,7 +86,7 @@ void run(unsigned rounds, unsigned seed, std::span<const int> placement) {
 #ifdef SCHED_FLOW_COMPARE_HIGHWAY
   constexpr auto name = "highway";
 #else
-  constexpr auto name = "sched-flow";
+  constexpr auto name = "flow";
 #endif
   std::cout << "{\"schema_version\":1,\"vector\":\"" << name
             << "\",\"vector_version\":\"" << SCHED_FLOW_REFERENCE_VERSION

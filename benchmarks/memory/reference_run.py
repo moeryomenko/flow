@@ -100,7 +100,7 @@ def verify(row, arm, cpus, rounds, seed, free_mode="local"):
             if (
                 type(lanes) is not int
                 or lanes not in (1, 2, 4, 8, 16, 32, 64)
-                or (arm["vector"] == "sched-flow" and lanes != 8)
+                or (arm["vector"] == "flow" and lanes != 8)
             ):
                 raise ValueError("unexpected affine vector lane count")
             receipt = {key: value for key, value in receipt.items() if key != "lanes"}
@@ -190,7 +190,7 @@ def setup(raw, hardware):
     }
     if (
         component not in allowed
-        or baseline[component] != "sched-flow"
+        or baseline[component] != "flow"
         or baseline["version"] != "installed-package"
         or "library" in baseline
         or candidate[component] not in allowed[component]
@@ -251,7 +251,7 @@ def main():
         "statistical_evaluation": {"status": "NOT_RUN"},
     }
     try:
-        with measurement_lock(Path("/tmp/sched-flow-performance.lock")):
+        with measurement_lock(Path("/tmp/flow-performance.lock")):
             raw = read_pinned(args.design, args.design_sha256)
             hardware = discover()
             frozen = setup(raw, hardware)

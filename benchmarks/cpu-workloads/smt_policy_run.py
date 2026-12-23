@@ -278,9 +278,7 @@ def main():
     parser.add_argument(
         "--mode", choices=("qualification", "measurement"), required=True
     )
-    parser.add_argument(
-        "--lock", type=Path, default=Path("/tmp/sched-flow-performance.lock")
-    )
+    parser.add_argument("--lock", type=Path, default=Path("/tmp/flow-performance.lock"))
     args = parser.parse_args()
     if not args.lock.is_absolute():
         parser.error("measurement lock must be absolute")

@@ -4,12 +4,12 @@ Build the matched allocator fixture against the installed package.
 Supply the exact pkg-config version of each optional reference.
 
 ```sh
-cmake -S benchmarks/memory -B /tmp/sched-flow-comparative -G Ninja \
+cmake -S benchmarks/memory -B /tmp/flow-comparative -G Ninja \
   -DCMAKE_BUILD_TYPE=Release \
   -DCMAKE_PREFIX_PATH="$prefix" -DSCHED_FLOW_MEMORY_ALLOCATOR_REFERENCE=ON \
   -DSCHED_FLOW_JEMALLOC_REFERENCE_VERSION="$(pkg-config --modversion jemalloc)" \
   -DSCHED_FLOW_TCMALLOC_REFERENCE_VERSION="$(pkg-config --modversion libtcmalloc)"
-cmake --build /tmp/sched-flow-comparative --parallel 2
+cmake --build /tmp/flow-comparative --parallel 2
 ```
 
 Omit either version to omit its standalone executable. Each binary
@@ -46,7 +46,7 @@ the freeing worker's owner-derived payload witness for every receipt.
 Pin the binaries and reference library in a design JSON with
 `schema_version`, `rounds`, `workers`, `seed`, `repetitions` and
 `arms`. Each arm declares `allocator`, `version`, `path`, and
-`sha256`. Use `sched-flow` and `installed-package` for the first
+`sha256`. Use `flow` and `installed-package` for the first
 arm. For the second arm, use `jemalloc` or `tcmalloc` with its exact
 version and a `library` object containing the shared object's path
 and SHA256. A native qualification receipt shows the loaded path.
@@ -60,5 +60,5 @@ python3 -B benchmarks/memory/reference_run.py design.json \
 The runner checks independently recomputed operation counts, bytes
 and payload witnesses and uses different seeds for qualification and
 measurement. Results apply to this batch-churn workload through the
-one shared Sched-Flow resource. Other allocator entry points and
+one shared Flow resource. Other allocator entry points and
 cross-thread ownership patterns need their own equivalent workloads.

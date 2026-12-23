@@ -2,8 +2,8 @@
 
 #include "parallel-partition.hpp"
 
-#include <sched-flow/detail/execution/parallel-backend.hpp>
-#include <sched-flow/hosted.hpp>
+#include <flow/detail/execution/parallel-backend.hpp>
+#include <flow/hosted.hpp>
 
 namespace flow::execution::detail {
 

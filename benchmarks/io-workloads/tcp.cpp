@@ -1,10 +1,10 @@
 #include "replay.hpp"
 #include "vector_service.hpp"
 
-#include <sched-flow/hosted.hpp>
-#include <sched-flow/linux_uring/net.hpp>
-#include <sched-flow/memory/resource.hpp>
-#include <sched-flow/detail/native-wait.hpp>
+#include <flow/hosted.hpp>
+#include <flow/linux_uring/net.hpp>
+#include <flow/memory/resource.hpp>
+#include <flow/detail/native-wait.hpp>
 
 #include <algorithm>
 #include <array>

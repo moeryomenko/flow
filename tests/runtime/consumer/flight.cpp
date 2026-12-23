@@ -1,8 +1,8 @@
 #include "managed_lifecycle_probe.hpp"
 
-#include <sched-flow/ext/scope.hpp>
-#include <sched-flow/runtime.hpp>
-#include <sched-flow/static-connect.hpp>
+#include <flow/ext/scope.hpp>
+#include <flow/runtime.hpp>
+#include <flow/static-connect.hpp>
 
 #include <fcntl.h>
 #include <linux/io_uring.h>
@@ -760,8 +760,8 @@ int flight(sf::runtime_agent_mode mode, int cpu, bool cancel) {
     check(cpu_result == 1);
   }
 
-  const int input = ::memfd_create("sched-flow runtime input", MFD_CLOEXEC);
-  const int output = ::memfd_create("sched-flow runtime output", MFD_CLOEXEC);
+  const int input = ::memfd_create("flow runtime input", MFD_CLOEXEC);
+  const int output = ::memfd_create("flow runtime output", MFD_CLOEXEC);
   const int result_fd = ::dup(output);
   check(input >= 0 && output >= 0 && result_fd >= 0);
   std::array<float, arenas::elements> values;
@@ -1375,7 +1375,7 @@ int io_progress_flight(sf::runtime_agent_mode mode, int cpu) {
       int native_fd = -1;
       std::array<std::byte, io_progress_fixture::native_bytes> payload{};
       if (fixture.cqe()) {
-        native_fd = ::memfd_create("sched-flow timer CQE test", MFD_CLOEXEC);
+        native_fd = ::memfd_create("flow timer CQE test", MFD_CLOEXEC);
         check(native_fd >= 0);
         payload.fill(std::byte{0x5a});
         check(::pwrite(native_fd, payload.data(), payload.size(), 0) ==

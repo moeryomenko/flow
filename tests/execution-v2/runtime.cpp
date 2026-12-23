@@ -1,7 +1,7 @@
 #include "../runtime/consumer/provider/runtime-fixture.hpp"
 #include "native-gates.hpp"
 
-#include <sched-flow/execution/runtime.hpp>
+#include <flow/execution/runtime.hpp>
 
 #include "custom-stop.hpp"
 #include <array>

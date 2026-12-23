@@ -1,10 +1,10 @@
 cmake_minimum_required(VERSION 4.4)
 project(ExecutionConsumer LANGUAGES CXX)
 enable_testing()
-find_package(sched-flow CONFIG REQUIRED COMPONENTS execution)
+find_package(flow CONFIG REQUIRED COMPONENTS execution)
 add_executable(consumer ../profile.cpp)
 set_target_properties(consumer PROPERTIES CXX_STANDARD ${CMAKE_CXX_STANDARD}
   CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF CXX_SCAN_FOR_MODULES OFF)
 target_compile_definitions(consumer PRIVATE EXPECT_CXX${CMAKE_CXX_STANDARD})
-target_link_libraries(consumer PRIVATE sched_flow::execution)
+target_link_libraries(consumer PRIVATE flow::execution)
 add_test(NAME consumer COMMAND consumer)

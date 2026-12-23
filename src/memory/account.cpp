@@ -1,4 +1,4 @@
-#include <sched-flow/memory.hpp>
+#include <flow/memory.hpp>
 
 #if defined(SCHED_FLOW_PERF_OBS_02)
 #include "diagnostic/perf.hpp"

@@ -2,7 +2,7 @@
 
 #include "../cpu/workers/hosted-parallel.hpp"
 
-#include <sched-flow/detail/execution/wait-assist.hpp>
+#include <flow/detail/execution/wait-assist.hpp>
 
 #include <atomic>
 #include <exception>

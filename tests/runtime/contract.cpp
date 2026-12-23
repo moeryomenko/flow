@@ -1,7 +1,7 @@
 #include "development_smt.hpp"
 #include "scheduled-io-queue.hpp"
 
-#include <sched-flow/runtime.hpp>
+#include <flow/runtime.hpp>
 
 #include <array>
 #include <chrono>

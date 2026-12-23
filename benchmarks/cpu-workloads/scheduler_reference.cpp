@@ -12,8 +12,8 @@
 #include <oneapi/tbb/task_arena.h>
 #include <oneapi/tbb/version.h>
 #else
-#include <sched-flow/hosted.hpp>
-#include <sched-flow/detail/native-wait.hpp>
+#include <flow/hosted.hpp>
+#include <flow/detail/native-wait.hpp>
 #endif
 
 namespace {
@@ -74,7 +74,7 @@ private:
 #else
 class executor {
 public:
-  static constexpr std::string_view name = "sched-flow";
+  static constexpr std::string_view name = "flow";
   explicit executor(unsigned workers) : pool_{workers, workers} {}
   template <typename Body>
   result execute(Body body, cf::clock_type::time_point deadline) {

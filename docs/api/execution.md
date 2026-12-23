@@ -1,7 +1,7 @@
 # Migrating to flow::execution
 
 Use a fresh install prefix. Reconfigure with `SCHED_FLOW_ENABLE_EXECUTION=ON`
-and link `sched_flow::execution`. The CMake target name is unchanged.
+and link `flow::execution`.
 The core-only build supplies native implementation dependencies and does
 not install the public execution umbrella.
 
@@ -9,21 +9,21 @@ not install the public execution umbrella.
 | --- | --- |
 | `sched_flow::execution` or `sched_flow::v2::execution` | `flow::execution` |
 | Either `this_thread::sync_wait*` family | `flow::execution::sync_wait` and `flow::execution::sync_wait_with_variant` |
-| `<sched-flow/sync_wait.hpp>` or `<sched-flow/v2/execution.hpp>` | `<sched-flow/execution.hpp>` |
+| `<flow/sync_wait.hpp>` or `<flow/v2/execution.hpp>` | `<flow/execution.hpp>` |
 | `sender_t`, `receiver_t`, `operation_state_t` as markers | `sender_tag`, `receiver_tag`, `operation_state_tag` |
 | Old typed signature queries | Static consteval `get_completion_signatures<Self, Env...>()` |
 | Hosted loop | Use `hosted_run_loop::get_scheduler()` directly. Use `as_scheduler` when borrowing an existing native loop handle. |
-| Hosted pool handles | Include `<sched-flow/execution/hosted.hpp>` and use `schedule` or `starts_on` with either handle |
+| Hosted pool handles | Include `<flow/execution/hosted.hpp>` and use `schedule` or `starts_on` with either handle |
 | Runtime task, vector and I/O handles | Use `as_scheduler` to obtain a scheduler or `enqueue` for a scheduling sender |
-| Memory resource properties | Include `<sched-flow/execution/memory.hpp>` and use the unified resource helpers |
+| Memory resource properties | Include `<flow/execution/memory.hpp>` and use the unified resource helpers |
 | File and socket operations | Keep resource factories in `sched_flow::io` and `sched_flow::net`. Move the resulting sender directly into a public algorithm. |
 | Registered vector kernels | Use `register_kernel` and `dispatch` with the unified vector scheduler. The kernel manifest and leases retain their resource types. |
 | Manual clock | Use `manual_execution_context` from the hosted binding. |
-| Queue, cleanup, erasure, time, split, handoff and checked storage | Include `<sched-flow/execution/extensions.hpp>` and link both `sched_flow::execution` and `sched_flow::extensions`. See [extension contracts](execution-v2.md#resource-extensions). |
+| Queue, cleanup, erasure, time, split, handoff and checked storage | Include `<flow/execution/extensions.hpp>` and link both `flow::execution` and `flow::extensions`. See [extension contracts](execution-v2.md#resource-extensions). |
 | Legacy nest and spawn | Use `associate`, `spawn`, `spawn_future` and a public counting scope. The native checked self-join and retirement hooks have no public C++26 equivalent. |
 | Empty `when_all()` | Use `just()` for an empty success. Both fan-in adaptors require at least one child. |
-| Signal slot | Enable both components and use `<sched-flow/execution/try_schedule.hpp>` with `sched_flow::execution` and `sched_flow::try_schedule`. |
-| Managed submission | Include `<sched-flow/execution/runtime.hpp>` and use `flow::execution::submit_flow` |
+| Signal slot | Enable both components and use `<flow/execution/try_schedule.hpp>` with `flow::execution` and `flow::try_schedule`. |
+| Managed submission | Include `<flow/execution/runtime.hpp>` and use `flow::execution::submit_flow` |
 
 For new code use `flow::execution::run_loop` directly. Update specializations
 and customization signatures together. Rename any global namespace alias
@@ -53,7 +53,7 @@ migration. Header paths, namespaces and usage in this section describe the
 historical interface. The retained C++23 machinery supports native backends
 and regression fixtures.
 They implement the leaf and domain subset of [P2300R10] selected by
-[Sched-Flow revision 1.1] §§1–4, 6, A. The installed manifest lists
+[Flow revision 1.1] §§1–4, 6, A. The installed manifest lists
 `leaf_protocol`, `domains`, `environment_queries`, and
 `completion_signature_transforms` under `partial_modules.execution`. It
 records `R10-NC23` as the profile basis and `A1` and `A2` as profile amendments.
@@ -391,6 +391,6 @@ See [fan-in, shared results and indexed work](fan.md) for `when_all`,
 `when_all_with_variant`, `split` and core `bulk`.
 
 [P2300R10]: https://www.open-std.org/jtc1/sc22/wg21/docs/papers/2024/p2300r10.html
-[Sched-Flow revision 1.1]: ../../specs/sched_flow.spec.md
-[R10-NC23 amendment A1]: ../../specs/sched_flow.spec.md#12-source-priority-and-compatibility
-[R10-NC23 amendment A2]: ../../specs/sched_flow.spec.md#41-signature-discovery
+[Flow revision 1.1]: ../../specs/flow.spec.md
+[R10-NC23 amendment A1]: ../../specs/flow.spec.md#12-source-priority-and-compatibility
+[R10-NC23 amendment A2]: ../../specs/flow.spec.md#41-signature-discovery

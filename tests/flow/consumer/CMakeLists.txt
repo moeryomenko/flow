@@ -1,29 +1,29 @@
 cmake_minimum_required(VERSION 4.4)
-project(sched-flow-frontier-consumer LANGUAGES CXX)
+project(flow-frontier-consumer LANGUAGES CXX)
 
-find_package(sched-flow CONFIG REQUIRED COMPONENTS flow
+find_package(flow CONFIG REQUIRED COMPONENTS flow
   PATHS "${CMAKE_PREFIX_PATH}"
-  PATH_SUFFIXES "${producer_libdir}/cmake/sched-flow"
+  PATH_SUFFIXES "${producer_libdir}/cmake/flow"
   NO_DEFAULT_PATH
 )
 
-get_target_property(features sched_flow::flow INTERFACE_COMPILE_FEATURES)
-get_target_property(options sched_flow::flow INTERFACE_COMPILE_OPTIONS)
-get_target_property(libraries sched_flow::flow INTERFACE_LINK_LIBRARIES)
-get_target_property(headers sched_flow::flow HEADER_DIRS)
+get_target_property(features flow::flow INTERFACE_COMPILE_FEATURES)
+get_target_property(options flow::flow INTERFACE_COMPILE_OPTIONS)
+get_target_property(libraries flow::flow INTERFACE_LINK_LIBRARIES)
+get_target_property(headers flow::flow HEADER_DIRS)
 cmake_path(IS_PREFIX CMAKE_PREFIX_PATH "${headers}" NORMALIZE relocated_headers)
 if(NOT "cxx_std_23" IN_LIST features OR options OR
-   NOT libraries STREQUAL "sched_flow::memory" OR NOT relocated_headers)
+   NOT libraries STREQUAL "flow::memory" OR NOT relocated_headers)
   message(FATAL_ERROR "Unexpected installed flow usage requirements")
 endif()
 
-file(READ "${sched-flow_FEATURE_MANIFEST}" manifest)
+file(READ "${flow_FEATURE_MANIFEST}" manifest)
 string(JSON caller_backed GET "${manifest}" partial_modules FLOW caller_backed)
 string(JSON exceptions GET "${manifest}" partial_modules FLOW exceptions)
 string(JSON profiles LENGTH "${manifest}" enabled_profiles)
 string(JSON modules GET "${manifest}" enabled_modules)
 string(JSON facility GET "${manifest}" partial_modules FLOW facilities 0)
-if(TARGET sched_flow::try_schedule)
+if(TARGET flow::try_schedule)
   math(EXPR profiles "${profiles} - 1")
 endif()
 if(NOT caller_backed OR exceptions OR NOT profiles EQUAL 1 OR NOT modules MATCHES "\"stop\"" OR
@@ -33,7 +33,7 @@ endif()
 
 enable_testing()
 add_executable(flow-consumer main.cpp)
-target_link_libraries(flow-consumer PRIVATE sched_flow::flow)
+target_link_libraries(flow-consumer PRIVATE flow::flow)
 set_target_properties(flow-consumer PROPERTIES CXX_EXTENSIONS OFF CXX_SCAN_FOR_MODULES OFF)
 target_compile_options(flow-consumer PRIVATE
   "$<$<CXX_COMPILER_FRONTEND_VARIANT:GNU>:-fno-exceptions>"

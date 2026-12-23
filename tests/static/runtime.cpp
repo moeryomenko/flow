@@ -1,8 +1,8 @@
 #include "audit.hpp"
 #include "native-audit.hpp"
 
-#include <sched-flow/runtime.hpp>
-#include <sched-flow/static-connect.hpp>
+#include <flow/runtime.hpp>
+#include <flow/static-connect.hpp>
 
 #include <fcntl.h>
 #include <pthread.h>

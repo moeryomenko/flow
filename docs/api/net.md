@@ -1,14 +1,14 @@
 # Socket service
 
-Include `<sched-flow/linux_uring/net.hpp>` for the ordinary Linux socket
-senders. Request the `linux_uring` component and link `sched_flow::linux_uring`
+Include `<flow/linux_uring/net.hpp>` for the ordinary Linux socket
+senders. Request the `linux_uring` component and link `flow::linux_uring`
 from a package built with `SCHED_FLOW_BUILD_URING=ON`. For portable endpoint
-and datagram values alone, use `<sched-flow/net.hpp>` and the
+and datagram values alone, use `<flow/net.hpp>` and the
 [`io` component](io.md).
 
 ```cmake
-find_package(sched-flow CONFIG REQUIRED COMPONENTS linux_uring)
-target_link_libraries(app PRIVATE sched_flow::linux_uring)
+find_package(flow CONFIG REQUIRED COMPONENTS linux_uring)
+target_link_libraries(app PRIVATE flow::linux_uring)
 ```
 
 ### Consumer entry
@@ -380,7 +380,7 @@ The development loopback test records actual target flags and results.
 The model additionally exercises continuation/final validation and suffix
 ownership using deterministic short-send events. Production enablement
 requires exact-version evidence for the selected event and retirement
-grammar. `sched-flow-net-public-test pinned-bundle RELEASE BUILD` drives the
+grammar. `flow-net-public-test pinned-bundle RELEASE BUILD` drives the
 named qualification probe; it also runs as a relocated installed consumer.
 The installed consumer checks real SEND continuation and final CQEs, the
 confirmed concatenation, and a short final SEND with retained suffixes.
@@ -423,7 +423,7 @@ completion. Dropping the last handle has no observable close error.
 The focused local tests use process-owned IPv4 loopback endpoints and Unix
 socket pairs. CTest invokes the development ring probe, including the
 installed and relocated stream consumer. An exact provisioned
-host can run `sched-flow-net-test pinned RELEASE BUILD` for native socket
+host can run `flow-net-test pinned RELEASE BUILD` for native socket
 checks and `net-consumer pinned RELEASE BUILD` from the external NET consumer
 build for the public sender checks, using its approved kernel and liburing
 tuple. Local development evidence does not establish exact profile certification.

@@ -1,11 +1,11 @@
-# Sched-Flow
+# Flow
 
-Sched-Flow provides C++23 scheduling resources and a sender/receiver
+Flow provides C++23 scheduling resources and a sender/receiver
 API with C++23 and qualified C++26 profiles. Configure with `-DSCHED_FLOW_ENABLE_EXECUTION=ON` and link
-`sched_flow::execution` to use the following pipeline.
+`flow::execution` to use the following pipeline.
 
 ```cpp
-#include <sched-flow/execution.hpp>
+#include <flow/execution.hpp>
 #include <tuple>
 
 namespace ex = flow::execution;
@@ -59,9 +59,9 @@ this run checks the core and its nested nonstandard-layout installation.
 ```sh
 python3 -B tests/ctest-evidence.py --build-dir build/gcc \
   --output "$PWD/build/evidence-gcc-core" \
-  --filter '^sched-flow[.](installed-consumer|package-configurations)$' \
-  --require sched-flow.installed-consumer \
-  --require sched-flow.package-configurations
+  --filter '^flow[.](installed-consumer|package-configurations)$' \
+  --require flow.installed-consumer \
+  --require flow.package-configurations
 ```
 
 Use a fresh output directory for each run. Add one `--require` per mandatory
@@ -109,7 +109,7 @@ Independent worktrees use separate locks.
 By default, the driver selects all tracked `.c`, `.cpp`, `.h`, and `.hpp`
 files. For a compile command, identical normalized contexts collapse.
 Conflicting commands fail except for `tests/consumer/erased-allocation.cpp`,
-which uses the named `sched-flow-erased-test` target. Search path order and
+which uses the named `flow-erased-test` target. Search path order and
 feature flags are significant. Response files and unsupported flags fail
 validation. Execution and scope headers use explicit translation units.
 Other headers and standalone test sources use the checked-in synthetic
@@ -192,32 +192,41 @@ Commits without staged Python changes can run without Black.
 
 ## Consume the installed package
 
+To migrate from Sched-Flow, update `find_package(sched-flow)` to
+`find_package(flow)`, change imported target prefixes from `sched_flow::`
+to `flow::`, and change header prefixes from `<sched-flow/…>` to
+`<flow/…>`. Configure with a fresh build directory or replace any
+`sched-flow_DIR` override with `flow_DIR`. Rebuild consumers and plugins
+against the Flow installation. The existing `sched_flow` and
+`flow::execution` C++ namespaces, `SCHED_FLOW_*` macros and build options,
+and provider ABI carry over.
+
 ```cmake
 cmake_minimum_required(VERSION 4.4)
 project(example LANGUAGES CXX)
 
-find_package(sched-flow CONFIG REQUIRED)
+find_package(flow CONFIG REQUIRED)
 add_executable(example main.cpp)
-target_link_libraries(example PRIVATE sched_flow::core)
+target_link_libraries(example PRIVATE flow::core)
 ```
 
 Point `CMAKE_PREFIX_PATH` at the installation prefix when configuring the
 consumer. The whole prefix may be moved; configure a fresh consumer with
 the new path. If your chosen `CMAKE_INSTALL_LIBDIR` is outside CMake's
-standard package search paths, set `sched-flow_DIR` to the installed
-directory containing `sched-flow-config.cmake`.
-`sched_flow::core` propagates C++23, the public include path, and the CMake
+standard package search paths, set `flow_DIR` to the installed
+directory containing `flow-config.cmake`.
+`flow::core` propagates C++23, the public include path, and the CMake
 Threads target. It has no compiled objects. You can also request it with
-`find_package(sched-flow CONFIG REQUIRED COMPONENTS core)`.
+`find_package(flow CONFIG REQUIRED COMPONENTS core)`.
 
 For [first-party execution](docs/api/execution-v2.md), configure with
 `-DSCHED_FLOW_ENABLE_EXECUTION=ON`, request the `execution` component,
-and link `sched_flow::execution`. Include `<sched-flow/execution.hpp>`
+and link `flow::execution`. Include `<flow/execution.hpp>`
 for `flow::execution`.
-Request `execution_hosted` and link `sched_flow::execution_hosted` for the
+Request `execution_hosted` and link `flow::execution_hosted` for the
 hosted pool and caller-driven loop. For managed flow submission and
 the runtime scheduler bindings, request `execution_runtime` and link
-`sched_flow::execution_runtime`. A package built without the execution
+`flow::execution_runtime`. A package built without the execution
 option provides the C++23 resource components.
 
 The execution archive also needs the shared profile registry at runtime,
@@ -233,27 +242,27 @@ RUNPATH does not cover indirect dependencies. See the
 before unloading or replacing plugins.
 
 For caller-backed root storage, request the `memory` component and link
-`sched_flow::memory`. For [bounded managed flow frontiers], request the `flow`
-component and link `sched_flow::flow`. For [portable I/O values], request the
-`io` component and link `sched_flow::io`.
+`flow::memory`. For [bounded managed flow frontiers], request the `flow`
+component and link `flow::flow`. For [portable I/O values], request the
+`io` component and link `flow::io`.
 For native [Linux file transfers](docs/api/files.md), build with
 `-DSCHED_FLOW_BUILD_URING=ON` and an exact `SCHED_FLOW_LIBURING_VERSION`,
-then request the `linux_uring` component and link `sched_flow::linux_uring`.
+then request the `linux_uring` component and link `flow::linux_uring`.
 Startup checks the running system's capabilities. An application can
 optionally pin its running kernel's release and build.
 The [local IOPOLL VM harness](tests/io/iopoll-vm/README.md) checks polled
 direct reads and writes on an emulated NVMe disk.
 On Linux x86-64, the same provider build includes the
 [managed runtime](docs/api/runtime.md). Request the `runtime` component
-and link `sched_flow::runtime` for application-declared FLOW plans,
+and link `flow::runtime` for application-declared FLOW plans,
 the FILE → vector → FILE pipeline, and coordinated shutdown.
 For [authenticated transport services](docs/api/transport.md), build with
 `-DSCHED_FLOW_ENABLE_TRANSPORT=ON` and installed OpenSSL and c-ares. Request
-the `transport` component and link `sched_flow::transport`.
+the `transport` component and link `flow::transport`.
 The [hosted fixed thread pool] uses the native `hosted` component as its
 worker backend.
 For [registered vector dispatch](docs/api/cpu.md), request the `cpu`
-component and link `sched_flow::cpu`, which uses the same hosted backend.
+component and link `flow::cpu`, which uses the same hosted backend.
 The `extensions` component contains the existing C++23 forms for
 [bounded queues], [environment and cleanup adaptors], and [timers, races, and repetition]. The
 optional `bulk` component contains the native [policy-bearing bulk]
@@ -261,13 +270,13 @@ extension. Its build option is `SCHED_FLOW_ENABLE_BULK`. See the migration
 inventory for execution-facing extensions that still depend on the native
 protocol.
 
-`<sched-flow/version.hpp>` defines `SCHED_FLOW_VERSION` as a string and
+`<flow/version.hpp>` defines `SCHED_FLOW_VERSION` as a string and
 `SCHED_FLOW_VERSION_MAJOR`, `SCHED_FLOW_VERSION_MINOR`, and
 `SCHED_FLOW_VERSION_PATCH` as integer macros. Reading these constants has
 no lifetime, threading, or error constraints.
 
-After `find_package`, `sched-flow_FEATURE_MANIFEST` and
-`sched-flow_TOOLCHAIN_MANIFEST` give the absolute paths of the installed
+After `find_package`, `flow_FEATURE_MANIFEST` and
+`flow_TOOLCHAIN_MANIFEST` give the absolute paths of the installed
 JSON manifests. The feature manifest lists installed targets and headers,
 and identifies the scheduling profiles and modules actually enabled.
 The toolchain manifest describes the producer. Its
@@ -283,7 +292,7 @@ First-party tests use `-Wall -Wextra -Wpedantic` with GNU-style drivers and
 
 ## License
 
-Sched-Flow packages are distributed under the [Apache License 2.0](LICENSE).
+Flow packages are distributed under the [Apache License 2.0](LICENSE).
 Files with separate license notices retain their stated terms.
 
 [stop-token support]: docs/api/stop_token.md

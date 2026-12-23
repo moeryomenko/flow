@@ -42,7 +42,7 @@
 +char igb_driver_name[] = "schedflow_igb";
  static const char igb_driver_string[] =
 -				"Intel(R) Gigabit Ethernet Network Driver";
-+				"Sched-Flow QEMU 82576 RX registration fixture";
++				"Flow QEMU 82576 RX registration fixture";
  static const char igb_copyright[] =
  				"Copyright (c) 2007-2014 Intel Corporation.";
  
@@ -372,7 +372,7 @@
  
 +	if (pdev->vendor != PCI_VENDOR_ID_INTEL ||
 +	    pdev->device != E1000_DEV_ID_82576 || fixture_queue != 1 ||
-+	    !dmi_match(DMI_SYS_VENDOR, "SchedFlow") ||
++	    !dmi_match(DMI_SYS_VENDOR, "Flow") ||
 +	    !dmi_match(DMI_PRODUCT_NAME, "ZCRX queue fixture"))
 +		return -ENODEV;
 +

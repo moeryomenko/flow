@@ -6,7 +6,7 @@ and [migration inventory](execution-v2-inventory.md#remaining-native-dependencie
 for the current public bindings and outstanding integrations.
 
 
-Include `<sched-flow/execution.hpp>` and link `sched_flow::core`. These
+Include `<flow/execution.hpp>` and link `flow::core`. These
 facilities are in `sched_flow::execution`. A sender domain can customize
 the core expressions.
 
@@ -52,7 +52,7 @@ Concurrent operations must use separate subscriber states.
 
 ## Caller backing
 
-With exceptions disabled, use `<sched-flow/static-connect.hpp>`.
+With exceptions disabled, use `<flow/static-connect.hpp>`.
 `when_all` and `when_all_with_variant` use
 [`static_connection_requirements` and `try_prepare_static_connection`](static.md#checked-core-connection)
 to reserve the parent control and all concurrently live child state. A

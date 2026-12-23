@@ -3,10 +3,10 @@ include(CMakePackageConfigHelpers)
 if(IS_ABSOLUTE "${CMAKE_INSTALL_INCLUDEDIR}" OR IS_ABSOLUTE "${CMAKE_INSTALL_LIBDIR}" OR
    IS_ABSOLUTE "${CMAKE_INSTALL_BINDIR}")
   message(FATAL_ERROR
-    "The relocatable sched-flow package requires relative include, library and runtime install directories.")
+    "The relocatable flow package requires relative include, library and runtime install directories.")
 endif()
 
-set(package_dir "${CMAKE_INSTALL_LIBDIR}/cmake/sched-flow")
+set(package_dir "${CMAKE_INSTALL_LIBDIR}/cmake/flow")
 set(package_build_dir "${PROJECT_BINARY_DIR}/package")
 set(design_revision "1.1")
 
@@ -17,7 +17,7 @@ set(bulk_details "")
 if(SCHED_FLOW_ENABLE_BULK)
   set(bulk_available TRUE)
   set(bulk_module [=[, "BULK"]=])
-  set(bulk_header [=[, "sched-flow/ext/bulk.hpp"]=])
+  set(bulk_header [=[, "flow/ext/bulk.hpp"]=])
   set(bulk_details [=[,
     "BULK": {
       "facilities": ["bulk", "bulk_chunked", "bulk_unchunked"],
@@ -42,10 +42,10 @@ set(transport_available FALSE)
 set(transport_target "")
 set(transport_header "")
 set(transport_details "")
-if(TARGET sched-flow-transport)
+if(TARGET flow-transport)
   set(transport_available TRUE)
-  set(transport_target [=[, "sched_flow::transport"]=])
-  set(transport_header [=[, "sched-flow/transport.hpp"]=])
+  set(transport_target [=[, "flow::transport"]=])
+  set(transport_header [=[, "flow/transport.hpp"]=])
   string(CONCAT transport_details
     ",\n    \"TRANSPORT\": {\n"
     "      \"facilities\": [\"resolve\", \"initiate\", \"listen\", \"accept\", \"framed_messages\"],\n"
@@ -56,12 +56,12 @@ if(TARGET sched-flow-transport)
     "      \"rendezvous\": false\n"
     "    }")
 endif()
-if(TARGET sched-flow-linux-uring)
+if(TARGET flow-linux-uring)
   set(linux_uring_available TRUE)
-  set(linux_uring_target [=[, "sched_flow::linux_uring"]=])
-  set(linux_uring_headers [=[, "sched-flow/files.hpp", "sched-flow/linux_uring.hpp", "sched-flow/linux_uring/net.hpp"]=])
+  set(linux_uring_target [=[, "flow::linux_uring"]=])
+  set(linux_uring_headers [=[, "flow/files.hpp", "flow/linux_uring.hpp", "flow/linux_uring/net.hpp"]=])
   set(uring_polling_options [=[["SQPOLL", "IOPOLL", "minimum-wait", "io-wq-limits"]]=])
-  get_target_property(zcrx_interface sched-flow-linux-uring SCHED_FLOW_URING_HAS_ZCRX)
+  get_target_property(zcrx_interface flow-linux-uring SCHED_FLOW_URING_HAS_ZCRX)
   set(zcrx_interface_json false)
   if(zcrx_interface)
     set(zcrx_interface_json true)
@@ -106,9 +106,9 @@ if(TARGET sched-flow-linux-uring)
      "\"release_performance_qualified\": false}}"
   )
 endif()
-if(TARGET sched-flow-runtime)
-  set(runtime_target [=[, "sched_flow::runtime"]=])
-  set(runtime_header [=[, "sched-flow/runtime.hpp", "sched-flow/runtime-provider.hpp", "sched-flow/provider.h"]=])
+if(TARGET flow-runtime)
+  set(runtime_target [=[, "flow::runtime"]=])
+  set(runtime_header [=[, "flow/runtime.hpp", "flow/runtime-provider.hpp", "flow/provider.h"]=])
   set(runtime_details [=[,
     "RT": {
       "facilities": ["managed_flow", "managed_file_affine", "schedule", "schedule_at",
@@ -127,13 +127,13 @@ if(TARGET sched-flow-runtime)
 endif()
 
 configure_package_config_file(
-  "${CMAKE_CURRENT_LIST_DIR}/sched-flow-config.cmake.in"
-  "${package_build_dir}/sched-flow-config.cmake"
+  "${CMAKE_CURRENT_LIST_DIR}/flow-config.cmake.in"
+  "${package_build_dir}/flow-config.cmake"
   INSTALL_DESTINATION "${package_dir}"
   NO_SET_AND_CHECK_MACRO
 )
 write_basic_package_version_file(
-  "${package_build_dir}/sched-flow-config-version.cmake"
+  "${package_build_dir}/flow-config-version.cmake"
   VERSION "${PROJECT_VERSION}"
   COMPATIBILITY SemanticVersion
 )
@@ -147,7 +147,7 @@ set(vector_kernels "[]")
 set(vector_requirements "[]")
 set(vector_topology null)
 set(vector_numeric null)
-if(TARGET sched-flow-kernel-avx2)
+if(TARGET flow-kernel-avx2)
   set(native_vector true)
   set(vector_variants "[\"avx2\", \"avx2_fma\", \"avx512f\"]")
   set(vector_kernels "[\"affine_f32\", \"probe_u32\"]")
@@ -157,16 +157,16 @@ if(TARGET sched-flow-kernel-avx2)
   set(vector_numeric "\"explicit split or fused affine with scoped MXCSR\"")
 endif()
 
-set(install_targets sched-flow sched-flow-memory sched-flow-flow sched-flow-io
-                     sched-flow-hosted sched-flow-cpu sched-flow-extensions)
+set(install_targets flow flow-memory flow-flow flow-io
+                     flow-hosted flow-cpu flow-extensions)
 set(execution_targets "")
 set(execution_headers "")
 set(execution_capabilities [=[{"enabled": false}]=])
-if(TARGET sched-flow-execution)
-  list(APPEND install_targets sched-flow-execution sched-flow-execution-hosted
-    sched-flow-execution-profile-registry)
-  set(execution_targets [=[, "sched_flow::execution", "sched_flow::execution_hosted"]=])
-  set(execution_headers [=[, "sched-flow/execution.hpp", "sched-flow/execution/hosted.hpp", "sched-flow/execution/memory.hpp", "sched-flow/execution/extensions.hpp"]=])
+if(TARGET flow-execution)
+  list(APPEND install_targets flow-execution flow-execution-hosted
+    flow-execution-profile-registry)
+  set(execution_targets [=[, "flow::execution", "flow::execution_hosted"]=])
+  set(execution_headers [=[, "flow/execution.hpp", "flow/execution/hosted.hpp", "flow/execution/memory.hpp", "flow/execution/extensions.hpp"]=])
   set(execution_capabilities [=[{
     "enabled": true,
     "namespace": "flow::execution",
@@ -203,9 +203,9 @@ if(TARGET sched-flow-execution)
     string(JSON execution_capabilities SET "${execution_capabilities}"
       signature_discovery [=["type-based"]=])
   endif()
-  if(TARGET sched-flow-execution-runtime)
-    string(APPEND execution_targets [=[, "sched_flow::execution_runtime"]=])
-    string(APPEND execution_headers [=[, "sched-flow/execution/runtime.hpp"]=])
+  if(TARGET flow-execution-runtime)
+    string(APPEND execution_targets [=[, "flow::execution_runtime"]=])
+    string(APPEND execution_headers [=[, "flow/execution/runtime.hpp"]=])
     string(JSON execution_capabilities SET "${execution_capabilities}"
       components 2 [=["execution_runtime"]=])
     string(JSON execution_capabilities SET "${execution_capabilities}"
@@ -218,17 +218,17 @@ set(try_schedule_target "")
 set(try_schedule_header "")
 set(try_schedule_details "")
 set(compiler_assistance "null")
-if(TARGET sched-flow-compiler)
+if(TARGET flow-compiler)
   set(compiler_assistance "{\"frontend\": \"Clang LibTooling ${SCHED_FLOW_CLANG_LIBRARY_VERSION}\", \"annotation_schema\": 2, \"evidence_level\": \"compiler_local\", \"installed\": false}")
 endif()
 if(SCHED_FLOW_ENABLE_TRY_SCHEDULE)
-  list(APPEND install_targets sched-flow-try-schedule)
+  list(APPEND install_targets flow-try-schedule)
   set(try_schedule_profile [=[, "TRY-SCHEDULE"]=])
   set(try_schedule_provider "\"linux_x86_64_signal_slot\"")
-  set(try_schedule_target [=[, "sched_flow::try_schedule"]=])
-  set(try_schedule_header [=[, "sched-flow/try_schedule.hpp"]=])
-  if(TARGET sched-flow-execution)
-    string(APPEND execution_headers [=[, "sched-flow/execution/try_schedule.hpp"]=])
+  set(try_schedule_target [=[, "flow::try_schedule"]=])
+  set(try_schedule_header [=[, "flow/try_schedule.hpp"]=])
+  if(TARGET flow-execution)
+    string(APPEND execution_headers [=[, "flow/execution/try_schedule.hpp"]=])
   endif()
   set(try_schedule_details [=[,
     "TRY-SCHEDULE": {
@@ -250,13 +250,13 @@ if(SCHED_FLOW_ENABLE_TRY_SCHEDULE)
   add_custom_command(OUTPUT "${feature_manifest}"
     COMMAND "${CMAKE_COMMAND}" -E rm -f "${feature_manifest}"
     COMMAND "${CMAKE_COMMAND}"
-      "-Dobjdump=${SCHED_FLOW_TRY_OBJDUMP}" "-Dartifact=$<TARGET_FILE:sched-flow-try-schedule>"
+      "-Dobjdump=${SCHED_FLOW_TRY_OBJDUMP}" "-Dartifact=$<TARGET_FILE:flow-try-schedule>"
       -P "${try_schedule_audit}"
     COMMAND "${CMAKE_COMMAND}" -E copy "${selected_manifest}" "${feature_manifest}"
-    DEPENDS sched-flow-try-schedule "${try_schedule_audit_stamp}" "${selected_manifest}"
+    DEPENDS flow-try-schedule "${try_schedule_audit_stamp}" "${selected_manifest}"
     VERBATIM
   )
-  add_custom_target(sched-flow-try-schedule-manifest ALL DEPENDS "${feature_manifest}")
+  add_custom_target(flow-try-schedule-manifest ALL DEPENDS "${feature_manifest}")
   install(CODE "
     string(TOLOWER \"\${CMAKE_INSTALL_CONFIG_NAME}\" try_schedule_install_config)
     if(NOT try_schedule_install_config STREQUAL \"release\")
@@ -268,8 +268,8 @@ if(SCHED_FLOW_ENABLE_TRY_SCHEDULE)
       message(FATAL_ERROR \"TRY-SCHEDULE has no audited feature manifest for this configuration. Build before installing.\")
     endif()
     foreach(artifact IN ITEMS
-        \"$<TARGET_OBJECTS:sched-flow-try-schedule-start>\"
-        \"$<TARGET_FILE:sched-flow-try-schedule>\")
+        \"$<TARGET_OBJECTS:flow-try-schedule-start>\"
+        \"$<TARGET_FILE:flow-try-schedule>\")
       execute_process(COMMAND \"${CMAKE_COMMAND}\"
         \"-Dobjdump=${SCHED_FLOW_TRY_OBJDUMP}\" \"-Dartifact=\${artifact}\"
         -P \"${try_schedule_audit}\" RESULT_VARIABLE audit_result)
@@ -293,7 +293,7 @@ if(SCHED_FLOW_PERF_OBS_02)
   "release_eligible": false]=])
 endif()
 set(toolchain_execution_component "")
-if(TARGET sched-flow-execution)
+if(TARGET flow-execution)
   if(SCHED_FLOW_EXECUTION_PROFILE STREQUAL "portable")
     set(execution_minimum_standard 23)
   else()
@@ -306,57 +306,57 @@ configure_file("${CMAKE_CURRENT_LIST_DIR}/toolchain.json.in" "${package_build_di
 
 install(
   TARGETS ${install_targets}
-  EXPORT sched-flow-targets
+  EXPORT flow-targets
   ARCHIVE DESTINATION "${CMAKE_INSTALL_LIBDIR}"
   LIBRARY DESTINATION "${CMAKE_INSTALL_LIBDIR}"
   RUNTIME DESTINATION "${CMAKE_INSTALL_BINDIR}"
   FILE_SET HEADERS DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}"
 )
 install(
-  EXPORT sched-flow-targets
-  NAMESPACE sched_flow::
+  EXPORT flow-targets
+  NAMESPACE flow::
   DESTINATION "${package_dir}"
 )
 if(linux_uring_available)
-  set(native_targets sched-flow-linux-uring)
-  if(TARGET sched-flow-runtime)
-    list(APPEND native_targets sched-flow-runtime)
+  set(native_targets flow-linux-uring)
+  if(TARGET flow-runtime)
+    list(APPEND native_targets flow-runtime)
   endif()
-  if(TARGET sched-flow-execution-runtime)
-    list(APPEND native_targets sched-flow-execution-runtime)
+  if(TARGET flow-execution-runtime)
+    list(APPEND native_targets flow-execution-runtime)
   endif()
   install(
     TARGETS ${native_targets}
-    EXPORT sched-flow-linux-uring-targets
+    EXPORT flow-linux-uring-targets
     ARCHIVE DESTINATION "${CMAKE_INSTALL_LIBDIR}"
     FILE_SET HEADERS DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}"
   )
   install(
-    EXPORT sched-flow-linux-uring-targets
-    NAMESPACE sched_flow::
+    EXPORT flow-linux-uring-targets
+    NAMESPACE flow::
     DESTINATION "${package_dir}"
   )
 endif()
 if(transport_available)
   install(
-    TARGETS sched-flow-transport
-    EXPORT sched-flow-transport-targets
+    TARGETS flow-transport
+    EXPORT flow-transport-targets
     ARCHIVE DESTINATION "${CMAKE_INSTALL_LIBDIR}"
     FILE_SET HEADERS DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}"
   )
   install(
-    EXPORT sched-flow-transport-targets
-    NAMESPACE sched_flow::
+    EXPORT flow-transport-targets
+    NAMESPACE flow::
     DESTINATION "${package_dir}"
   )
 endif()
 install(
   FILES
-    "${package_build_dir}/sched-flow-config.cmake"
-    "${package_build_dir}/sched-flow-config-version.cmake"
+    "${package_build_dir}/flow-config.cmake"
+    "${package_build_dir}/flow-config-version.cmake"
     "${feature_manifest}"
     "${package_build_dir}/toolchain.json"
   DESTINATION "${package_dir}"
 )
 install(FILES "${PROJECT_SOURCE_DIR}/LICENSE"
-  DESTINATION "${CMAKE_INSTALL_DATADIR}/licenses/sched-flow")
+  DESTINATION "${CMAKE_INSTALL_DATADIR}/licenses/flow")

@@ -1,6 +1,6 @@
 #include "capacity_controller.hpp"
 #include <mutex>
-#include <sched-flow/memory/cache_budget.hpp>
+#include <flow/memory/cache_budget.hpp>
 #include <stdexcept>
 #include <utility>
 #include <vector>

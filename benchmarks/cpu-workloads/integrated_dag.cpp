@@ -1,6 +1,6 @@
 #include "contention_fixture.hpp"
 
-#include <sched-flow/runtime.hpp>
+#include <flow/runtime.hpp>
 
 #include <array>
 #include <cerrno>

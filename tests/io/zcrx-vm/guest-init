@@ -12,7 +12,7 @@ mount -t sysfs sysfs /sys
 busybox uname -a
 [ "$(busybox uname -r)" = '7.3.6-arch1-2' ]
 [ "$(busybox uname -v)" = '#1 SMP PREEMPT_DYNAMIC Sat, 28 Nov 2026 21:15:57 +0000' ]
-[ "$(busybox cat /sys/class/dmi/id/sys_vendor)" = 'SchedFlow' ]
+[ "$(busybox cat /sys/class/dmi/id/sys_vendor)" = 'Flow' ]
 [ "$(busybox cat /sys/class/dmi/id/product_name)" = 'ZCRX queue fixture' ]
 busybox sha256sum -c /module.sha256
 busybox sha256sum /modules/schedflow_igb.ko

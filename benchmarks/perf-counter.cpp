@@ -20,9 +20,8 @@ long long microseconds(timeval time) {
 int main(int argc, char **argv) {
   if (argc < 5 || std::strcmp(argv[1], "--output") ||
       std::strcmp(argv[3], "--")) {
-    std::fputs(
-        "usage: sched-flow-perf-counter --output FILE -- COMMAND [ARG...]\n",
-        stderr);
+    std::fputs("usage: flow-perf-counter --output FILE -- COMMAND [ARG...]\n",
+               stderr);
     return 125;
   }
 

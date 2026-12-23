@@ -3,7 +3,7 @@
 #include "adaptive_counters.hpp"
 #include "adaptive_credit.hpp"
 #include <chrono>
-#include <sched-flow/memory/adaptive.hpp>
+#include <flow/memory/adaptive.hpp>
 
 namespace sched_flow::memory {
 class scheduler_resource;

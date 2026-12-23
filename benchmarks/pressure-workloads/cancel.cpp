@@ -292,7 +292,7 @@ void cancellation(input &fixture, int cpu) {
     mem::lease payload;
     if (item.planned < fixture.cutoff) {
       // Prepare independent target backing before stamping the offer attempt.
-      file.value = ::memfd_create("sched-flow-storm", MFD_CLOEXEC);
+      file.value = ::memfd_create("flow-storm", MFD_CLOEXEC);
       require(file.value >= 0 && ::ftruncate(file.value, payload_size) == 0,
               "could not create private target file");
       observer.value = ::fcntl(file.value, F_DUPFD_CLOEXEC, 0);

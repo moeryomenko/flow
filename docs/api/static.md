@@ -10,7 +10,7 @@ The [integrated Linux qualification profile](../release-profile.md) lists the
 portable and managed STATIC tests run for a release candidate.
 
 This reference binds the caller-storage, exceptions-disabled profile in
-[Sched-Flow revision 1.1](../../specs/sched_flow.spec.md) §§3, 6, 13, 14 and
+[Flow revision 1.1](../../specs/flow.spec.md) §§3, 6, 13, 14 and
 34. STATIC uses the same execution protocol, typed outcomes, environments,
 completion placement and effect boundaries as the facilities it supports.
 It does not change the required exception-enabled HOSTED build.
@@ -31,7 +31,7 @@ names the specification revision that defines those forms. The per-module
 entries describe the supported forms; the installed targets and provider
 entries determine which provider-specific facilities are available. For
 example, the managed forms and agent modes are listed under `RT` only when
-the package includes `sched_flow::runtime`. This inventory is published
+the package includes `flow::runtime`. This inventory is published
 with `implementation_status: "partial-implementation"`.
 
 The following inventory is required for STATIC. A facility is supported for
@@ -40,10 +40,10 @@ environments and providers must satisfy the same restrictions.
 
 | Area and public headers | STATIC facilities and restrictions |
 |---|---|
-| Core: `<sched-flow/execution.hpp>`, `<sched-flow/stop_token.hpp>` | R10-NC23 CPOs, concepts, traits, queries, domain hooks and stop support. `just`, `just_error`, `just_stopped`, `read_env`, `then`, `upon_error`, `upon_stopped`, `let_value`, `let_error`, `let_stopped`, `into_variant`, `stopped_as_optional`, `stopped_as_error`, `starts_on`, `continues_on`, `schedule_from`, `on`, `when_all`, `when_all_with_variant`, and core `bulk` use stable typed storage. Shared-result `split` requires explicitly supplied cache, source-state and subscriber backing. |
-| Manual: `<sched-flow/hosted.hpp>` | Inline scheduler, manual execution context and caller-driven run loop via `get_static_scheduler()`; see [caller-driven execution resources](hosted.md). Ready and timer links live in operation states; controls live in caller-owned contexts. Manual execution and clock advancement are explicit. `finish()` persists and drains accepted run-loop work. A standalone hosted fixed-thread pool is not part of this inventory. |
-| Structured: `<sched-flow/ext/scope.hpp>`, `<sched-flow/ext/cleanup.hpp>`, `<sched-flow/ext/time.hpp>` | `simple_counting_scope`, `counting_scope`, tokens, `nest`, `close`, `join`, and checked caller-backed forms of `spawn` and `spawn_future`; `write_env`, `unstoppable`, `finally`, `finally_always`, `with_resource`; timed scheduling on a STATIC timed provider, `when_any`, `timeout_after` and bounded-stack repetition. Reserve child, callback-tail, timer, delivery and release capacity according to the particular operation. |
-| Managed: `<sched-flow/runtime.hpp>`, `<sched-flow/memory.hpp>`, `<sched-flow/cpu.hpp>`, `<sched-flow/io.hpp>`, and enabled provider headers | Checked runtime creation, scheduler access, root and bounded descendant admission, arena/account/lease operations and checked reclamation, shutdown, `when_quiescent` and external `join`. CPU, timer and native-I/O operations require a STATIC-capable provider and the listed capacity and retirement profile. Every advertised managed operation must retain its normal stop, partial-effect and cleanup contract. |
+| Core: `<flow/execution.hpp>`, `<flow/stop_token.hpp>` | R10-NC23 CPOs, concepts, traits, queries, domain hooks and stop support. `just`, `just_error`, `just_stopped`, `read_env`, `then`, `upon_error`, `upon_stopped`, `let_value`, `let_error`, `let_stopped`, `into_variant`, `stopped_as_optional`, `stopped_as_error`, `starts_on`, `continues_on`, `schedule_from`, `on`, `when_all`, `when_all_with_variant`, and core `bulk` use stable typed storage. Shared-result `split` requires explicitly supplied cache, source-state and subscriber backing. |
+| Manual: `<flow/hosted.hpp>` | Inline scheduler, manual execution context and caller-driven run loop via `get_static_scheduler()`; see [caller-driven execution resources](hosted.md). Ready and timer links live in operation states; controls live in caller-owned contexts. Manual execution and clock advancement are explicit. `finish()` persists and drains accepted run-loop work. A standalone hosted fixed-thread pool is not part of this inventory. |
+| Structured: `<flow/ext/scope.hpp>`, `<flow/ext/cleanup.hpp>`, `<flow/ext/time.hpp>` | `simple_counting_scope`, `counting_scope`, tokens, `nest`, `close`, `join`, and checked caller-backed forms of `spawn` and `spawn_future`; `write_env`, `unstoppable`, `finally`, `finally_always`, `with_resource`; timed scheduling on a STATIC timed provider, `when_any`, `timeout_after` and bounded-stack repetition. Reserve child, callback-tail, timer, delivery and release capacity according to the particular operation. |
+| Managed: `<flow/runtime.hpp>`, `<flow/memory.hpp>`, `<flow/cpu.hpp>`, `<flow/io.hpp>`, and enabled provider headers | Checked runtime creation, scheduler access, root and bounded descendant admission, arena/account/lease operations and checked reclamation, shutdown, `when_quiescent` and external `join`. CPU, timer and native-I/O operations require a STATIC-capable provider and the listed capacity and retirement profile. Every advertised managed operation must retain its normal stop, partial-effect and cleanup contract. |
 
 `sync_wait` and `sync_wait_with_variant` are outside this inventory: their
 selected error mapping can rethrow. The policy-bearing BULK extension,
@@ -184,7 +184,7 @@ receiver state.
 
 ### Checked core connection
 
-Include `<sched-flow/static-connect.hpp>` and link `sched_flow::core`.
+Include `<flow/static-connect.hpp>` and link `flow::core`.
 The following APIs are in `sched_flow::execution`:
 
 | API | Contract |
@@ -407,12 +407,12 @@ join while its holders still exist.
 
 ### Installed acceptance probe
 
-Run `ctest --preset gcc -R '^sched-flow.static-installed-consumer$' -V`
+Run `ctest --preset gcc -R '^flow.static-installed-consumer$' -V`
 after building the package, or use the `clang` preset. The probe relocates
 an install, checks the advertised forms, and compiles the consumer with
 exceptions disabled. On Linux/glibc LP64 it audits the portable core,
 manual scheduling, checked scope/cleanup/time and caller-backed memory.
-When the installed package includes `sched_flow::runtime`, both agent
+When the installed package includes `flow::runtime`, both agent
 modes must pass startup unwind and development work. Those tests verify
 that backing can be rebound and cancel with CPU, I/O and observer queues
 full. Drain tests cover the checked `transform_file` affine sender and an
@@ -423,7 +423,7 @@ outputs and scheduler handles used after the owner has been destroyed.
 The portable tests check exactly one expected terminal delivery, including
 completions with no value arguments.
 
-The audit counts calls from the consumer and the linked Sched-Flow
+The audit counts calls from the consumer and the linked Flow
 archives to the C heap APIs and ordinary, array, aligned, sized-delete and
 nothrow C++ allocation/deallocation forms. It also interposes `pthread`
 creation, join and detach, including requests made through `std::thread`.

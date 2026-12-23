@@ -1,8 +1,8 @@
-#include <sched-flow/ext/scope.hpp>
-#include <sched-flow/hosted.hpp>
-#include <sched-flow/memory/adaptive.hpp>
-#include <sched-flow/memory/execution.hpp>
-#include <sched-flow/detail/native-wait.hpp>
+#include <flow/ext/scope.hpp>
+#include <flow/hosted.hpp>
+#include <flow/memory/adaptive.hpp>
+#include <flow/memory/execution.hpp>
+#include <flow/detail/native-wait.hpp>
 
 #include <atomic>
 #include <charconv>
@@ -406,7 +406,7 @@ int main(int argc, char **argv) {
   };
 
   const auto count = joined ? submitted : 0;
-  std::cout << "adapter=sched-flow-memory-scheduler-v1 mode=" << mode
+  std::cout << "adapter=flow-memory-scheduler-v1 mode=" << mode
             << " workers=" << workers << " requested=" << operations
             << " ts_submitted=" << (submitted + 1) / 2
             << " ves_submitted=" << submitted / 2 << " completed=" << count

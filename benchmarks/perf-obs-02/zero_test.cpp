@@ -1,5 +1,5 @@
-#include <sched-flow/cpu.hpp>
-#include <sched-flow/hosted.hpp>
+#include <flow/cpu.hpp>
+#include <flow/hosted.hpp>
 
 #include <algorithm>
 #include <array>

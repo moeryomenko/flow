@@ -1,6 +1,6 @@
 # Performance evidence
 
-Inputs: [lab inventory](../docs/platforms/lab-inventory.md) and
+Inputs: [lab inventory](../docs/platforms/lab-inventory.md) and the frozen
 `specs/sched_flow.spec.md` §§33 and 35.6 (SHA-256
 `54ce8208cb7962ccc5edaa41596fb5bd7d3df36cf0053091bd9ec9449ba56669`).
 
@@ -30,7 +30,7 @@ one shared helper.
 | Keep | All seven benchmark CMake projects: root tools, CPU workloads, I/O workloads, memory, pressure workloads, scan, and PERF-OBS-02. Their 38 `add_executable` declarations remain. | CMake options preserve optional allocator and scheduler reference targets. Fourteen PERF-OBS-02 CTests remain after removal of its synthetic cost-model test. |
 | Merge | Producer pacing and diagnostic on/off replay from `producer_pacing.py` and `producer_overhead.py`. | Both use the matching modes in `producer_matrix.py`, including fixed spacing for custom arrivals. The old scripts had only developer documentation consumers. Native parity checks matched offers, pair order, CPU placement and capture validity. |
 | Archive | `calibration-results.md`, `perf-obs-02/REPORT.md`, and `docs/performance/archive/research-results.md` (formerly `research-results.md`). | Archived copies are under `archive/` or `docs/performance/archive/`; documentation links were updated. No executable consumer used the report paths. |
-| Remove | `perf-obs-02/model.py`, `perf-obs-02/test_model.py`, `load.py`, and `calibrate.py`; remove the calibration-only method from `test_evaluate.py`. | The PERF-OBS-02 analyzer was consumed only by its README and CTest entry; fixture receipts lacked its cohort/environment envelope. The Python FIFO simulator was consumed only by its calibration command and one synthetic trace-generator test. Neither pipeline used Sched-Flow or had release, CI, CMake-target, or native benchmark consumers. `evaluate.py` remains because native CPU, scan, I/O, memory, and release paths use it. |
+| Remove | `perf-obs-02/model.py`, `perf-obs-02/test_model.py`, `load.py`, and `calibrate.py`; remove the calibration-only method from `test_evaluate.py`. | The PERF-OBS-02 analyzer was consumed only by its README and CTest entry; fixture receipts lacked its cohort/environment envelope. The Python FIFO simulator was consumed only by its calibration command and one synthetic trace-generator test. Neither pipeline used Flow or had release, CI, CMake-target, or native benchmark consumers. `evaluate.py` remains because native CPU, scan, I/O, memory, and release paths use it. |
 
 The only workflow under `.github/workflows/` is `format.yml`; it runs source
 formatting and no benchmark. Documented runnable commands remain in this file,
@@ -38,7 +38,7 @@ the family READMEs and runbooks (`cpu-workloads/README.md`,
 `io-workloads/README.md`, `memory/README.md`, `pressure-workloads/README.md`,
 `perf-obs-02/README.md`, `release-preflight.md`, and `release-successor.md`).
 No release manifest, threshold, preflight behavior, CI invocation, or native
-workload scenario was removed. The local FIFO simulation was not a sched-flow
+workload scenario was removed. The local FIFO simulation was not a flow
 workload. The two verified duplicate producer scenarios now have one runner
 definition each. The release and development runners use different validation
 contracts and remain separate.
@@ -54,13 +54,13 @@ their consumers are:
 
 | CMake project | Declared targets | Classification and consumer |
 |---|---|---|
-| `benchmarks/CMakeLists.txt` | `sched-flow-host-probe`, `sched-flow-perf-counter` | Keep: Linux host/counter diagnostics used by developer profiling. |
-| `benchmarks/cpu-workloads/CMakeLists.txt` | `sched-flow-cpu-workloads`, `sched-flow-producer-clock-test`, `sched-flow-producer-probe`, `sched-flow-lifecycle`, `sched-flow-memory-hierarchy`, `sched-flow-queue-contention`, `sched-flow-scheduler-contention`, `sched-flow-smt-replay`, `sched-flow-integrated-dag`, `sched-flow-scheduler-${reference}`, `sched-flow-vector-${reference}` | Keep: native CPU replay, producer clock regression, producer/SMT probes and distinct lifecycle, scheduler, contention and vector comparisons. The reference targets are conditional on explicitly selected installed dependencies. `sched-flow-smt-replay` is enabled only for the bound development fixture. |
-| `benchmarks/io-workloads/CMakeLists.txt` | `sched-flow-io-workloads`, `sched-flow-storage-reference` | Keep: FILE/TCP replay and installed liburing storage comparison. |
-| `benchmarks/memory/CMakeLists.txt` | `sched-flow-memory`, `sched-flow-memory-scheduler`, `sched-flow-memory-capacity`, `sched-flow-memory-remote-free`, `sched-flow-memory-pressure`, `sched-flow-memory-credit-diagnostic`, `sched-flow-allocator-${name}` | Keep: baseline, installed scheduler, capacity/remote-free/pressure/credit diagnostics and optional allocator comparisons. Scheduler, Linux-only and external allocator variants depend on explicit CMake options. |
+| `benchmarks/CMakeLists.txt` | `flow-host-probe`, `flow-perf-counter` | Keep: Linux host/counter diagnostics used by developer profiling. |
+| `benchmarks/cpu-workloads/CMakeLists.txt` | `flow-cpu-workloads`, `flow-producer-clock-test`, `flow-producer-probe`, `flow-lifecycle`, `flow-memory-hierarchy`, `flow-queue-contention`, `flow-scheduler-contention`, `flow-smt-replay`, `flow-integrated-dag`, `flow-scheduler-${reference}`, `flow-vector-${reference}` | Keep: native CPU replay, producer clock regression, producer/SMT probes and distinct lifecycle, scheduler, contention and vector comparisons. The reference targets are conditional on explicitly selected installed dependencies. `flow-smt-replay` is enabled only for the bound development fixture. |
+| `benchmarks/io-workloads/CMakeLists.txt` | `flow-io-workloads`, `flow-storage-reference` | Keep: FILE/TCP replay and installed liburing storage comparison. |
+| `benchmarks/memory/CMakeLists.txt` | `flow-memory`, `flow-memory-scheduler`, `flow-memory-capacity`, `flow-memory-remote-free`, `flow-memory-pressure`, `flow-memory-credit-diagnostic`, `flow-allocator-${name}` | Keep: baseline, installed scheduler, capacity/remote-free/pressure/credit diagnostics and optional allocator comparisons. Scheduler, Linux-only and external allocator variants depend on explicit CMake options. |
 | `benchmarks/perf-obs-02/CMakeLists.txt` | `perf-obs-02`, `perf-obs-02-notify-test`, `perf-obs-02-actual-work-test`, `perf-obs-02-verification-test`, `perf-obs-02-placement-test`, `perf-obs-02-overlap-test`, `perf-obs-02-validity-test`, `perf-obs-02-measurement-test`, `perf-obs-02-retry-test`, `perf-obs-02-zero-test`, `perf-obs-02-overflow-test`, `perf-obs-02-streaming-test`, `perf-obs-02-observer-test`, `perf-obs-02-wakeup-counter-test` | Keep: matched direct/TS/VES workload plus correctness/diagnostic regression executables. The last three counter-specific targets are conditional on `PERF_OBS_02_RUNTIME_COUNTERS`. `matched-routes` and counter integration tests invoke Python fixture runners rather than additional executables. |
-| `benchmarks/pressure-workloads/CMakeLists.txt` | `sched-flow-pressure` | Keep: cancellation, memory-pressure and shutdown workloads. |
-| `benchmarks/scan/CMakeLists.txt` | `sched-flow-scan` | Keep: installed sequential-scan fixture. |
+| `benchmarks/pressure-workloads/CMakeLists.txt` | `flow-pressure` | Keep: cancellation, memory-pressure and shutdown workloads. |
+| `benchmarks/scan/CMakeLists.txt` | `flow-scan` | Keep: installed sequential-scan fixture. |
 
 Python entry points and tests remain in the directories named above; shared
 validation/scoring is `benchmarks/evaluate.py`. The root `benchmarks/` Python
@@ -142,7 +142,7 @@ mv "$out/staging" "$out/prefix"
 cmake -S benchmarks/scan -B "$out/consumer" -G Ninja \
   -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH="$out/prefix"
 cmake --build "$out/consumer"
-scan="$out/consumer/sched-flow-scan"
+scan="$out/consumer/flow-scan"
 python3 -B benchmarks/scan.py generate > "$out/scan.trace.json"
 python3 -B benchmarks/scan.py generate | cmp "$out/scan.trace.json" -
 python3 -B benchmarks/scan.py replay "$out/scan.trace.json" "$scan" --cpu "$cpu" \

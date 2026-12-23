@@ -498,9 +498,7 @@ def main():
     )
     parser.add_argument("--batches", type=int, default=100)
     parser.add_argument("--repetitions", type=int, default=8)
-    parser.add_argument(
-        "--lock", type=Path, default=Path("/tmp/sched-flow-performance.lock")
-    )
+    parser.add_argument("--lock", type=Path, default=Path("/tmp/flow-performance.lock"))
     parser.add_argument("--lock-wait-seconds", type=int, default=0)
     args = parser.parse_args()
     if (

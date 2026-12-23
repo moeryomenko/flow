@@ -1,7 +1,7 @@
 # Native development pressure workloads
 
 These are standalone Linux x86-64 consumers of the installed
-`sched_flow::runtime` package. They implement bounded development fixtures
+`flow::runtime` package. They implement bounded development fixtures
 for the cancellation, memory and shutdown rows of §§33 and 35.6.
 The inputs and results are for fixture correctness; there is no release
 baseline, held-out cohort, or latency verdict.
@@ -26,7 +26,7 @@ cmake -S benchmarks/pressure-workloads -B "$out/consumer" -G Ninja \
   -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH="$out/prefix"
 cmake --build "$out/consumer"
 fixture=benchmarks/pressure-workloads/workloads.py
-binary="$out/consumer/sched-flow-pressure"
+binary="$out/consumer/flow-pressure"
 
 python3 -B "$fixture" generate cancel --seed 2021 > "$out/cancel.trace.json"
 python3 -B "$fixture" replay "$out/cancel.trace.json" "$binary" --cpu "$cpu" \

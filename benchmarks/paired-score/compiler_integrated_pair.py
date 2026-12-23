@@ -22,7 +22,7 @@ from score import GUARDRAILS, compare_metric
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "sample-workloads"))
 from integrated_run import create, replay
 
-DAG = "driver/sched-flow-integrated-dag"
+DAG = "driver/flow-integrated-dag"
 
 
 def evaluate(pairs):
@@ -156,7 +156,7 @@ def main():
         "statistical_evaluation": {"status": "NOT_RUN"},
     }
     try:
-        with measurement_lock(Path("/tmp/sched-flow-performance.lock")):
+        with measurement_lock(Path("/tmp/flow-performance.lock")):
             args.cpu = min(os.sched_getaffinity(0)) if args.cpu is None else args.cpu
             if args.cpu not in os.sched_getaffinity(0):
                 raise ValueError("DAG CPU outside effective mask")

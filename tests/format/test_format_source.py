@@ -81,7 +81,7 @@ class ContextTests(Fixture):
         self.assertIn("-DEXPECT_CXX26", flags)
 
     def test_execution_headers_use_the_public_dialect(self):
-        legacy = Path("include/sched-flow/detail/native-execution.hpp")
+        legacy = Path("include/flow/detail/native-execution.hpp")
         legacy_tu = "/src/tests/execution/execution.cpp"
         options, flags = DRIVER["context_for"](legacy, {legacy_tu}, None)
         self.assertEqual(options, ["--tu", legacy_tu])
@@ -93,7 +93,7 @@ class ContextTests(Fixture):
         ):
             with self.subTest(header=header):
                 _, flags = DRIVER["context_for"](
-                    Path("include/sched-flow") / header, set(), None
+                    Path("include/flow") / header, set(), None
                 )
                 self.assertIn("-std=c++26", flags)
 
@@ -132,7 +132,7 @@ class ContextTests(Fixture):
             output = (
                 self.build
                 / "tests/stop/CMakeFiles"
-                / f"sched-flow-stop-constant-queries-{standard}.dir"
+                / f"flow-stop-constant-queries-{standard}.dir"
                 / "constant-queries.cpp.o"
             )
             entries.append(

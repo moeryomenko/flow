@@ -1,6 +1,6 @@
 # Bounded queue contention
 
-The standalone CPU workload build includes `sched-flow-queue-contention`.
+The standalone CPU workload build includes `flow-queue-contention`.
 It exercises the installed bounded queue with one or more producer and
 consumer threads. For each run, choose the queue capacity and the number
 of operations per producer. One producer and one consumer represents
@@ -8,12 +8,12 @@ SPSC. Multiple producers or consumers exercise the same queue's MPSC,
 SPMC and MPMC paths.
 
 ```sh
-cmake --build "$cpu_build" --target sched-flow-queue-contention --parallel 2
-bin="$cpu_build/sched-flow-queue-contention"
-flock /tmp/sched-flow-performance.lock "$bin" 1 1 64 100000
-flock /tmp/sched-flow-performance.lock "$bin" 4 1 64 25000
-flock /tmp/sched-flow-performance.lock "$bin" 1 4 64 100000
-flock /tmp/sched-flow-performance.lock "$bin" 4 4 64 25000
+cmake --build "$cpu_build" --target flow-queue-contention --parallel 2
+bin="$cpu_build/flow-queue-contention"
+flock /tmp/flow-performance.lock "$bin" 1 1 64 100000
+flock /tmp/flow-performance.lock "$bin" 4 1 64 25000
+flock /tmp/flow-performance.lock "$bin" 1 4 64 100000
+flock /tmp/flow-performance.lock "$bin" 4 4 64 25000
 ```
 
 All examples transfer the same number of unique IDs. The fixture verifies
@@ -46,7 +46,7 @@ the atomic operation and memory ordering constant.
 
 ```sh
 for layout in counter-shared counter-packed counter-padded; do
-  flock /tmp/sched-flow-performance.lock "$bin" "$layout" 4 100000
+  flock /tmp/flow-performance.lock "$bin" "$layout" 4 100000
 done
 ```
 
@@ -61,16 +61,16 @@ the affected command exits with status 77 and a reason.
 
 ## Hosted scheduler publication and completion
 
-`sched-flow-scheduler-contention` exercises the installed fixed
+`flow-scheduler-contention` exercises the installed fixed
 thread pool with several simultaneous submitters and bounded capacity.
 Each submitter holds at most one synchronous-wait operation and retries
 explicit busy or queue-full outcomes. The fixture checks each completion
 against its submitted ID.
 
 ```sh
-cmake --build "$cpu_build" --target sched-flow-scheduler-contention --parallel 2
-flock /tmp/sched-flow-performance.lock \
-  "$cpu_build/sched-flow-scheduler-contention" 4 2 4 10000
+cmake --build "$cpu_build" --target flow-scheduler-contention --parallel 2
+flock /tmp/flow-performance.lock \
+  "$cpu_build/flow-scheduler-contention" 4 2 4 10000
 ```
 
 Reports include wall and process CPU time, per-submitter busy and
@@ -129,8 +129,8 @@ operation ID, releases the operation, and verifies that every slot
 is idle after join.
 
 ```sh
-flock /tmp/sched-flow-performance.lock "$bin" operation-state 4 1 100000
-flock /tmp/sched-flow-performance.lock "$bin" operation-state 4 4 100000
+flock /tmp/flow-performance.lock "$bin" operation-state 4 1 100000
+flock /tmp/flow-performance.lock "$bin" operation-state 4 4 100000
 ```
 
 The parameters are workers, slots, and operations per worker. Threads
@@ -154,8 +154,8 @@ idle boundaries and records actual idle time and overshoot per
 submitter.
 
 ```sh
-flock /tmp/sched-flow-performance.lock \
-  "$cpu_build/sched-flow-scheduler-contention" 1 1 1 500 --idle-us 500
+flock /tmp/flow-performance.lock \
+  "$cpu_build/flow-scheduler-contention" 1 1 1 500 --idle-us 500
 ```
 
 Receipts include process-wide voluntary and involuntary context-switch

@@ -3,8 +3,8 @@
 #include <algorithm>
 #include <atomic>
 #include <mutex>
-#include <sched-flow/memory/cache_budget.hpp>
-#include <sched-flow/memory/worker.hpp>
+#include <flow/memory/cache_budget.hpp>
+#include <flow/memory/worker.hpp>
 #include <stdexcept>
 #if defined(SCHED_FLOW_MEMORY_LINUX_VM)
 #include "worker_heap.hpp"

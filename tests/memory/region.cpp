@@ -1,6 +1,6 @@
 #include <array>
 #include <cstdlib>
-#include <sched-flow/memory/region.hpp>
+#include <flow/memory/region.hpp>
 #define CHECK(x)                                                               \
   do {                                                                         \
     if (!(x))                                                                  \

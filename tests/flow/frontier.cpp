@@ -1,4 +1,4 @@
-#include <sched-flow/flow.hpp>
+#include <flow/flow.hpp>
 
 #include <array>
 #include <barrier>

@@ -1,6 +1,6 @@
 #pragma once
 
-#include <sched-flow/cpu.hpp>
+#include <flow/cpu.hpp>
 
 namespace sched_flow::cpu::kernels {
 

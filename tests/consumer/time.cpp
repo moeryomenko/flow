@@ -1,7 +1,7 @@
-#include <sched-flow/ext/cleanup.hpp>
-#include <sched-flow/ext/scope.hpp>
-#include <sched-flow/ext/time.hpp>
-#include <sched-flow/static-connect.hpp>
+#include <flow/ext/cleanup.hpp>
+#include <flow/ext/scope.hpp>
+#include <flow/ext/time.hpp>
+#include <flow/static-connect.hpp>
 
 #include <array>
 #include <chrono>

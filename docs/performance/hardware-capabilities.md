@@ -12,7 +12,7 @@ files from denied or malformed data.
 python3 -B benchmarks/hardware.py
 cmake -S benchmarks -B build/performance-tools -G Ninja -DCMAKE_CXX_COMPILER=clang++
 cmake --build build/performance-tools
-python3 -B benchmarks/hardware.py --native-probe build/performance-tools/sched-flow-host-probe
+python3 -B benchmarks/hardware.py --native-probe build/performance-tools/flow-host-probe
 ```
 
 The effective CPU set intersects calling-thread affinity with online CPUs

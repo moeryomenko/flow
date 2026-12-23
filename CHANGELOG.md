@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Rename Sched-Flow to Flow. Consumers now use `find_package(flow CONFIG
+  REQUIRED)`, link `flow::` targets, and include headers under `<flow/...>`.
+  Update package path overrides to `flow_DIR` and rebuild consumers and
+  plugins against the renamed libraries.
+
 - Reject failed C++26 completion-signature queries used as constants in
   Clang compatibility mode. Code that consumed a private status as a
   successful constant must use `sender_in` and `dependent_sender` instead.

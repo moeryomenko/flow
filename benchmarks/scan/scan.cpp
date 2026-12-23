@@ -1,6 +1,6 @@
 #include "../cpu-workloads/fixture.hpp"
 
-#include <sched-flow/runtime.hpp>
+#include <flow/runtime.hpp>
 
 #include <algorithm>
 #include <array>
@@ -524,7 +524,7 @@ int main(int argc, char **argv) {
     }
 
     require(argc >= 2,
-            "usage: sched-flow-scan CPU [cold/warm LINE_BYTES] "
+            "usage: flow-scan CPU [cold/warm LINE_BYTES] "
             "[--defer-trace-drain] [--fixed-admission] [--input-witness]");
     const bool has_cache = argc >= 3 && (std::string_view{argv[2]} == "cold" ||
                                          std::string_view{argv[2]} == "warm");
@@ -574,7 +574,7 @@ int main(int argc, char **argv) {
         replay(input, cpu, defer_trace, cache, line_bytes, fixed);
     write_run(input, cpu, result, cache, defer_trace, fixed, input_witness);
   } catch (std::exception const &error) {
-    std::cerr << "sched-flow-scan: " << error.what() << '\n';
+    std::cerr << "flow-scan: " << error.what() << '\n';
     return 1;
   }
 

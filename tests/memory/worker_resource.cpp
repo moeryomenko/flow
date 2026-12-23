@@ -5,9 +5,9 @@
 #include <cstddef>
 #include <cstdlib>
 #include <memory>
-#include <sched-flow/memory/cache_budget.hpp>
-#include <sched-flow/memory/resource.hpp>
-#include <sched-flow/memory/worker.hpp>
+#include <flow/memory/cache_budget.hpp>
+#include <flow/memory/resource.hpp>
+#include <flow/memory/worker.hpp>
 #include <stdexcept>
 #include <thread>
 void check(bool value) {

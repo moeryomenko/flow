@@ -1,4 +1,4 @@
-#include <sched-flow/ext/queue.hpp>
+#include <flow/ext/queue.hpp>
 
 #include <atomic>
 #include <barrier>

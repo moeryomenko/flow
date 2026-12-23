@@ -1,19 +1,19 @@
-add_executable(sched-flow-frontier-test frontier.cpp)
-target_link_libraries(sched-flow-frontier-test PRIVATE sched_flow::flow)
-set_target_properties(sched-flow-frontier-test PROPERTIES
+add_executable(flow-frontier-test frontier.cpp)
+target_link_libraries(flow-frontier-test PRIVATE flow::flow)
+set_target_properties(flow-frontier-test PROPERTIES
   CXX_EXTENSIONS OFF
   CXX_SCAN_FOR_MODULES OFF
   COMPILE_WARNING_AS_ERROR ON
 )
-target_compile_options(sched-flow-frontier-test PRIVATE
+target_compile_options(flow-frontier-test PRIVATE
   "$<$<CXX_COMPILER_FRONTEND_VARIANT:GNU>:-Wall;-Wextra;-Wpedantic>"
   "$<$<CXX_COMPILER_FRONTEND_VARIANT:MSVC>:/W4>"
 )
-add_test(NAME sched-flow.frontier COMMAND sched-flow-frontier-test)
-set_tests_properties(sched-flow.frontier PROPERTIES LABELS "unit;integration" TIMEOUT 20)
+add_test(NAME flow.frontier COMMAND flow-frontier-test)
+set_tests_properties(flow.frontier PROPERTIES LABELS "unit;integration" TIMEOUT 20)
 
 get_property(consumer_multi_config GLOBAL PROPERTY GENERATOR_IS_MULTI_CONFIG)
-add_test(NAME sched-flow.flow-installed-consumer
+add_test(NAME flow.flow-installed-consumer
   COMMAND "${CMAKE_COMMAND}" -Devidence_suite=flow
     "-Devidence_python=${Python3_EXECUTABLE}"
     "-Dproducer_build=${PROJECT_BINARY_DIR}"
@@ -29,4 +29,4 @@ add_test(NAME sched-flow.flow-installed-consumer
     "-Dctest=${CMAKE_CTEST_COMMAND}"
     -P "${CMAKE_CURRENT_SOURCE_DIR}/../installed-consumer.cmake"
 )
-set_tests_properties(sched-flow.flow-installed-consumer PROPERTIES LABELS consumer TIMEOUT 180)
+set_tests_properties(flow.flow-installed-consumer PROPERTIES LABELS consumer TIMEOUT 180)

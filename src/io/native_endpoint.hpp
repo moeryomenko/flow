@@ -1,6 +1,6 @@
 #pragma once
 
-#include <sched-flow/net.hpp>
+#include <flow/net.hpp>
 
 #include <cstddef>
 #include <cstdint>

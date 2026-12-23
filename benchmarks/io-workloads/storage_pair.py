@@ -296,9 +296,7 @@ def main():
     parser.add_argument(
         "--mode", choices=("qualification", "measurement", "diagnostic"), required=True
     )
-    parser.add_argument(
-        "--lock", type=Path, default=Path("/tmp/sched-flow-performance.lock")
-    )
+    parser.add_argument("--lock", type=Path, default=Path("/tmp/flow-performance.lock"))
     args = parser.parse_args()
     if not args.lock.is_absolute() or not args.scratch.is_absolute():
         parser.error("lock and dedicated scratch paths must be absolute")

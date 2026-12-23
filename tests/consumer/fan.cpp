@@ -1,5 +1,5 @@
-#include <sched-flow/detail/native-execution.hpp>
-#include <sched-flow/static-connect.hpp>
+#include <flow/detail/native-execution.hpp>
+#include <flow/static-connect.hpp>
 
 #include <array>
 #include <barrier>

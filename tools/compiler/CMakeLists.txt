@@ -14,10 +14,10 @@ find_package(Clang REQUIRED CONFIG
   PATHS "${Clang_DIR}" NO_DEFAULT_PATH)
 set(SCHED_FLOW_CLANG_LIBRARY_VERSION "${LLVM_PACKAGE_VERSION}" PARENT_SCOPE)
 
-add_executable(sched-flow-compiler analysis.cpp main.cpp)
-target_link_libraries(sched-flow-compiler PRIVATE clang-cpp LLVM sched_flow::core)
-target_include_directories(sched-flow-compiler SYSTEM PRIVATE ${CLANG_INCLUDE_DIRS})
-target_include_directories(sched-flow-compiler PRIVATE "${PROJECT_SOURCE_DIR}/src/cpu/kernels")
-set_target_properties(sched-flow-compiler PROPERTIES
+add_executable(flow-compiler analysis.cpp main.cpp)
+target_link_libraries(flow-compiler PRIVATE clang-cpp LLVM flow::core)
+target_include_directories(flow-compiler SYSTEM PRIVATE ${CLANG_INCLUDE_DIRS})
+target_include_directories(flow-compiler PRIVATE "${PROJECT_SOURCE_DIR}/src/cpu/kernels")
+set_target_properties(flow-compiler PROPERTIES
   CXX_EXTENSIONS OFF CXX_SCAN_FOR_MODULES OFF COMPILE_WARNING_AS_ERROR ON)
-target_compile_options(sched-flow-compiler PRIVATE -Wall -Wextra -Wpedantic)
+target_compile_options(flow-compiler PRIVATE -Wall -Wextra -Wpedantic)

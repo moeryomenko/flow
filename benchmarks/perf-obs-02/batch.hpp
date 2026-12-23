@@ -16,8 +16,8 @@
 #include <unistd.h>
 #include <vector>
 
-#include <sched-flow/cpu.hpp>
-#include <sched-flow/detail/native-execution.hpp>
+#include <flow/cpu.hpp>
+#include <flow/detail/native-execution.hpp>
 
 #include "aligned.hpp"
 

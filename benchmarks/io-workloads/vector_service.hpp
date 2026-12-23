@@ -2,8 +2,8 @@
 
 #include "replay.hpp"
 
-#include <sched-flow/runtime.hpp>
-#include <sched-flow/detail/native-wait.hpp>
+#include <flow/runtime.hpp>
+#include <flow/detail/native-wait.hpp>
 
 #include <array>
 #include <cstdlib>

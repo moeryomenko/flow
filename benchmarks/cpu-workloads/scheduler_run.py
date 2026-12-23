@@ -259,7 +259,7 @@ def main():
         },
     }
     try:
-        with measurement_lock(Path("/tmp/sched-flow-performance.lock")):
+        with measurement_lock(Path("/tmp/flow-performance.lock")):
             run(args, report)
     except BlockingIOError:
         report.update(status="NOT_RUN", reason="host-lock-busy")

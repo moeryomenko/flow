@@ -171,7 +171,7 @@ def main():
     }
     try:
         # Light disassembly can run alongside compilation. Do not start it during measurements.
-        with measurement_lock(Path("/tmp/sched-flow-performance.lock"), timeout=180):
+        with measurement_lock(Path("/tmp/flow-performance.lock"), timeout=180):
             diagnose(args, report)
     except BlockingIOError:
         report.update(status="NOT_RUN", reason="host-lock-busy")

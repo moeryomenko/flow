@@ -2,7 +2,7 @@
 
 #include "ledger.hpp"
 
-#include <sched-flow/detail/observation.hpp>
+#include <flow/detail/observation.hpp>
 
 #include <array>
 #include <atomic>

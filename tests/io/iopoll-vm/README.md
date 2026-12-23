@@ -37,20 +37,20 @@ defaults to `/usr/lib/initcpio/busybox`. Override either path for a different
 host layout. Use a kernel image matching the installed modules. `CXX` selects
 the compiler executable.
 
-## Sched-Flow POLL matrix
+## Flow POLL matrix
 
-For A4 POLL qualification, also pass a trusted `sched-flow-files-test` built
+For A4 POLL qualification, also pass a trusted `flow-files-test` built
 from a revision implementing the four `poll-iopoll*` modes. In that checkout:
 
 ```sh
 cmake --preset gcc -DSCHED_FLOW_BUILD_URING=ON -DSCHED_FLOW_LIBURING_VERSION=2.15
-cmake --build --preset gcc --target sched-flow-files-test --parallel 2
+cmake --build --preset gcc --target flow-files-test --parallel 2
 ```
 
 From the checkout containing the VM runner:
 
 ```sh
-tests/io/iopoll-vm/run.sh /path/to/poll-checkout/build/gcc/tests/io/sched-flow-files-test
+tests/io/iopoll-vm/run.sh /path/to/poll-checkout/build/gcc/tests/io/flow-files-test
 ```
 
 After the standalone smoke check, the guest runs IOPOLL with minimum-wait
@@ -68,8 +68,8 @@ Build the private DEVICE guest binary and pass it to the same VM runner:
 
 ```sh
 cmake --preset gcc -DSCHED_FLOW_BUILD_URING=ON -DSCHED_FLOW_LIBURING_VERSION=2.15
-cmake --build --preset gcc --target sched-flow-uring-device-guest --parallel 2
-tests/io/iopoll-vm/run.sh --device build/gcc/tests/io/sched-flow-uring-device-guest
+cmake --build --preset gcc --target flow-uring-device-guest --parallel 2
+tests/io/iopoll-vm/run.sh --device build/gcc/tests/io/flow-uring-device-guest
 ```
 
 DEVICE mode boots the guest from the initramfs and attaches only a newly

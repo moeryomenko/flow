@@ -6,10 +6,10 @@ and [migration inventory](execution-v2-inventory.md#remaining-native-dependencie
 for the current public bindings and outstanding integrations.
 
 
-Include `<sched-flow/ext/scope.hpp>` and link `sched_flow::extensions`
-(`find_package(sched-flow CONFIG REQUIRED COMPONENTS extensions)`). The
+Include `<flow/ext/scope.hpp>` and link `flow::extensions`
+(`find_package(flow CONFIG REQUIRED COMPONENTS extensions)`). The
 interface is in `sched_flow::ext` and follows
-[revision 1.1 §8](../../specs/sched_flow.spec.md#8-structured-scopes-and-spawned-work).
+[revision 1.1 §8](../../specs/flow.spec.md#8-structured-scopes-and-spawned-work).
 
 ## Association, cancellation, and join
 

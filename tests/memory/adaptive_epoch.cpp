@@ -2,9 +2,9 @@
 
 #include <array>
 #include <cstdlib>
-#include <sched-flow/hosted.hpp>
-#include <sched-flow/memory/adaptive.hpp>
-#include <sched-flow/detail/native-wait.hpp>
+#include <flow/hosted.hpp>
+#include <flow/memory/adaptive.hpp>
+#include <flow/detail/native-wait.hpp>
 #include <thread>
 
 namespace {

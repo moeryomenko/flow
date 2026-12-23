@@ -2,8 +2,8 @@
 set -euo pipefail
 
 usage() {
-	echo "Usage: $0 [path/to/sched-flow-files-test]"
-	echo "       $0 --device|--device-alt path/to/sched-flow-uring-device-guest"
+	echo "Usage: $0 [path/to/flow-files-test]"
+	echo "       $0 --device|--device-alt path/to/flow-uring-device-guest"
 }
 if [[ ${1:-} == --help ]]; then
 	usage

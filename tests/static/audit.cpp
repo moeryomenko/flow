@@ -22,7 +22,7 @@ std::atomic<unsigned> fail_attempt;
 } // namespace
 
 // GNU linker wrapping covers direct calls from the executable and the
-// installed Sched-Flow archives. Placement operators do not acquire memory.
+// installed Flow archives. Placement operators do not acquire memory.
 #define WRAP(Symbol, Result, Params, Args, Count)                              \
   extern "C" Result __real_##Symbol Params;                                    \
   extern "C" Result __wrap_##Symbol Params {                                   \

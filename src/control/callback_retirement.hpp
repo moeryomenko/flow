@@ -2,7 +2,7 @@
 
 #include "operation_control.hpp"
 
-#include <sched-flow/stop_token.hpp>
+#include <flow/stop_token.hpp>
 
 #include <atomic>
 #include <cstddef>

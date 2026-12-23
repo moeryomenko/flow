@@ -11,11 +11,11 @@ from evaluate import read_json
 
 
 ADAPTERS = {
-    "sched-flow-scan": "scan",
-    "sched-flow-cpu-workloads": "cpu-workloads",
-    "sched-flow-smt-replay": "cpu-workloads",
-    "sched-flow-io-workloads": "io-workloads",
-    "sched-flow-pressure": "pressure-workloads",
+    "flow-scan": "scan",
+    "flow-cpu-workloads": "cpu-workloads",
+    "flow-smt-replay": "cpu-workloads",
+    "flow-io-workloads": "io-workloads",
+    "flow-pressure": "pressure-workloads",
 }
 LIBRARIES = {
     "liburing": "liburing.so.2",
@@ -26,7 +26,7 @@ LIBRARIES = {
     "ld-linux-x86-64.so.2": "ld-linux-x86-64.so.2",
 }
 INTERPRETER = "/lib64/ld-linux-x86-64.so.2"
-PACKAGE = "lib/cmake/sched-flow"
+PACKAGE = "lib/cmake/flow"
 BUILD_RECORD = "build-record.json"
 BUILD_PROFILE = {
     "preset": "gcc",
@@ -37,7 +37,7 @@ BUILD_PROFILE = {
     "testing": False,
 }
 ARCHIVES = tuple(
-    f"lib/libsched-flow-{component}.a"
+    f"lib/libflow-{component}.a"
     for component in ("flow", "hosted", "io", "linux-uring", "memory", "runtime")
 )
 PACKAGE_FILES = ARCHIVES + (f"{PACKAGE}/features.json", f"{PACKAGE}/toolchain.json")
@@ -138,7 +138,7 @@ def validate_package(prefix, profile):
     require(
         features["schema_version"] == 1
         and re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", features["library_version"])
-        and {"sched_flow::runtime", "sched_flow::linux_uring", "sched_flow::cpu"}
+        and {"flow::runtime", "flow::linux_uring", "flow::cpu"}
         <= set(features["targets"]),
         "installed features.json lacks named targets",
     )
@@ -448,7 +448,7 @@ def build_fixture(checkout, output, manifest_sha, liburing, jobs):
             "-DCMAKE_BUILD_TYPE=Release",
             "-DCMAKE_CXX_COMPILER=/usr/bin/g++",
             "-DCMAKE_FIND_USE_PACKAGE_REGISTRY=OFF",
-            f"-Dsched-flow_DIR={prefix / PACKAGE}",
+            f"-Dflow_DIR={prefix / PACKAGE}",
             f"-DSCHED_FLOW_BENCH_BINDING={binding}",
         )
         cmake("--build", build, "--parallel", jobs)

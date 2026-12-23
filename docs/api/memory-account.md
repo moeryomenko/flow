@@ -1,7 +1,7 @@
 # Root retention and reuse-unit leases
 
-Include `<sched-flow/memory.hpp>` and link `sched_flow::memory` from
-`find_package(sched-flow CONFIG REQUIRED COMPONENTS memory)`. The API is in
+Include `<flow/memory.hpp>` and link `flow::memory` from
+`find_package(flow CONFIG REQUIRED COMPONENTS memory)`. The API is in
 `sched_flow::memory`. It implements the root retention and lease primitives
 from the design specification §§13 and 36.1. The installed manifest lists
 these facilities under `partial_modules.MEMORY`. The library and its account

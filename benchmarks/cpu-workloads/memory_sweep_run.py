@@ -488,9 +488,7 @@ def main():
     )
     parser.add_argument("--repetitions", type=int, default=1)
     parser.add_argument("--order-seed", type=int, default=44)
-    parser.add_argument(
-        "--lock", type=Path, default=Path("/tmp/sched-flow-performance.lock")
-    )
+    parser.add_argument("--lock", type=Path, default=Path("/tmp/flow-performance.lock"))
     parser.add_argument("--profiler", type=Path)
     parser.add_argument("--profiler-sha256")
     parser.add_argument("--phase-counters", action="store_true")

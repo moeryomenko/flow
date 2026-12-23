@@ -1,7 +1,7 @@
 #include "../../src/memory/worker_observation.hpp"
 #include "callback_retirement.hpp"
 #include "fabric.hpp"
-#include <sched-flow/hosted.hpp>
+#include <flow/hosted.hpp>
 
 #include <algorithm>
 #include <array>

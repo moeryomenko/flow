@@ -5,8 +5,8 @@
 #include <limits>
 #include <memory>
 #include <new>
-#include <sched-flow/memory/cache_budget.hpp>
-#include <sched-flow/memory/resource.hpp>
+#include <flow/memory/cache_budget.hpp>
+#include <flow/memory/resource.hpp>
 #include <thread>
 #include <utility>
 #include <vector>

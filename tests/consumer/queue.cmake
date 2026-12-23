@@ -5,7 +5,7 @@ function(add_queue_tests prefix source_dir)
   add_executable("${static_target}" "${source_dir}/static-queue.cpp"
                                     "${source_dir}/erased-allocation.cpp")
   foreach(target IN ITEMS "${queue_target}" "${static_target}")
-    target_link_libraries("${target}" PRIVATE sched_flow::extensions)
+    target_link_libraries("${target}" PRIVATE flow::extensions)
     set_target_properties("${target}" PROPERTIES CXX_EXTENSIONS OFF
       CXX_SCAN_FOR_MODULES OFF COMPILE_WARNING_AS_ERROR ON)
     target_compile_options("${target}" PRIVATE

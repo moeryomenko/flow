@@ -23,7 +23,7 @@
 #elif defined(SCHED_FLOW_COMPARE_TCMALLOC)
 #include <gperftools/tcmalloc.h>
 #else
-#include <sched-flow/memory/resource.hpp>
+#include <flow/memory/resource.hpp>
 #endif
 
 namespace {
@@ -46,7 +46,7 @@ struct allocator {
   static void release(void *pointer, std::size_t) { tc_free(pointer); }
   static auto symbol() { return &tc_malloc; }
 #else
-  static constexpr std::string_view name = "sched-flow";
+  static constexpr std::string_view name = "flow";
   sched_flow::memory::scheduler_resource resource;
   void *allocate(std::size_t bytes) {
     return resource.try_allocate(bytes, alignof(std::max_align_t));

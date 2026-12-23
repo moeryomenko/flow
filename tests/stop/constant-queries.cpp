@@ -1,5 +1,5 @@
-#include <sched-flow/stop_token.hpp>
-#include <sched-flow/detail/native-execution.hpp>
+#include <flow/stop_token.hpp>
+#include <flow/detail/native-execution.hpp>
 
 namespace {
 struct no_default_token {

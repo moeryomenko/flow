@@ -67,8 +67,9 @@ function(change expect old new)
   invoke("${expect}" generate "${scratch}/changed.cpp" "${manifest}" "${scratch}/b")
 endfunction()
 
-change("alias ambiguity" [=[[[clang::annotate("sched-flow:after;produce;require_success")]]]=] "")
-change("cyclic dependency" "void produce(" [=[[[clang::annotate("sched-flow:after;consume;require_success")]] void produce(]=])
+change("alias ambiguity" [=[[[clang::annotate(
+    "flow:after;produce;require_success")]]]=] "")
+change("cyclic dependency" "void produce(" [=[[[clang::annotate("flow:after;consume;require_success")]] void produce(]=])
 change("blocking call" "  data[0] = 37;" "  wait_for_io();")
 change("blocking call" "  return data[0];"
   "  return blocking_buffer()[0];")

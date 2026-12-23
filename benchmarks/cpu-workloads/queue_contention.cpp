@@ -1,7 +1,7 @@
 #include "contention_fixture.hpp"
 
-#include <sched-flow/ext/queue.hpp>
-#include <sched-flow/static-connect.hpp>
+#include <flow/ext/queue.hpp>
+#include <flow/static-connect.hpp>
 
 #include <algorithm>
 #include <array>

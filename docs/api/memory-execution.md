@@ -1,8 +1,8 @@
 # Memory execution binding
 
 The C++26 resource helpers are in `flow::execution`. Include
-`<sched-flow/execution/memory.hpp>` and link `sched_flow::execution` and
-`sched_flow::memory`. Use `with_memory_resource(env, resource)` to give the
+`<flow/execution/memory.hpp>` and link `flow::execution` and
+`flow::memory`. Use `with_memory_resource(env, resource)` to give the
 resource and its retained allocator priority over matching properties in
 `env`. Other properties still resolve through the original environment.
 A null handle selects the process default allocator.
@@ -15,7 +15,7 @@ allocator retains a shared reference to the selected resource.
 ## Historical C++23 binding
 
 
-`<sched-flow/memory/execution.hpp>` provides optional resource properties in
+`<flow/memory/execution.hpp>` provides optional resource properties in
 `sched_flow::memory`. `resource_environment` owns a shared resource handle and
 answers both `get_memory_resource` and `get_allocator` with a retaining
 allocator. A null handle selects the process-lifetime default system resource.

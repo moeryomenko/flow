@@ -1,0 +1,82 @@
+@PACKAGE_INIT@
+
+include(CMakeFindDependencyMacro)
+find_dependency(Threads)
+
+include("${CMAKE_CURRENT_LIST_DIR}/flow-targets.cmake")
+
+set(flow_FEATURE_MANIFEST "${CMAKE_CURRENT_LIST_DIR}/features.json")
+set(flow_TOOLCHAIN_MANIFEST "${CMAKE_CURRENT_LIST_DIR}/toolchain.json")
+set(flow_core_FOUND TRUE)
+set(flow_memory_FOUND TRUE)
+set(flow_flow_FOUND TRUE)
+set(flow_io_FOUND TRUE)
+set(flow_hosted_FOUND TRUE)
+set(flow_cpu_FOUND TRUE)
+set(flow_extensions_FOUND TRUE)
+set(flow_bulk_FOUND @bulk_available@)
+if(TARGET flow::try_schedule)
+  set(flow_try_schedule_FOUND TRUE)
+endif()
+
+set(flow_linux_uring_FOUND FALSE)
+set(flow_runtime_FOUND FALSE)
+if(@linux_uring_available@ AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
+  # Resolve the producer's exact liburing dependency pin. The installed manifest
+  # fixes the dependency version; native startup checks live capabilities.
+  find_package(PkgConfig QUIET)
+  if(PkgConfig_FOUND)
+    pkg_check_modules(FlowLiburing QUIET IMPORTED_TARGET
+      "liburing=@SCHED_FLOW_LIBURING_VERSION@")
+    if(FlowLiburing_FOUND)
+      include("${CMAKE_CURRENT_LIST_DIR}/flow-linux-uring-targets.cmake")
+      set(flow_linux_uring_FOUND TRUE)
+      if(TARGET flow::runtime)
+        set(flow_runtime_FOUND TRUE)
+      endif()
+    endif()
+  endif()
+endif()
+if(flow_FIND_REQUIRED_linux_uring AND NOT flow_linux_uring_FOUND)
+  if(@linux_uring_available@)
+    set(flow_NOT_FOUND_MESSAGE
+      "The linux_uring component requires Linux and pkg-config with exactly liburing @SCHED_FLOW_LIBURING_VERSION@.")
+  else()
+    set(flow_NOT_FOUND_MESSAGE "This package has no linux_uring component.")
+  endif()
+endif()
+if(flow_FIND_REQUIRED_runtime AND NOT flow_runtime_FOUND)
+  set(flow_NOT_FOUND_MESSAGE
+    "The runtime component requires a Linux x86-64 build with the linux_uring component and its matching liburing dependency.")
+endif()
+
+set(flow_transport_FOUND FALSE)
+if(@transport_available@ AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
+  find_package(OpenSSL @SCHED_FLOW_TRANSPORT_OPENSSL_VERSION@ EXACT QUIET COMPONENTS SSL)
+  find_package(c-ares @SCHED_FLOW_TRANSPORT_CARES_VERSION@ EXACT QUIET CONFIG)
+  if(OpenSSL_FOUND AND c-ares_FOUND)
+    include("${CMAKE_CURRENT_LIST_DIR}/flow-transport-targets.cmake")
+    set(flow_transport_FOUND TRUE)
+  endif()
+endif()
+if(flow_FIND_REQUIRED_transport AND NOT flow_transport_FOUND)
+  if(@transport_available@)
+    set(flow_NOT_FOUND_MESSAGE
+      "The transport component requires Linux with OpenSSL @SCHED_FLOW_TRANSPORT_OPENSSL_VERSION@ and c-ares @SCHED_FLOW_TRANSPORT_CARES_VERSION@.")
+  else()
+    set(flow_NOT_FOUND_MESSAGE "This package has no transport component.")
+  endif()
+endif()
+
+foreach(execution_component IN ITEMS execution execution_hosted execution_runtime)
+  set(flow_${execution_component}_FOUND FALSE)
+  if(TARGET flow::${execution_component})
+    set(flow_${execution_component}_FOUND TRUE)
+  endif()
+  if(flow_FIND_REQUIRED_${execution_component} AND
+     NOT flow_${execution_component}_FOUND)
+    set(flow_NOT_FOUND_MESSAGE
+      "The installed package does not provide the ${execution_component} component.")
+  endif()
+endforeach()
+check_required_components(flow)

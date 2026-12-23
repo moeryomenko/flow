@@ -1,7 +1,7 @@
 #include "../cpu-workloads/contention_fixture.hpp"
 
-#include <sched-flow/memory/adaptive.hpp>
-#include <sched-flow/memory/cache_budget.hpp>
+#include <flow/memory/adaptive.hpp>
+#include <flow/memory/cache_budget.hpp>
 
 #include <barrier>
 #include <charconv>
