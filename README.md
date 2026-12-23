@@ -25,7 +25,8 @@ See [execution and migration](docs/api/execution.md) and the
 Use CMake 4.4 or newer (the verified 4.4 patch release is 4.4.5), Ninja, and
 a GCC or Clang toolchain with C++23 `std::expected`, exceptions, and RTTI.
 The configure probe also checks the C++23 headers and internal wait probe.
-Some first-party tests and development tools require Python 3.10 or newer.
+The optional PERF-OBS-02 suite and legacy development tools still require
+Python 3.10 or newer.
 
 ```sh
 cmake --preset gcc

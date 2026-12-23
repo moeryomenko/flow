@@ -1,5 +1,4 @@
 option(SCHED_FLOW_TEST_NAMED_URING "Run the named Linux 7.3 io_uring tests" OFF)
-find_package(Python3 3.10 REQUIRED COMPONENTS Interpreter)
 add_subdirectory(native-evidence)
 add_test(NAME flow.ctest-evidence
   COMMAND "${CMAKE_COMMAND}" "-Drunner=$<TARGET_FILE:flow-ctest-evidence>"
