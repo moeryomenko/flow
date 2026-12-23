@@ -103,6 +103,35 @@ class ContextTests(Fixture):
         )
         self.assertIn('-DSCHED_FLOW_REFERENCE_VERSION="installed-package"', flags)
 
+    def test_explicit_header_translation_unit_validation(self):
+        header = Path("private/api.hpp")
+        source = Path("private/api.cpp")
+        tracked = {header, source}
+        known = {"/src/private/api.cpp"}
+        mapping = DRIVER["parse_header_tus"](
+            ["private/api.hpp=private/api.cpp"], tracked, known
+        )
+        self.assertEqual(
+            DRIVER["context_for"](header, known, None, mapping),
+            (["--tu", "/src/private/api.cpp"], None),
+        )
+        for invalid in (
+            "private/api.hpp",
+            "../api.hpp=private/api.cpp",
+            "private/api.hpp=missing.cpp",
+            "private/api.cpp=private/api.cpp",
+        ):
+            with self.subTest(mapping=invalid), self.assertRaises(ValueError):
+                DRIVER["parse_header_tus"]([invalid], tracked, known)
+        with self.assertRaisesRegex(ValueError, "translation unit missing"):
+            DRIVER["parse_header_tus"](
+                ["private/api.hpp=private/api.cpp"], tracked, set()
+            )
+        with self.assertRaises(ValueError):
+            DRIVER["parse_header_tus"](
+                ["private/api.hpp=private/api.cpp"] * 2, tracked, known
+            )
+
     def test_duplicates_and_order(self):
         other = self.root / "other"
         other.mkdir()
@@ -365,6 +394,60 @@ class RealFormatterTests(Fixture):
         self.assertIn(b"using WSL-only", fallback.stderr)
         self.assertIn(b"local fallback enabled", fallback.stdout)
         self.assertEqual(self.source.read_bytes(), protected)
+
+    def test_explicit_header_context_uses_database_flags(self):
+        self.provision(self.root)
+        header = self.root / "example.hpp"
+        header.write_bytes(
+            b"#if FEATURE != 1\n#error missing feature\n#endif\nint example();\n"
+        )
+        subprocess.run(["git", "-C", self.root, "add", "example.hpp"], check=True)
+        self.source.write_bytes(b'#include "example.hpp"\n')
+        self.write_database(
+            [dict(self.entry, arguments=[*self.entry["arguments"], "-DFEATURE=1"])]
+        )
+        command = [
+            sys.executable,
+            "-B",
+            "tools/format-source.py",
+            "check",
+            "example.hpp",
+            "--build-dir",
+            "build",
+            "--formatter",
+            str(Path(FORMATTER).resolve()),
+        ]
+        without_context = subprocess.run(
+            command, cwd=self.root, capture_output=True, timeout=120
+        )
+        self.assert_status(without_context, 2)
+        result = subprocess.run(
+            [*command, "--header-tu", "example.hpp=example.cpp"],
+            cwd=self.root,
+            capture_output=True,
+            timeout=120,
+        )
+        self.assert_status(result, 0)
+        self.assertNotIn(b"using WSL-only", result.stderr)
+        shutil.copyfile(
+            ROOT / "tools/pre-commit-format.py",
+            self.root / "tools/pre-commit-format.py",
+        )
+        subprocess.run(["git", "-C", self.root, "add", "example.cpp"], check=True)
+        environment = dict(
+            os.environ,
+            SCHED_FLOW_FORMATTER=str(Path(FORMATTER).resolve()),
+            SCHED_FLOW_FORMAT_BUILD_DIRS='["build"]',
+            SCHED_FLOW_FORMAT_HEADER_TUS='["example.hpp=example.cpp"]',
+        )
+        hook = subprocess.run(
+            [sys.executable, "-B", "tools/pre-commit-format.py"],
+            cwd=self.root,
+            env=environment,
+            capture_output=True,
+            timeout=120,
+        )
+        self.assert_status(hook, 0)
 
     def test_header_context_with_generated_header_and_macro(self):
         self.provision(self.root)

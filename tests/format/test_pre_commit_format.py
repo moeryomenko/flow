@@ -1,4 +1,5 @@
 import importlib.util
+import os
 from pathlib import Path
 import subprocess
 import unittest
@@ -41,6 +42,36 @@ class PreCommitFormatTests(unittest.TestCase):
             find_black.assert_not_called()
             with patch("sys.stderr"):
                 self.assertEqual(hook.check_python([Path("script.py")]), 2)
+
+    def test_context_options_are_forwarded_to_strict_driver(self):
+        environment = {
+            "SCHED_FLOW_FORMATTER": "/pinned/formatter",
+            "SCHED_FLOW_FORMAT_BUILD_DIRS": '["build/format", "build/bench"]',
+            "SCHED_FLOW_FORMAT_HEADER_TUS": '["private/api.hpp=private/api.cpp"]',
+        }
+        with (
+            patch.dict(os.environ, environment, clear=True),
+            patch.object(hook, "changed_paths", return_value=[]),
+            patch.object(hook.subprocess, "call", return_value=0) as call,
+        ):
+            self.assertEqual(hook.check_c_cpp([Path("private/api.hpp")]), 0)
+        command = call.call_args.args[0]
+        self.assertIn("--build-dir", command)
+        self.assertIn("build/bench", command)
+        self.assertIn("--header-tu", command)
+        self.assertIn("private/api.hpp=private/api.cpp", command)
+        self.assertNotIn("--allow-wsl-only", command)
+
+    def test_invalid_context_environment_fails(self):
+        for value in ("invalid", "{}", '["ok", 1]', '[""]'):
+            with (
+                self.subTest(value=value),
+                patch.dict(
+                    os.environ, {"SCHED_FLOW_FORMAT_BUILD_DIRS": value}, clear=True
+                ),
+                self.assertRaises(ValueError),
+            ):
+                hook.context_options()
 
     def test_mixed_commit_routes_paths_to_each_formatter(self):
         with (

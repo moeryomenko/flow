@@ -66,8 +66,33 @@ def tracked_inputs(root):
     return sorted({Path(os.fsdecode(path)) for path in tracked.split(b"\0") if path})
 
 
-def context_for(path, known, recipe):
+def parse_header_tus(mappings, tracked, known):
+    header_tus = {}
+    for mapping in mappings or []:
+        header, separator, tu = mapping.partition("=")
+        header, tu = Path(header), Path(tu)
+        if (
+            not separator
+            or header not in tracked
+            or header.suffix not in {".h", ".hpp"}
+            or tu not in tracked
+            or tu.suffix not in {".c", ".cpp"}
+            or header in header_tus
+        ):
+            raise ValueError(f"invalid header translation unit mapping: {mapping}")
+        if str(VIRTUAL_ROOT / tu) not in known:
+            raise ValueError(f"{header}: translation unit missing: {tu}")
+        header_tus[header] = tu
+    return header_tus
+
+
+def context_for(path, known, recipe, header_tus=None):
     file = str(VIRTUAL_ROOT / path)
+    if header_tus and path in header_tus:
+        tu = str(VIRTUAL_ROOT / header_tus[path])
+        if tu not in known:
+            raise ValueError(f"{path}: translation unit missing: {tu}")
+        return ["--tu", tu], None
     if file in known:
         return [], None
     if path == Path("include/flow/detail/native-execution.hpp") or (
@@ -330,7 +355,10 @@ def format_tree(args, root, journal=None):
         base[1:1] = ["--ro-bind", str(database), "/database"]
         verify_version(base, manifest)
         known = {entry["file"] for entry in entries}
-        contexts = {path: context_for(path, known, recipe) for path in paths}
+        header_tus = parse_header_tus(args.header_tu, tracked, known)
+        contexts = {
+            path: context_for(path, known, recipe, header_tus) for path in paths
+        }
         originals = {path: (snapshot.destination / path).read_bytes() for path in paths}
         with ThreadPoolExecutor(max_workers=args.jobs) as pool:
             results = format_pass(pool, base, paths, contexts, originals, args)
@@ -406,6 +434,12 @@ def main():
     )
     parser.add_argument("--build-dir", action="append", type=Path)
     parser.add_argument("--recipe-include", type=Path)
+    parser.add_argument(
+        "--header-tu",
+        action="append",
+        metavar="HEADER=SOURCE",
+        help="use a tracked translation unit's database context for a header",
+    )
     parser.add_argument("--jobs", type=int, default=2)
     parser.add_argument(
         "--timeout", type=int, default=120, help="seconds per formatter invocation"
@@ -422,6 +456,7 @@ def main():
         args.paths
         or args.build_dir
         or args.recipe_include
+        or args.header_tu
         or args.allow_wsl_only
         or args.formatter
     ):

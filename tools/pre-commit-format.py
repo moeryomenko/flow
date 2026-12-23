@@ -1,7 +1,12 @@
 #!/usr/bin/env python3
-"""Check staged C, C++, and Python formatting."""
+"""Check staged C, C++, and Python formatting.
+
+Optional JSON arrays SCHED_FLOW_FORMAT_BUILD_DIRS and
+SCHED_FLOW_FORMAT_HEADER_TUS pass strict driver compilation contexts.
+"""
 
 from importlib.util import find_spec
+import json
 import os
 from pathlib import Path
 import subprocess
@@ -57,6 +62,25 @@ def check_python(paths):
     return 0
 
 
+def context_options():
+    options = []
+    for name, flag in (
+        ("SCHED_FLOW_FORMAT_BUILD_DIRS", "--build-dir"),
+        ("SCHED_FLOW_FORMAT_HEADER_TUS", "--header-tu"),
+    ):
+        raw = os.environ.get(name)
+        if raw is None:
+            continue
+        values = json.loads(raw)
+        if not isinstance(values, list) or any(
+            not isinstance(value, str) or not value for value in values
+        ):
+            raise ValueError(f"{name} must be a JSON array of nonempty strings")
+        for value in values:
+            options.extend((flag, value))
+    return options
+
+
 def check_c_cpp(staged):
     if not staged:
         return 0
@@ -97,6 +121,7 @@ def check_c_cpp(staged):
             "check",
             "--formatter",
             formatter,
+            *context_options(),
             *(f"./{path}" for path in staged),
         ]
     )
@@ -112,6 +137,6 @@ def main():
 if __name__ == "__main__":
     try:
         sys.exit(main())
-    except (OSError, subprocess.SubprocessError) as error:
+    except (OSError, ValueError, subprocess.SubprocessError) as error:
         print(f"format pre-commit: {error}", file=sys.stderr)
         sys.exit(2)
