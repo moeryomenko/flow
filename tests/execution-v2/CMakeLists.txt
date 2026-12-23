@@ -159,6 +159,11 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND
   set(profile_dso_variants portable portable2)
   if(profile_packs_probe)
     list(APPEND profile_dso_variants compat)
+    add_executable(flow-profile-dso-mismatch-check profile-dso/mismatch.cpp)
+    target_compile_features(flow-profile-dso-mismatch-check PRIVATE cxx_std_23)
+    target_include_directories(flow-profile-dso-mismatch-check SYSTEM PRIVATE "${BOOST_UT_INCLUDE_DIR}")
+    set_target_properties(flow-profile-dso-mismatch-check PROPERTIES
+      CXX_EXTENSIONS OFF CXX_SCAN_FOR_MODULES OFF COMPILE_WARNING_AS_ERROR ON)
   endif()
   foreach(profile IN LISTS profile_dso_variants)
     add_library(flow-profile-dso-${profile} SHARED
@@ -219,7 +224,7 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND
     if(profile_packs_probe)
       add_dependencies(flow-profile-dso-late flow-profile-dso-compat)
       add_test(NAME flow.execution.profile-dso-${mode}-mismatch
-        COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/profile-dso/mismatch.py"
+        COMMAND flow-profile-dso-mismatch-check
           $<TARGET_FILE:flow-profile-dso-late> ${mode}
           $<TARGET_FILE:flow-profile-dso-portable>
           $<TARGET_FILE:flow-profile-dso-compat>)
@@ -229,7 +234,7 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND
   endforeach()
   if(profile_packs_probe)
     add_test(NAME flow.execution.profile-dso-mismatch
-      COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/profile-dso/mismatch.py"
+      COMMAND flow-profile-dso-mismatch-check
         $<TARGET_FILE:flow-profile-dso-test>)
     set_tests_properties(flow.execution.profile-dso-mismatch
       PROPERTIES LABELS integration TIMEOUT 15)
