@@ -1,5 +1,7 @@
 #include <flow/stop_token.hpp>
 
+#include <boost/ut.hpp>
+
 #include <atomic>
 #include <chrono>
 #include <cstdlib>
@@ -75,11 +77,7 @@ constinit sf::inplace_stop_source constant_initialized_source;
 constexpr auto constant_token = constant_initialized_source.get_token();
 static_assert(constant_token != sf::inplace_stop_token{});
 
-void check(bool condition) {
-  if (!condition) {
-    std::abort();
-  }
-}
+using boost::ut::expect;
 
 void token_and_callback_lifecycle() {
   sf::inplace_stop_source source;
@@ -89,16 +87,16 @@ void token_and_callback_lifecycle() {
   sf::inplace_stop_token empty;
 
   auto token = source.get_token();
-  check(source.stop_possible() && !source.stop_requested());
+  expect(source.stop_possible() && !source.stop_requested());
 
-  check(token.stop_possible() && !token.stop_requested());
+  expect(token.stop_possible() && !token.stop_requested());
 
-  check(!empty.stop_possible() && !empty.stop_requested());
+  expect(!empty.stop_possible() && !empty.stop_requested());
 
-  check(token != other.get_token());
+  expect(token != other.get_token());
   empty.swap(token);
-  check(token == sf::inplace_stop_token{} && empty == source.get_token());
-  check(sf::get_stop_token(env{empty}) == empty);
+  expect(token == sf::inplace_stop_token{} && empty == source.get_token());
+  expect(sf::get_stop_token(env{empty}) == empty);
 
   int calls = 0;
   const sf::stop_callback_for_t<sf::never_stop_token, callback> never(
@@ -109,19 +107,22 @@ void token_and_callback_lifecycle() {
   }
 
   const sf::inplace_stop_callback registered(empty, callback{calls});
-  check(calls == 0);
-  check(source.request_stop() && calls == 1);
-  check(source.stop_requested() && empty.stop_requested() &&
-        empty.stop_possible());
-  check(!source.request_stop() && calls == 1);
+  expect(calls == 0);
+  expect(source.request_stop() && calls == 1);
+  expect(source.stop_requested() && empty.stop_requested() &&
+         empty.stop_possible());
+  expect(!source.request_stop() && calls == 1);
 
   const auto registering_thread = std::this_thread::get_id();
+  bool ran_on_registering_thread = false;
   const sf::inplace_stop_callback late(empty, [&] {
-    check(std::this_thread::get_id() == registering_thread);
+    ran_on_registering_thread =
+        std::this_thread::get_id() == registering_thread;
 
     ++calls;
   });
-  check(calls == 2);
+  expect(calls == 2);
+  expect(ran_on_registering_thread);
 }
 
 void reentrant_self_removal() {
@@ -129,6 +130,8 @@ void reentrant_self_removal() {
   const auto token = source.get_token();
 
   int calls = 0;
+  bool nested_stop_result = true;
+  bool nested_called = false;
 
   struct remove_self;
 
@@ -142,32 +145,38 @@ void reentrant_self_removal() {
 
       owner.reset();
 
-      check(!stop.request_stop());
+      nested_stop_result = stop.request_stop();
       const sf::inplace_stop_callback nested(stop.get_token(), callback{count});
 
-      check(count == 1);
+      nested_called = count == 1;
     }
 
     std::unique_ptr<registration> &slot;
     sf::inplace_stop_source &source;
     int &calls;
+    bool &nested_stop_result;
+    bool &nested_called;
   };
 
   std::unique_ptr<registration> slot;
-  slot =
-      std::make_unique<registration>(token, remove_self{slot, source, calls});
-  check(source.request_stop() && !slot && calls == 1);
+  slot = std::make_unique<registration>(
+      token,
+      remove_self{slot, source, calls, nested_stop_result, nested_called});
+  expect(source.request_stop() && !slot && calls == 1);
+  expect(!nested_stop_result);
+  expect(nested_called);
 }
 
 void immediate_callback_outlives_source() {
   int calls = 0;
 
-  std::optional<sf::inplace_stop_callback<callback>> late;
+  std::unique_ptr<sf::inplace_stop_callback<callback>> late;
   {
     sf::inplace_stop_source source;
-    check(source.request_stop());
-    late.emplace(source.get_token(), callback{calls});
-    check(calls == 1);
+    expect(source.request_stop());
+    late = std::make_unique<sf::inplace_stop_callback<callback>>(
+        source.get_token(), callback{calls});
+    expect(calls == 1);
   }
 
   late.reset();
@@ -185,7 +194,7 @@ void failed_callable_construction_does_not_register() {
     caught = true;
   }
 
-  check(caught && source.request_stop());
+  expect(caught && source.request_stop());
 }
 #endif
 
@@ -224,13 +233,14 @@ void concurrent_retirement() {
   std::optional<sf::inplace_stop_callback<decltype(second)>> second_slot(
       std::in_place, token, second);
 
-  std::thread requester([&] { check(source.request_stop()); });
+  bool requested = false;
+  std::thread requester([&] { requested = source.request_stop(); });
 
   invoked.wait();
 
   const int running = selected.load(std::memory_order_relaxed);
 
-  check(token.stop_requested() && !source.request_stop());
+  expect(token.stop_requested() && !source.request_stop());
 
   if (running == 1) {
     second_slot.reset();
@@ -241,6 +251,7 @@ void concurrent_retirement() {
   std::latch retiring(1);
 
   std::binary_semaphore retired(0);
+  bool observed_publication = false;
   std::thread retire([&] {
     retiring.count_down();
 
@@ -252,11 +263,11 @@ void concurrent_retirement() {
 
     retired.release();
 
-    check(published == 42);
+    observed_publication = published == 42;
   });
   retiring.wait();
 
-  check(!retired.try_acquire_for(std::chrono::milliseconds(20)));
+  expect(!retired.try_acquire_for(std::chrono::milliseconds(20)));
 
   release.count_down();
 
@@ -264,7 +275,9 @@ void concurrent_retirement() {
 
   requester.join();
 
-  check(selected.load(std::memory_order_relaxed) == running);
+  expect(requested);
+  expect(observed_publication);
+  expect(selected.load(std::memory_order_relaxed) == running);
 }
 
 void registration_races_stop() {
@@ -291,9 +304,9 @@ void registration_races_stop() {
 
     requester.join();
 
-    check(winner.load(std::memory_order_relaxed) != main_won);
+    expect(winner.load(std::memory_order_relaxed) != main_won);
 
-    check(calls == 1);
+    expect(calls == 1);
   }
 }
 
@@ -302,19 +315,21 @@ void observes_request_publication() {
   const auto token = source.get_token();
 
   int published = 0;
+  bool requested = false;
   std::thread requester([&] {
     published = 42;
 
-    check(source.request_stop());
+    requested = source.request_stop();
   });
 
   while (!token.stop_requested()) {
     std::this_thread::yield();
   }
 
-  check(published == 42);
+  expect(published == 42);
 
   requester.join();
+  expect(requested);
 }
 
 void completed_retirement_ignores_next_callback() {
@@ -343,7 +358,8 @@ void completed_retirement_ignores_next_callback() {
   std::optional<sf::inplace_stop_callback<decltype(notify_two)>> two(
       std::in_place, token, notify_two);
 
-  std::thread requester([&] { check(source.request_stop()); });
+  bool requested = false;
+  std::thread requester([&] { requested = source.request_stop(); });
 
   second_invoked.wait();
 
@@ -356,24 +372,27 @@ void completed_retirement_ignores_next_callback() {
   retired.count_down();
 
   requester.join();
+  expect(requested);
 }
 
 } // namespace
 
-int main() {
-  token_and_callback_lifecycle();
-
-  reentrant_self_removal();
-
-  immediate_callback_outlives_source();
+int main(int argc, const char **argv) {
+  using namespace boost::ut;
+  [[maybe_unused]] suite stop = [] {
+    "stop/token and callback lifecycle"_test = token_and_callback_lifecycle;
+    "stop/reentrant self removal"_test = reentrant_self_removal;
+    "stop/immediate callback outlives source"_test =
+        immediate_callback_outlives_source;
 #if defined(__cpp_exceptions)
-  failed_callable_construction_does_not_register();
+    "stop/failed callable construction does not register"_test =
+        failed_callable_construction_does_not_register;
 #endif
-  concurrent_retirement();
-
-  registration_races_stop();
-
-  observes_request_publication();
-
-  completed_retirement_ignores_next_callback();
+    "stop/concurrent retirement"_test = concurrent_retirement;
+    "stop/registration races stop"_test = registration_races_stop;
+    "stop/request publication"_test = observes_request_publication;
+    "stop/completed retirement ignores next callback"_test =
+        completed_retirement_ignores_next_callback;
+  };
+  return cfg<override>.run({.argc = argc, .argv = argv});
 }

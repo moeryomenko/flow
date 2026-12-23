@@ -1,5 +1,8 @@
 add_executable(flow-stop-test stop.cpp)
 target_link_libraries(flow-stop-test PRIVATE flow::core)
+set(FLOW_UT_INCLUDE "" CACHE PATH "Directory containing the pinned boost/ut.hpp")
+find_path(flow_stop_ut_include boost/ut.hpp HINTS "${FLOW_UT_INCLUDE}" REQUIRED)
+target_include_directories(flow-stop-test SYSTEM PRIVATE "${flow_stop_ut_include}")
 set_target_properties(flow-stop-test PROPERTIES
   CXX_EXTENSIONS OFF
   CXX_SCAN_FOR_MODULES OFF
