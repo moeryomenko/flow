@@ -1,5 +1,7 @@
 #include "callback_retirement.hpp"
 
+#include <boost/ut.hpp>
+
 #include <array>
 #include <atomic>
 #include <barrier>
@@ -29,11 +31,7 @@ using sched_flow::control::stop_notification;
   std::abort();
 }
 
-void check(bool condition,
-           std::source_location where = std::source_location::current()) {
-  if (!condition)
-    fail(where);
-}
+using boost::ut::expect;
 
 template <class T>
 T &require(std::optional<T> &value,
@@ -123,9 +121,12 @@ void paused_callback(bool reject_publication) {
                          stop_notification{&probe, &callback_probe::invoke});
 
   // The stop caller independently owns the source until request_stop returns.
-  std::jthread stopper([source = f.source] { check(source->request_stop()); });
+  bool stop_requested = false;
+  std::jthread stopper([source = f.source, &stop_requested] {
+    stop_requested = source->request_stop();
+  });
   probe.entered.wait();
-  check(!service.try_reserve());
+  expect(!service.try_reserve());
 
   // Keep the management worker and its only pending slot occupied throughout
   // teardown. This pending slot and the application queue have no role in RET.
@@ -138,16 +139,16 @@ void paused_callback(bool reject_publication) {
   management_busy.wait();
   operation management_queue{1};
   auto management_entry = management_queue.control.try_publish();
-  check(management_entry.status() == admission::accepted);
-  check(management_queue.control.try_publish().status() == admission::full);
+  expect(management_entry.status() == admission::accepted);
+  expect(management_queue.control.try_publish().status() == admission::full);
   operation application_queue{1};
   auto queued = application_queue.control.try_publish();
-  check(queued.status() == admission::accepted);
-  check(application_queue.control.try_publish().status() == admission::full);
+  expect(queued.status() == admission::accepted);
+  expect(application_queue.control.try_publish().status() == admission::full);
 
   auto publish = f.control.try_publish();
-  check(publish.status() ==
-        (reject_publication ? admission::full : admission::accepted));
+  expect(publish.status() ==
+         (reject_publication ? admission::full : admission::accepted));
   std::move(publish).retire();
   f.control.seal();
   auto drain = f.control.try_take_drain();
@@ -155,11 +156,11 @@ void paused_callback(bool reject_publication) {
 
   // This owner continues while a separate lane is inside deregistration.
   probe.deregistering.wait();
-  check(!service.try_reserve());
-  check(!f.control.try_take_finalizer() && f.finalizer_wakes == 0);
-  check(application_queue.control.try_publish().status() == admission::full);
-  check(management_queue.control.try_publish().status() == admission::full);
-  check(f.source && f.deliveries == 0);
+  expect(!service.try_reserve());
+  expect(!f.control.try_take_finalizer() && f.finalizer_wakes == 0);
+  expect(application_queue.control.try_publish().status() == admission::full);
+  expect(management_queue.control.try_publish().status() == admission::full);
+  expect(f.source && f.deliveries == 0);
 
   operation unrelated;
   unrelated.control.seal();
@@ -167,24 +168,28 @@ void paused_callback(bool reject_publication) {
   std::move(require(unrelated_drain)).complete();
   auto unrelated_terminal = unrelated.control.try_take_finalizer();
   std::move(require(unrelated_terminal)).deliver();
-  check(unrelated.deliveries == 1 && f.deliveries == 0);
+  expect(unrelated.deliveries == 1 && f.deliveries == 0);
 
   probe.resume.count_down();
   f.finalizer_wakes.wait(0, std::memory_order_acquire);
   auto terminal = f.control.try_take_finalizer();
-  check(probe.returned && probe.destroyed);
-  check(service.try_reserve().has_value());
+  expect(probe.returned && probe.destroyed);
+  expect(service.try_reserve().has_value());
   std::move(require(terminal)).deliver();
-  check(f.deliveries == 1 && !f.source && !f.control.try_take_finalizer());
+  expect(f.deliveries == 1 && !f.source && !f.control.try_take_finalizer());
   release_management.count_down();
+  stopper.join();
+  management.join();
+  expect(stop_requested);
 }
 
 void immediate_stop_and_unused_capacity() {
   operation f{1};
   unsigned notifications{};
   service_type service{1};
-  check(service.try_reserve().has_value()); // unused reservation returns credit
-  check(f.source->request_stop());
+  expect(
+      service.try_reserve().has_value()); // unused reservation returns credit
+  expect(f.source->request_stop());
   auto retirement = service.try_reserve();
   require(retirement)
       .register_callback(
@@ -192,14 +197,14 @@ void immediate_stop_and_unused_capacity() {
           stop_notification{&notifications, +[](void *context) noexcept {
                               ++*static_cast<unsigned *>(context);
                             }});
-  check(notifications == 1);
+  expect(notifications == 1);
   f.control.seal();
   auto drain = f.control.try_take_drain();
   std::move(require(retirement)).retire(std::move(require(drain)));
   f.finalizer_wakes.wait(0, std::memory_order_acquire);
   auto terminal = f.control.try_take_finalizer();
   std::move(require(terminal)).deliver();
-  check(notifications == 1 && f.deliveries == 1);
+  expect(notifications == 1 && f.deliveries == 1);
 }
 
 void concurrent_retirement_of_pending_callbacks() {
@@ -208,13 +213,17 @@ void concurrent_retirement_of_pending_callbacks() {
   service_type service{count};
   std::barrier start{static_cast<std::ptrdiff_t>(count + 1)};
   std::array<std::jthread, count> owners;
+  std::atomic<bool> unexpected_callback{false};
   for (std::size_t i = 0; i < count; ++i) {
     auto retirement = service.try_reserve();
     auto &f = operations[i];
     require(retirement)
         .register_callback(
             f.source->get_token(),
-            stop_notification{nullptr, +[](void *) noexcept { check(false); }});
+            stop_notification{
+                &unexpected_callback, +[](void *context) noexcept {
+                  static_cast<std::atomic<bool> *>(context)->store(true);
+                }});
     owners[i] = std::jthread(
         [&f, &start, retirement = std::move(require(retirement))]() mutable {
           start.arrive_and_wait();
@@ -223,17 +232,20 @@ void concurrent_retirement_of_pending_callbacks() {
           std::move(retirement).retire(std::move(require(drain)));
         });
   }
-  check(!service.try_reserve());
+  expect(!service.try_reserve());
   start.arrive_and_wait();
   for (auto &f : operations) {
     f.finalizer_wakes.wait(0, std::memory_order_acquire);
     auto terminal = f.control.try_take_finalizer();
     // Request on a formerly registered source before releasing its last owner.
     // A surviving registration would invoke the failure thunk.
-    check(f.source->request_stop());
+    expect(f.source->request_stop());
     std::move(require(terminal)).deliver();
-    check(f.deliveries == 1 && f.finalizer_wakes == 1 && !f.source);
+    expect(f.deliveries == 1 && f.finalizer_wakes == 1 && !f.source);
   }
+  for (auto &owner : owners)
+    owner.join();
+  expect(!unexpected_callback.load());
 }
 
 void external_driver_notifications() {
@@ -241,8 +253,11 @@ void external_driver_notifications() {
   service_type::static_backing backing;
   service_type service{backing};
   auto retirement = service.try_reserve();
-  const stop_notification notify{nullptr,
-                                 +[](void *) noexcept { check(false); }};
+  std::atomic<bool> unexpected_callback{false};
+  const stop_notification notify{
+      &unexpected_callback, +[](void *context) noexcept {
+        static_cast<std::atomic<bool> *>(context)->store(true);
+      }};
   require(retirement).register_callback(f.source->get_token(), notify);
 
   f.control.seal();
@@ -250,30 +265,46 @@ void external_driver_notifications() {
   std::move(require(retirement)).retire(std::move(require(drain)));
 
   std::latch idle{1};
+  bool drove_work = false;
+  bool drove_extra = false;
   std::jthread driver([&] {
     service.wait_for_work();
-    check(service.drive_one());
-    check(!service.drive_one());
+    drove_work = service.drive_one();
+    drove_extra = service.drive_one();
     idle.count_down();
     service.wait_for_work();
   });
   idle.wait();
   service.wake_driver();
   driver.join();
+  expect(drove_work);
+  expect(!drove_extra);
 
-  check(f.finalizer_wakes == 1 && f.source->request_stop());
+  expect(f.finalizer_wakes == 1 && f.source->request_stop());
   auto terminal = f.control.try_take_finalizer();
   std::move(require(terminal)).deliver();
-  check(f.deliveries == 1);
+  expect(f.deliveries == 1);
 }
 
 } // namespace
 
-int main() {
-  paused_callback(false);
-  paused_callback(true);
-  immediate_stop_and_unused_capacity();
-  external_driver_notifications();
-  for (unsigned round = 0; round < 32; ++round)
-    concurrent_retirement_of_pending_callbacks();
+int main(int argc, const char **argv) {
+  using namespace boost::ut;
+  [[maybe_unused]] suite retirement = [] {
+    "control/paused callback with accepted publication"_test = [] {
+      paused_callback(false);
+    };
+    "control/paused callback with rejected publication"_test = [] {
+      paused_callback(true);
+    };
+    "control/immediate stop and unused capacity"_test =
+        immediate_stop_and_unused_capacity;
+    "control/external driver notifications"_test =
+        external_driver_notifications;
+    "control/concurrent retirement of pending callbacks"_test = [] {
+      for (unsigned round = 0; round < 32; ++round)
+        concurrent_retirement_of_pending_callbacks();
+    };
+  };
+  return cfg<override>.run({.argc = argc, .argv = argv});
 }
