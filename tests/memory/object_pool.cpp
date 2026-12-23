@@ -1,5 +1,7 @@
 #include <flow/memory/object_pool.hpp>
 
+#include <boost/ut.hpp>
+
 #include <cstdint>
 #include <cstdlib>
 #include <stdexcept>
@@ -14,6 +16,7 @@ void check(bool condition) {
 struct bounded_resource : mem::memory_resource {
   alignas(128) std::byte storage[128]{};
   bool occupied = false;
+  bool deallocations_valid = true;
   void *try_allocate(std::size_t size, std::size_t alignment,
                      mem::allocation_properties = {}) noexcept override {
     if (occupied || size > sizeof(storage) || alignment > 128)
@@ -24,7 +27,8 @@ struct bounded_resource : mem::memory_resource {
     return storage;
   }
   void deallocate(void *pointer, std::size_t, std::size_t) noexcept override {
-    check(pointer == storage && occupied);
+    deallocations_valid = deallocations_valid && pointer == storage && occupied;
+    check(deallocations_valid);
     occupied = false;
   }
   bool is_equal(mem::memory_resource const &other) const noexcept override {
@@ -42,17 +46,22 @@ struct throwing {
   throwing() { throw std::runtime_error("construction"); }
 };
 
-int main() {
+void verify(bool condition) {
+  boost::ut::expect(condition);
+  check(condition);
+}
+
+void object_pool_lifecycle() {
   bounded_resource resource;
   mem::object_pool<item> pool(resource);
 
   bool alive = false;
   auto *value = pool.try_create(alive);
-  check(value && alive && reinterpret_cast<std::uintptr_t>(value) % 128 == 0);
-  check(pool.try_create(alive) == nullptr);
+  verify(value && alive && reinterpret_cast<std::uintptr_t>(value) % 128 == 0);
+  verify(pool.try_create(alive) == nullptr);
   pool.destroy(value);
 
-  check(!alive && !resource.occupied);
+  verify(!alive && !resource.occupied);
 
   pool.destroy(nullptr);
 
@@ -60,12 +69,22 @@ int main() {
   try {
     (void)throwing_pool.try_create();
 
-    check(false);
+    verify(false);
   } catch (std::runtime_error const &) {
-    check(!resource.occupied);
+    verify(!resource.occupied);
   }
 
   value = pool.try_create(alive);
-  check(value && alive);
+  verify(value && alive);
   pool.destroy(value);
+  verify(resource.deallocations_valid);
+}
+
+int main(int argc, const char **argv) {
+  using namespace boost::ut;
+  [[maybe_unused]] suite objects = [] {
+    "object pool/capacity and construction failure"_test =
+        object_pool_lifecycle;
+  };
+  return cfg<override>.run({.argc = argc, .argv = argv});
 }

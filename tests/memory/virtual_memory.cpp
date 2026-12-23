@@ -1,5 +1,7 @@
 #include "../../src/memory/linux/virtual_memory.hpp"
 
+#include <boost/ut.hpp>
+
 #include <cerrno>
 #include <cstdint>
 #include <cstdlib>
@@ -13,6 +15,7 @@ using sched_flow::memory::linux_vm::advice_result;
 using sched_flow::memory::linux_vm::reservation;
 
 void require(bool condition) {
+  boost::ut::expect(condition);
   if (!condition)
     std::abort();
 }
@@ -22,7 +25,7 @@ auto unsupported(void *, std::size_t, int) -> int {
   return -1;
 }
 
-int main() {
+void rejected_reservations() {
   auto const page = static_cast<std::size_t>(sysconf(_SC_PAGESIZE));
   require(page != 0);
   require(!reservation::reserve(0, page));
@@ -34,7 +37,11 @@ int main() {
   auto failed = reservation::reserve(
       std::numeric_limits<std::size_t>::max() / 2 / page * page, page);
   require(!failed);
+}
 
+void mapping_lifecycle() {
+  auto const page = static_cast<std::size_t>(sysconf(_SC_PAGESIZE));
+  require(page != 0);
   auto created = reservation::reserve(page * 2, page * 512);
   require(created.has_value());
   auto mapping = std::move(*created);
@@ -77,4 +84,13 @@ int main() {
 
   unsigned char resident{};
   require(mincore(bytes.data(), page, &resident) == -1);
+}
+
+int main(int argc, const char **argv) {
+  using namespace boost::ut;
+  [[maybe_unused]] suite virtual_memory = [] {
+    "virtual memory/reject invalid reservations"_test = rejected_reservations;
+    "virtual memory/protect advise and release"_test = mapping_lifecycle;
+  };
+  return cfg<override>.run({.argc = argc, .argv = argv});
 }

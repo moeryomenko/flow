@@ -68,6 +68,7 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
 
   add_executable(flow-linux-vm-test virtual_memory.cpp)
   target_link_libraries(flow-linux-vm-test PRIVATE flow::memory)
+  target_include_directories(flow-linux-vm-test SYSTEM PRIVATE "${BOOST_UT_INCLUDE_DIR}")
   set_target_properties(flow-linux-vm-test PROPERTIES
     CXX_EXTENSIONS OFF CXX_SCAN_FOR_MODULES OFF COMPILE_WARNING_AS_ERROR ON)
   target_compile_options(flow-linux-vm-test PRIVATE
@@ -112,6 +113,7 @@ endif()
 
 add_executable(flow-region-test region.cpp)
 target_link_libraries(flow-region-test PRIVATE flow::memory)
+target_include_directories(flow-region-test SYSTEM PRIVATE "${BOOST_UT_INCLUDE_DIR}")
 set_target_properties(flow-region-test PROPERTIES CXX_EXTENSIONS OFF CXX_SCAN_FOR_MODULES OFF)
 add_test(NAME flow.region COMMAND flow-region-test)
 set_tests_properties(flow.region PROPERTIES LABELS unit TIMEOUT 20)
@@ -125,6 +127,7 @@ set_tests_properties(flow.vector PROPERTIES LABELS unit TIMEOUT 20)
 
 add_executable(flow-object-pool-test object_pool.cpp)
 target_link_libraries(flow-object-pool-test PRIVATE flow::memory)
+target_include_directories(flow-object-pool-test SYSTEM PRIVATE "${BOOST_UT_INCLUDE_DIR}")
 set_target_properties(flow-object-pool-test PROPERTIES CXX_EXTENSIONS OFF CXX_SCAN_FOR_MODULES OFF)
 add_test(NAME flow.object-pool COMMAND flow-object-pool-test)
 set_tests_properties(flow.object-pool PROPERTIES LABELS unit TIMEOUT 20)

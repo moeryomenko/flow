@@ -1,9 +1,13 @@
+#include <boost/ut.hpp>
+
 #include <array>
 #include <cstdlib>
 #include <flow/memory/region.hpp>
 #define CHECK(x)                                                               \
   do {                                                                         \
-    if (!(x))                                                                  \
+    const bool result = static_cast<bool>(x);                                  \
+    boost::ut::expect(result);                                                 \
+    if (!result)                                                               \
       std::abort();                                                            \
   } while (false)
 #include <cstdint>
@@ -12,7 +16,7 @@
 #include <utility>
 using sched_flow::memory::flow_resource;
 using sched_flow::memory::scratch_resource;
-int main() {
+void scratch_lifecycle() {
   alignas(64) std::array<std::byte, 128> storage{};
   scratch_resource scratch(storage), other(storage);
   auto initial = scratch.mark();
@@ -31,6 +35,10 @@ int main() {
   CHECK(scratch.try_allocate(0, 1) == a);
   scratch.deallocate(a, 0, 1);
   CHECK(scratch.reset());
+}
+
+void retained_flow_lifecycle() {
+  alignas(64) std::array<std::byte, 128> storage{};
   flow_resource flow(storage);
   auto point = flow.mark();
   auto operation = flow.retain();
@@ -47,4 +55,14 @@ int main() {
       [token = std::move(moved)]() mutable { token.reset(); });
   completion.join();
   CHECK(flow.rewind(point));
+}
+
+int main(int argc, const char **argv) {
+  using namespace boost::ut;
+  [[maybe_unused]] suite region = [] {
+    "region/scratch allocation and rewind"_test = scratch_lifecycle;
+    "region/retained flow blocks rewind until completion"_test =
+        retained_flow_lifecycle;
+  };
+  return cfg<override>.run({.argc = argc, .argv = argv});
 }
