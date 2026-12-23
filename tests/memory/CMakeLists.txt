@@ -1,4 +1,5 @@
 find_package(Threads REQUIRED)
+find_path(BOOST_UT_INCLUDE_DIR boost/ut.hpp HINTS "${FLOW_UT_INCLUDE}" REQUIRED)
 
 add_executable(flow-memory-test account.cpp)
 target_link_libraries(flow-memory-test PRIVATE flow::memory Threads::Threads)
@@ -117,6 +118,7 @@ set_tests_properties(flow.region PROPERTIES LABELS unit TIMEOUT 20)
 
 add_executable(flow-vector-test vector.cpp)
 target_link_libraries(flow-vector-test PRIVATE flow::memory)
+target_include_directories(flow-vector-test SYSTEM PRIVATE "${BOOST_UT_INCLUDE_DIR}")
 set_target_properties(flow-vector-test PROPERTIES CXX_EXTENSIONS OFF CXX_SCAN_FOR_MODULES OFF)
 add_test(NAME flow.vector COMMAND flow-vector-test)
 set_tests_properties(flow.vector PROPERTIES LABELS unit TIMEOUT 20)
@@ -150,12 +152,14 @@ set_tests_properties(flow.capacity-controller PROPERTIES LABELS unit TIMEOUT 20)
 
 add_executable(flow-cache-budget-test cache_budget.cpp)
 target_link_libraries(flow-cache-budget-test PRIVATE flow::memory)
+target_include_directories(flow-cache-budget-test SYSTEM PRIVATE "${BOOST_UT_INCLUDE_DIR}")
 set_target_properties(flow-cache-budget-test PROPERTIES CXX_EXTENSIONS OFF CXX_SCAN_FOR_MODULES OFF)
 add_test(NAME flow.cache-budget COMMAND flow-cache-budget-test)
 set_tests_properties(flow.cache-budget PROPERTIES LABELS unit TIMEOUT 20)
 
 add_executable(flow-credit-ledger-test credit_ledger.cpp)
 target_link_libraries(flow-credit-ledger-test PRIVATE flow::memory)
+target_include_directories(flow-credit-ledger-test SYSTEM PRIVATE "${BOOST_UT_INCLUDE_DIR}")
 set_target_properties(flow-credit-ledger-test PROPERTIES CXX_EXTENSIONS OFF CXX_SCAN_FOR_MODULES OFF)
 add_test(NAME flow.credit-ledger COMMAND flow-credit-ledger-test)
 set_tests_properties(flow.credit-ledger PROPERTIES LABELS unit TIMEOUT 20)
