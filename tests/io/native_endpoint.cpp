@@ -2,6 +2,8 @@
 
 #include <flow/net.hpp>
 
+#include <boost/ut.hpp>
+
 #include <arpa/inet.h>
 #include <array>
 #include <cstddef>
@@ -13,28 +15,26 @@
 namespace {
 namespace net = sched_flow::net;
 namespace native = sched_flow::io::linux_native;
+using namespace boost::ut;
 
-auto verify_ipv4() -> bool {
+void verify_ipv4() {
   auto const endpoint = net::parse_endpoint("192.0.2.128:4951");
-  if (!endpoint) {
-    return false;
-  }
+  expect(fatal(endpoint.has_value()));
 
   auto const encoded = native::encode_endpoint(*endpoint);
 
-  if (encoded.size != sizeof(sockaddr_in)) {
-    return false;
-  }
+  expect(fatal(eq(encoded.size, sizeof(sockaddr_in))));
 
   sockaddr_in address{};
   std::memcpy(&address, encoded.bytes().data(), sizeof(address));
   auto const bytes = std::as_bytes(std::span{&address, 1});
-  return address.sin_family == AF_INET && address.sin_port == htons(4951) &&
-         address.sin_addr.s_addr == htonl(0xc0000280U) &&
-         native::decode_endpoint(bytes) == *endpoint;
+  expect(eq(address.sin_family, AF_INET));
+  expect(eq(address.sin_port, htons(4951)));
+  expect(eq(address.sin_addr.s_addr, htonl(0xc0000280U)));
+  expect(native::decode_endpoint(bytes) == *endpoint);
 }
 
-auto verify_ipv6() -> bool {
+void verify_ipv6() {
   sockaddr_in6 address{};
   address.sin6_family = AF_INET6;
   address.sin6_port = htons(65535);
@@ -51,71 +51,60 @@ auto verify_ipv6() -> bool {
   auto const decoded = native::decode_endpoint(misaligned);
 
   auto const expected = net::parse_endpoint("[fe80::42%4293844428]:65535");
-  if (!decoded || !expected || *decoded != *expected) {
-    return false;
-  }
+  expect(fatal(decoded.has_value()));
+  expect(fatal(expected.has_value()));
+  expect(*decoded == *expected);
 
   auto const encoded = native::encode_endpoint(*decoded);
 
   sockaddr_in6 round_trip{};
 
-  if (encoded.size != sizeof(round_trip)) {
-    return false;
-  }
+  expect(fatal(eq(encoded.size, sizeof(round_trip))));
 
   std::memcpy(&round_trip, encoded.bytes().data(), sizeof(round_trip));
 
-  return round_trip.sin6_family == address.sin6_family &&
-         round_trip.sin6_port == address.sin6_port &&
-         round_trip.sin6_scope_id == address.sin6_scope_id &&
-         round_trip.sin6_flowinfo == 0 &&
-         std::memcmp(&round_trip.sin6_addr, &address.sin6_addr,
-                     sizeof(address.sin6_addr)) == 0;
+  expect(eq(round_trip.sin6_family, address.sin6_family));
+  expect(eq(round_trip.sin6_port, address.sin6_port));
+  expect(eq(round_trip.sin6_scope_id, address.sin6_scope_id));
+  expect(eq(round_trip.sin6_flowinfo, 0U));
+  expect(eq(std::memcmp(&round_trip.sin6_addr, &address.sin6_addr,
+                        sizeof(address.sin6_addr)),
+            0));
 }
 
-auto reject_malformed() -> bool {
+void reject_malformed() {
   sockaddr_in6 address{};
   address.sin6_family = AF_INET6;
   auto const bytes = std::as_bytes(std::span{&address, 1});
   for (std::size_t length = 0; length < bytes.size(); ++length) {
-    if (native::decode_endpoint(bytes.first(length)) !=
-        std::unexpected(native::native_endpoint_error::invalid_length)) {
-      return false;
-    }
+    expect(native::decode_endpoint(bytes.first(length)) ==
+           std::unexpected(native::native_endpoint_error::invalid_length))
+        << length;
   }
   address.sin6_family = AF_INET;
-  if (native::decode_endpoint(bytes) !=
-      std::unexpected(native::native_endpoint_error::invalid_length)) {
-    return false;
-  }
+  expect(native::decode_endpoint(bytes) ==
+         std::unexpected(native::native_endpoint_error::invalid_length));
   address.sin6_family = AF_UNIX;
-  if (native::decode_endpoint(bytes) !=
-      std::unexpected(native::native_endpoint_error::unsupported_family)) {
-    return false;
-  }
+  expect(native::decode_endpoint(bytes) ==
+         std::unexpected(native::native_endpoint_error::unsupported_family));
   address.sin6_family = AF_INET6;
   address.sin6_flowinfo = htonl(1);
-  if (native::decode_endpoint(bytes) !=
-      std::unexpected(native::native_endpoint_error::unsupported_flow_info)) {
-    return false;
-  }
+  expect(native::decode_endpoint(bytes) ==
+         std::unexpected(native::native_endpoint_error::unsupported_flow_info));
 
   sockaddr_storage storage{};
   std::memcpy(&storage, &address, sizeof(address));
 
-  return native::decode_endpoint(std::as_bytes(std::span{&storage, 1})) ==
-         std::unexpected(native::native_endpoint_error::invalid_length);
+  expect(native::decode_endpoint(std::as_bytes(std::span{&storage, 1})) ==
+         std::unexpected(native::native_endpoint_error::invalid_length));
 }
 } // namespace
 
 int main() {
-  if (!verify_ipv4()) {
-    return 1;
-  }
-
-  if (!verify_ipv6()) {
-    return 2;
-  }
-
-  return reject_malformed() ? 0 : 3;
+  "IPv4 uses the native family and network byte order"_test = &verify_ipv4;
+  "IPv6 round-trips unaligned storage and the full scope ID"_test =
+      &verify_ipv6;
+  "malformed lengths, families and flow information are rejected"_test =
+      &reject_malformed;
+  return cfg<override>.run();
 }

@@ -1,8 +1,9 @@
 #include "owner_cycle.hpp"
 
+#include <boost/ut.hpp>
+
 #include <array>
 #include <atomic>
-#include <cstdlib>
 #include <latch>
 #include <optional>
 #include <thread>
@@ -10,12 +11,7 @@
 
 namespace {
 using namespace sched_flow::io::uring;
-
-void check(bool value) {
-  if (!value) {
-    std::abort();
-  }
-}
+using namespace boost::ut;
 
 void record_value(void *context) noexcept {
   ++*static_cast<unsigned *>(context);
@@ -36,33 +32,38 @@ void ordered_batches() {
 
   command third{record_value, &third_calls};
 
-  check(commands.reserve());
-  check(commands.reserve());
+  expect(fatal(commands.reserve()));
+  expect(fatal(commands.reserve()));
   commands.publish(first);
   commands.publish(second);
-  check(commands.service_one());
-  check(commands.service_one());
+  expect(commands.service_one());
+  expect(commands.service_one());
 
-  check(first_calls == 0 && second_calls == 0);
+  expect(eq(first_calls, 0U));
+  expect(eq(second_calls, 0U));
 
-  check(commands.service_one());
+  expect(commands.service_one());
 
-  check(first_calls == 1 && second_calls == 0);
+  expect(eq(first_calls, 1U));
+  expect(eq(second_calls, 0U));
 
-  check(commands.reserve());
+  expect(fatal(commands.reserve()));
   commands.publish(third);
   commands.seal();
-  check(!commands.reserve() && !commands.drained());
-  check(commands.service_one());
+  expect(!commands.reserve());
+  expect(!commands.drained());
+  expect(commands.service_one());
 
-  check(second_calls == 1 && third_calls == 0);
+  expect(eq(second_calls, 1U));
+  expect(eq(third_calls, 0U));
 
-  check(commands.service_one());
+  expect(commands.service_one());
 
-  check(third_calls == 0);
+  expect(eq(third_calls, 0U));
 
-  check(commands.service_one());
-  check(third_calls == 1 && commands.drained());
+  expect(commands.service_one());
+  expect(eq(third_calls, 1U));
+  expect(commands.drained());
 }
 
 void publications_do_not_wait_for_reservations() {
@@ -71,6 +72,7 @@ void publications_do_not_wait_for_reservations() {
   std::atomic<bool> reserved{false};
 
   std::atomic<bool> release_first{false};
+  bool worker_reserved = false;
 
   unsigned first_calls = 0;
 
@@ -81,37 +83,50 @@ void publications_do_not_wait_for_reservations() {
   command second{record_value, &second_calls};
 
   std::jthread producer{[&] {
-    check(commands.reserve());
+    worker_reserved = commands.reserve();
 
     reserved.store(true, std::memory_order_release);
     reserved.notify_one();
 
     release_first.wait(false, std::memory_order_acquire);
 
-    commands.publish(first);
+    if (worker_reserved) {
+      commands.publish(first);
+    }
   }};
   reserved.wait(false, std::memory_order_acquire);
 
-  check(commands.reserve());
-  check(!commands.reserve());
-  commands.publish(second);
-  check(commands.service_one());
-  check(commands.service_one());
-  check(!commands.service_one());
+  auto const reserved_second = commands.reserve();
+  auto const extra_reservation = commands.reserve();
+  if (reserved_second) {
+    commands.publish(second);
+  }
+  auto const adopted_second = commands.service_one();
+  auto const ran_second = commands.service_one();
+  auto const extra_service = commands.service_one();
 
-  check(second_calls == 1 && first_calls == 0);
+  auto const ran_second_first = second_calls == 1 && first_calls == 0;
 
   commands.seal();
-  check(!commands.drained());
+  auto const drained_before_release = commands.drained();
 
   release_first.store(true, std::memory_order_release);
   release_first.notify_one();
 
   producer.join();
 
-  check(commands.service_one());
-  check(commands.service_one());
-  check(first_calls == 1 && commands.drained());
+  expect(worker_reserved);
+  expect(reserved_second);
+  expect(!extra_reservation);
+  expect(adopted_second);
+  expect(ran_second);
+  expect(!extra_service);
+  expect(ran_second_first);
+  expect(!drained_before_release);
+  expect(commands.service_one());
+  expect(commands.service_one());
+  expect(eq(first_calls, 1U));
+  expect(commands.drained());
 }
 
 void continuous_work_visits_every_phase() {
@@ -129,9 +144,9 @@ void continuous_work_visits_every_phase() {
       phase::returns,   phase::admission, phase::admission, phase::admission,
       phase::admission, phase::submit,    phase::getevents, phase::delivery};
 
-  check(phases.size() == 3 * turn.size());
+  expect(eq(phases.size(), 3 * turn.size()));
   for (std::size_t i = 0; i != phases.size(); ++i) {
-    check(phases[i] == turn[i % turn.size()]);
+    expect(phases[i] == turn[i % turn.size()]) << i;
   }
 }
 
@@ -180,9 +195,10 @@ void publication_never_disappears_at_park() {
         }
       }
 
-      check(stay_active || (poll && readable));
+      expect(stay_active || (poll && readable)) << mark << write;
       if (!readable) {
-        check(!notification.take()); // The drained write cannot spin the owner.
+        // The drained write cannot spin the owner.
+        expect(!notification.take()) << mark << write;
       }
     }
   }
@@ -190,23 +206,25 @@ void publication_never_disappears_at_park() {
 
 void seal_waits_for_an_independent_publisher() {
   publication_gate notifier{1};
-  check(notifier.try_acquire());
+  expect(fatal(notifier.try_acquire()));
   notifier.seal();
-  check(!notifier.try_acquire() && !notifier.drained());
+  expect(!notifier.try_acquire());
+  expect(!notifier.drained());
   notifier.release();
-  check(notifier.drained());
+  expect(notifier.drained());
 }
 
 void concurrent_producers_keep_their_publication_order() {
   struct message {
     unsigned *next;
     unsigned sequence;
+    bool *order_error;
   };
 
   constexpr auto adopt = [](void *context) noexcept {
     const auto &published = *static_cast<const message *>(context);
 
-    check(*published.next == published.sequence);
+    *published.order_error |= *published.next != published.sequence;
     ++*published.next;
   };
 
@@ -217,6 +235,7 @@ void concurrent_producers_keep_their_publication_order() {
   mailbox commands{16};
 
   std::array<unsigned, producers> next{};
+  bool order_error = false;
 
   std::array<std::array<message, per_producer>, producers> messages{};
 
@@ -236,7 +255,7 @@ void concurrent_producers_keep_their_publication_order() {
         }
 
         auto &message = messages[producer][sequence];
-        message = {&next[producer], sequence};
+        message = {&next[producer], sequence, &order_error};
         auto &record = records[producer][sequence].emplace(adopt, &message);
 
         commands.publish(record);
@@ -260,24 +279,26 @@ void concurrent_producers_keep_their_publication_order() {
   }
 
   commands.seal();
-  check(commands.drained());
+  expect(commands.drained());
+  expect(!order_error);
 
   for (auto adopted : next) {
-    check(adopted == per_producer);
+    expect(eq(adopted, per_producer));
   }
 }
 } // namespace
 
 int main() {
-  ordered_batches();
-
-  publications_do_not_wait_for_reservations();
-
-  continuous_work_visits_every_phase();
-
-  publication_never_disappears_at_park();
-
-  seal_waits_for_an_independent_publisher();
-
-  concurrent_producers_keep_their_publication_order();
+  "owner adopts and runs commands in ordered batches"_test = &ordered_batches;
+  "a publication proceeds while an earlier reservation waits"_test =
+      &publications_do_not_wait_for_reservations;
+  "continuous work visits every owner phase"_test =
+      &continuous_work_visits_every_phase;
+  "publication remains visible at each park transition"_test =
+      &publication_never_disappears_at_park;
+  "the publication gate drains only after the independent publisher releases"_test =
+      &seal_waits_for_an_independent_publisher;
+  "concurrent producers preserve their publication order"_test =
+      &concurrent_producers_keep_their_publication_order;
+  return cfg<override>.run();
 }
