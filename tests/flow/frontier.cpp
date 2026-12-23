@@ -1,5 +1,7 @@
 #include <flow/flow.hpp>
 
+#include <boost/ut.hpp>
+
 #include <array>
 #include <barrier>
 #include <cstdio>
@@ -48,6 +50,12 @@ void check(bool condition, std::source_location const source =
   }
 }
 
+void verify(bool condition, std::source_location const source =
+                                std::source_location::current()) {
+  boost::ut::expect(condition);
+  check(condition, source);
+}
+
 template <class Result>
 auto failed_with(Result const &result, flow::flow_error error) -> bool {
   return !result && result.error() == error;
@@ -94,6 +102,14 @@ struct storage {
 };
 
 void validation_and_reuse() {
+  std::array<bool, 32> checks{};
+  std::size_t count = 0;
+  const auto probe = [&](bool condition, std::source_location const source =
+                                             std::source_location::current()) {
+    check(count < checks.size(), source);
+    checks[count++] = condition;
+    check(condition, source);
+  };
   forbid_allocations = true;
   fixture f;
   storage records{f.gate};
@@ -102,7 +118,7 @@ void validation_and_reuse() {
   input.reset();
   input = f.reserve_input();
   auto const read_lease = input.slice(0, 4, read_only);
-  check(read_lease.has_value());
+  probe(read_lease.has_value());
 
   auto binding = std::array{flow::binding{&*read_lease, old_identity},
                             flow::binding{&input, input.identity()}};
@@ -111,41 +127,43 @@ void validation_and_reuse() {
   auto const nodes = std::array{flow::node{cpu, read}, flow::node{io, write}};
   auto const direct = std::array{flow::edge{0, 1}};
   auto plan = flow::description{nodes, direct, binding, {}};
-  check(failed_with(records.accept(f.gate, plan), invalid_binding));
+  probe(failed_with(records.accept(f.gate, plan), invalid_binding));
   binding[0].identity = read_lease->identity();
   read[0].length = std::numeric_limits<std::size_t>::max();
-  check(failed_with(records.accept(f.gate, plan), invalid_range));
+  probe(failed_with(records.accept(f.gate, plan), invalid_range));
   read[0].length = 4;
   read[0].mode = read_write;
-  check(failed_with(records.accept(f.gate, plan), access_denied));
+  probe(failed_with(records.accept(f.gate, plan), access_denied));
   read[0].mode = memory::access_mode::read_only;
   plan.edges = {};
-  check(failed_with(records.accept(f.gate, plan), conflicting_access));
+  probe(failed_with(records.accept(f.gate, plan), conflicting_access));
   auto const cycle = std::array{flow::edge{0, 1}, flow::edge{1, 0}};
   plan.edges = cycle;
-  check(failed_with(records.accept(f.gate, plan), cyclic_dependency));
+  probe(failed_with(records.accept(f.gate, plan), cyclic_dependency));
 
   plan.edges = direct;
   auto accepted = records.accept(f.gate, plan);
-  check(accepted.has_value());
-  check(failed_with(f.gate.try_start(*accepted, 2), frontier_exhausted));
-  check(failed_with(f.gate.try_start(*accepted, 1), not_ready));
+  probe(accepted.has_value());
+  probe(failed_with(f.gate.try_start(*accepted, 2), frontier_exhausted));
+  probe(failed_with(f.gate.try_start(*accepted, 1), not_ready));
   auto first = f.gate.try_start(*accepted, 0);
-  check(first.has_value());
-  check(failed_with(first->bytes(1), invalid_range));
+  probe(first.has_value());
+  probe(failed_with(first->bytes(1), invalid_range));
   first->finish(flow::outcome::success);
   auto second = f.gate.try_start(*accepted, 1);
-  check(second.has_value());
+  probe(second.has_value());
   second->finish(flow::outcome::success);
-  check(f.gate.try_retire(*accepted).has_value());
+  probe(f.gate.try_retire(*accepted).has_value());
   auto next = records.accept(f.gate, plan);
-  check(next.has_value());
-  check(failed_with(f.gate.try_start(*accepted, 0), invalid_flow));
-  check(f.gate.try_cancel(*next).has_value());
-  check(failed_with(f.gate.try_start(*next, 0), skipped));
-  check(failed_with(f.gate.try_start(*next, 1), skipped));
-  check(f.gate.try_retire(*next).has_value());
+  probe(next.has_value());
+  probe(failed_with(f.gate.try_start(*accepted, 0), invalid_flow));
+  probe(f.gate.try_cancel(*next).has_value());
+  probe(failed_with(f.gate.try_start(*next, 0), skipped));
+  probe(failed_with(f.gate.try_start(*next, 1), skipped));
+  probe(f.gate.try_retire(*next).has_value());
   forbid_allocations = false;
+  for (std::size_t index = 0; index < count; ++index)
+    boost::ut::expect(checks[index]);
 }
 
 void sealed_descendants_publish_and_keep_storage() {
@@ -163,55 +181,60 @@ void sealed_descendants_publish_and_keep_storage() {
       std::array{flow::node{cpu, producer}, flow::node{io, consumer}};
   auto const edges = std::array{flow::edge{0, 1}};
   auto const plan = flow::description{nodes, edges, binding, future};
-  check(f.root.try_set_cap(15).has_value());
-  check(failed_with(records.accept(f.gate, plan), capacity_exhausted));
-  check(f.root.try_usage()->reserved == 0 && f.output.idle());
-  check(f.root.try_set_cap(16).has_value());
+  verify(f.root.try_set_cap(15).has_value());
+  verify(failed_with(records.accept(f.gate, plan), capacity_exhausted));
+  verify(f.root.try_usage()->reserved == 0 && f.output.idle());
+  verify(f.root.try_set_cap(16).has_value());
   auto accepted = records.accept(f.gate, plan);
-  check(accepted.has_value());
-  check(f.root.try_usage()->reserved == 8);
+  verify(accepted.has_value());
+  verify(f.root.try_usage()->reserved == 8);
   input.reset();
-  check(!f.input.idle());
+  verify(!f.input.idle());
   auto const fresh = flow::description{nodes, edges, {}, {}};
   f.gate.seal_roots();
-  check(failed_with(other.accept(f.gate, fresh), roots_sealed));
+  verify(failed_with(other.accept(f.gate, fresh), roots_sealed));
 
   auto start = f.gate.try_start(*accepted, 0);
-  check(start.has_value() && start->target() == cpu);
-  check(f.root.try_usage()->reserved == 0 &&
-        f.root.try_usage()->retained == 16);
-  check(failed_with(f.gate.try_retire(*accepted), not_ready));
-  check(failed_with(f.gate.try_start(*accepted, 0), already_started));
-  std::jthread worker([task = std::move(*start)]() mutable {
-    forbid_allocations = true;
-    auto bytes = task.writable_bytes(1);
-    check(bytes && bytes->size() == 8);
-    (*bytes)[3] = std::byte{42};
-    task.finish(flow::outcome::success);
-  });
+  verify(start.has_value() && start->target() == cpu);
+  verify(f.root.try_usage()->reserved == 0 &&
+         f.root.try_usage()->retained == 16);
+  verify(failed_with(f.gate.try_retire(*accepted), not_ready));
+  verify(failed_with(f.gate.try_start(*accepted, 0), already_started));
+  bool worker_bytes_valid = false;
+  std::jthread worker(
+      [task = std::move(*start), &worker_bytes_valid]() mutable {
+        forbid_allocations = true;
+        auto bytes = task.writable_bytes(1);
+        worker_bytes_valid = bytes && bytes->size() == 8;
+        check(worker_bytes_valid);
+        (*bytes)[3] = std::byte{42};
+        task.finish(flow::outcome::success);
+      });
   for (;;) {
     auto next = f.gate.try_start(*accepted, 1);
     if (failed_with(next, not_ready)) {
       std::this_thread::yield();
       continue;
     }
-    check(next.has_value() && next->target() == io);
-    check(failed_with(next->writable_bytes(0), access_denied));
-    check(next->bytes(0)->data()[3] == std::byte{42});
-    check(next->identity(0)->owner == &f.output);
+    verify(next.has_value() && next->target() == io);
+    verify(failed_with(next->writable_bytes(0), access_denied));
+    verify(next->bytes(0)->data()[3] == std::byte{42});
+    verify(next->identity(0)->owner == &f.output);
     next->finish(flow::outcome::success);
     break;
   }
+  worker.join();
+  verify(worker_bytes_valid);
   memory::lease result;
   std::array<memory::lease, 2> invalid_results{};
-  check(failed_with(f.gate.try_retire(*accepted, invalid_results),
-                    invalid_storage));
-  check(!f.input.idle() && !f.output.idle());
-  check(f.gate.try_retire(*accepted, std::span{&result, 1}).has_value());
-  check(f.input.idle() && !f.output.idle());
-  check(result.bytes()[3] == std::byte{42});
+  verify(failed_with(f.gate.try_retire(*accepted, invalid_results),
+                     invalid_storage));
+  verify(!f.input.idle() && !f.output.idle());
+  verify(f.gate.try_retire(*accepted, std::span{&result, 1}).has_value());
+  verify(f.input.idle() && !f.output.idle());
+  verify(result.bytes()[3] == std::byte{42});
   result.reset();
-  check(f.output.idle());
+  verify(f.output.idle());
 }
 
 void sharing_and_transitive_failure() {
@@ -230,41 +253,41 @@ void sharing_and_transitive_failure() {
   auto const other_plan = flow::description{unrelated_reader, {}, binding, {}};
   auto const sharing = records.accept(f.gate, sharing_plan);
   auto const other = second.accept(f.gate, other_plan);
-  check(sharing && other);
-  check(failed_with(third.accept(f.gate, other_plan), frontier_exhausted));
+  verify(sharing && other);
+  verify(failed_with(third.accept(f.gate, other_plan), frontier_exhausted));
   for (std::size_t id = 0; id < can_share.size(); ++id) {
     auto active = f.gate.try_start(*sharing, id);
-    check(active.has_value());
+    verify(active.has_value());
     active->finish(flow::outcome::success);
   }
   auto shared_reader = f.gate.try_start(*other, 0);
-  check(shared_reader.has_value());
+  verify(shared_reader.has_value());
   shared_reader->finish(flow::outcome::success);
-  check(f.gate.try_retire(*sharing).has_value());
-  check(f.gate.try_retire(*other).has_value());
+  verify(f.gate.try_retire(*sharing).has_value());
+  verify(f.gate.try_retire(*other).has_value());
 
   auto const write = std::array{flow::access{0, 0, 8, read_write}};
   auto const ordered = std::array{flow::node{cpu, write}, flow::node{io, {}},
                                   flow::node{io, read}};
   auto const edges = std::array{flow::edge{0, 1}, flow::edge{1, 2}};
   auto const order_plan = flow::description{ordered, edges, binding, {}};
-  check(failed_with(f.gate.try_accept(records.slot, order_plan,
-                                      std::span{records.scratch}.first(8)),
-                    invalid_storage));
+  verify(failed_with(f.gate.try_accept(records.slot, order_plan,
+                                       std::span{records.scratch}.first(8)),
+                     invalid_storage));
   auto const accepted = records.accept(f.gate, order_plan);
-  check(accepted.has_value());
+  verify(accepted.has_value());
   auto producer = f.gate.try_start(*accepted, 0);
-  check(producer.has_value());
+  verify(producer.has_value());
   producer->finish(flow::outcome::failed);
-  check(failed_with(f.gate.try_start(*accepted, 2), not_ready));
-  check(failed_with(f.gate.try_start(*accepted, 1), skipped));
-  check(failed_with(f.gate.try_start(*accepted, 2), skipped));
-  check(f.gate.try_retire(*accepted).has_value());
+  verify(failed_with(f.gate.try_start(*accepted, 2), not_ready));
+  verify(failed_with(f.gate.try_start(*accepted, 1), skipped));
+  verify(failed_with(f.gate.try_start(*accepted, 2), skipped));
+  verify(f.gate.try_retire(*accepted).has_value());
 
   auto const unauthorized =
       std::array{flow::node{flow::route{flow::domain::cpu, 8, 1}, {}}};
-  check(failed_with(records.accept(f.gate, {unauthorized, {}, {}, {}}),
-                    unauthorized_route));
+  verify(failed_with(records.accept(f.gate, {unauthorized, {}, {}, {}}),
+                     unauthorized_route));
 }
 
 void skip_and_cleanup_release() {
@@ -279,24 +302,24 @@ void skip_and_cleanup_release() {
       flow::edge{0, 1}, flow::edge{1, 2, flow::dependency::after_terminal}};
   auto accepted =
       records.accept(f.gate, flow::description{nodes, edges, {}, future});
-  check(accepted.has_value());
+  verify(accepted.has_value());
   f.gate.seal_roots();
   {
     auto running = f.gate.try_start(*accepted, 0);
-    check(running.has_value());
-    check(!running->stop_requested());
-    check(f.gate.try_cancel(*accepted).has_value());
-    check(running->stop_requested());
-    check(failed_with(f.gate.try_start(*accepted, 1), not_ready));
+    verify(running.has_value());
+    verify(!running->stop_requested());
+    verify(f.gate.try_cancel(*accepted).has_value());
+    verify(running->stop_requested());
+    verify(failed_with(f.gate.try_start(*accepted, 1), not_ready));
     // Dropping the started right publishes stopped.
   }
-  check(failed_with(f.gate.try_start(*accepted, 1), skipped));
-  check(f.root.try_usage()->reserved == 8);
+  verify(failed_with(f.gate.try_start(*accepted, 1), skipped));
+  verify(f.root.try_usage()->reserved == 8);
   auto cleanup = f.gate.try_start(*accepted, 2);
-  check(cleanup.has_value());
+  verify(cleanup.has_value());
   cleanup->finish(flow::outcome::success);
-  check(f.gate.try_retire(*accepted).has_value());
-  check(f.root.try_usage()->reserved == 0 && f.output.idle());
+  verify(f.gate.try_retire(*accepted).has_value());
+  verify(f.root.try_usage()->reserved == 0 && f.output.idle());
 }
 
 void concurrent_roots_cannot_own_conflicting_writes() {
@@ -319,17 +342,17 @@ void concurrent_roots_cannot_own_conflicting_writes() {
     start.arrive_and_wait();
     b = second.accept(f.gate, plan);
   }
-  check(a.has_value() != b.has_value());
+  verify(a.has_value() != b.has_value());
   auto const &rejected = a ? b : a;
-  check(rejected.error() == contended ||
-        rejected.error() == conflicting_access);
+  verify(rejected.error() == contended ||
+         rejected.error() == conflicting_access);
   auto sequential = (a ? second : first).accept(f.gate, plan);
-  check(failed_with(sequential, conflicting_access));
+  verify(failed_with(sequential, conflicting_access));
   auto const accepted = a ? *a : *b;
   auto stage = f.gate.try_start(accepted, 0);
-  check(stage.has_value());
+  verify(stage.has_value());
   stage->finish(flow::outcome::success);
-  check(f.gate.try_retire(accepted).has_value());
+  verify(f.gate.try_retire(accepted).has_value());
 }
 
 void seal_races_with_root_publication() {
@@ -349,30 +372,41 @@ void seal_races_with_root_publication() {
     start.arrive_and_wait();
     f.gate.seal_roots();
   }
-  check(failed_with(later_slot.accept(f.gate, plan), roots_sealed));
+  verify(failed_with(later_slot.accept(f.gate, plan), roots_sealed));
   if (!accepted) {
-    check(accepted.error() == roots_sealed);
+    verify(accepted.error() == roots_sealed);
     return;
   }
   auto root = f.gate.try_start(*accepted, 0);
-  check(root.has_value());
-  check(failed_with(f.gate.try_start(*accepted, 1), not_ready));
+  verify(root.has_value());
+  verify(failed_with(f.gate.try_start(*accepted, 1), not_ready));
   root->finish(flow::outcome::success);
   auto descendant = f.gate.try_start(*accepted, 1);
-  check(descendant.has_value());
+  verify(descendant.has_value());
   descendant->finish(flow::outcome::success);
-  check(f.gate.try_retire(*accepted).has_value());
+  verify(f.gate.try_retire(*accepted).has_value());
 }
 
 } // namespace
 
-int main() {
-  validation_and_reuse();
-  sealed_descendants_publish_and_keep_storage();
-  sharing_and_transitive_failure();
-  skip_and_cleanup_release();
-  concurrent_roots_cannot_own_conflicting_writes();
-  for (int attempt = 0; attempt < 64; ++attempt) {
-    seal_races_with_root_publication();
-  }
+int main(int argc, const char **argv) {
+  using namespace boost::ut;
+  [[maybe_unused]] suite frontier = [] {
+    "frontier/allocation-free validation and reuse"_test = [] {
+      validation_and_reuse();
+    };
+    "frontier/sealed descendants publish and retain storage"_test =
+        sealed_descendants_publish_and_keep_storage;
+    "frontier/sharing and transitive failure"_test =
+        sharing_and_transitive_failure;
+    "frontier/cancel skips work and releases cleanup"_test =
+        skip_and_cleanup_release;
+    "frontier/concurrent conflicting writes"_test =
+        concurrent_roots_cannot_own_conflicting_writes;
+    "frontier/seal races with root publication"_test = [] {
+      for (int attempt = 0; attempt < 64; ++attempt)
+        seal_races_with_root_publication();
+    };
+  };
+  return cfg<override>.run({.argc = argc, .argv = argv});
 }

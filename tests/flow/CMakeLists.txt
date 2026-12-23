@@ -1,4 +1,8 @@
+set(FLOW_UT_INCLUDE "" CACHE PATH "Directory containing the pinned boost/ut.hpp")
+find_path(flow_frontier_ut_include boost/ut.hpp HINTS "${FLOW_UT_INCLUDE}" REQUIRED)
+
 add_executable(flow-frontier-test frontier.cpp)
+target_include_directories(flow-frontier-test SYSTEM PRIVATE "${flow_frontier_ut_include}")
 target_link_libraries(flow-frontier-test PRIVATE flow::flow)
 set_target_properties(flow-frontier-test PROPERTIES
   CXX_EXTENSIONS OFF
