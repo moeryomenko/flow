@@ -24,7 +24,8 @@ See [execution and migration](docs/api/execution.md) and the
 
 Use CMake 4.4 or newer (the verified 4.4 patch release is 4.4.5), Ninja, and
 a GCC or Clang toolchain with C++23 `std::expected`, exceptions, and RTTI.
-The configure probe also checks the C++23 headers and internal wait probe. First-party tests use Python 3.10 or newer for CTest evidence checks.
+The configure probe also checks the C++23 headers and internal wait probe.
+Some first-party tests and development tools require Python 3.10 or newer.
 
 ```sh
 cmake --preset gcc
@@ -32,6 +33,43 @@ cmake --build --preset gcc
 ctest --preset gcc
 cmake --install build/gcc --prefix "$PWD/build/prefix"
 ```
+
+With `BUILD_TESTING=ON`, the native evidence tests require Boost.UT headers,
+nlohmann/json 3.12 or newer, and pugixml 1.14 or newer. Install CMake config
+packages for nlohmann/json and pugixml and set `FLOW_UT_INCLUDE` to the
+folder containing `boost/ut.hpp` when it is not on the default include path:
+
+```sh
+cmake --preset gcc -DFLOW_UT_INCLUDE=/path/to/boost-ut/include
+```
+
+The tested Boost.UT source is [boost-ext/ut](https://github.com/boost-ext/ut)
+commit `f923e6fe4b7542d75e0c4ee54ad0af6a5382a87c` (Boost Software License 1.0). The test-only
+fallbacks are opt-in: set `FLOW_REPORTER_FETCH_JSON=ON` for the upstream
+nlohmann/json 3.12.0 release archive (MIT, SHA-256
+`42f6e95cad6ec532fd372391373363b62a14af6d771056dbfc86160e6dfff7aa`)
+and `FLOW_TEST_FETCH_PUGIXML=ON` for the upstream pugixml v1.14 tag archive
+(MIT, SHA-256
+`610f98375424b5614754a6f34a491adbddaaec074e9044577d965160ec103d2e`).
+The exact archive URLs are in `tests/native-evidence/CMakeLists.txt`.
+
+For an offline build, install the packages ahead of time, or provide verified,
+unpacked sources and prevent FetchContent from contacting the network:
+
+```sh
+cmake --preset gcc -DFLOW_UT_INCLUDE=/path/to/boost-ut/include \
+  -DFLOW_REPORTER_FETCH_JSON=ON -DFLOW_TEST_FETCH_PUGIXML=ON \
+  -DCMAKE_DISABLE_FIND_PACKAGE_nlohmann_json=ON \
+  -DCMAKE_DISABLE_FIND_PACKAGE_pugixml=ON \
+  -DFETCHCONTENT_SOURCE_DIR_NLOHMANN_JSON=/path/to/json \
+  -DFETCHCONTENT_SOURCE_DIR_PUGIXML=/path/to/pugixml \
+  -DFETCHCONTENT_FULLY_DISCONNECTED=ON
+```
+
+The supplied source directories must contain the corresponding verified
+upstream projects. CMake does not verify a local source-directory override.
+The test dependencies are not installed with Flow. Set `BUILD_TESTING=OFF`
+to omit the test tools and their dependencies.
 
 Use `clang` in place of `gcc` to select the Clang presets. To run configure,
 build, tests and TGZ packaging together, use `cmake --workflow --preset gcc`
