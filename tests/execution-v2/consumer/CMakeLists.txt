@@ -178,7 +178,11 @@ if(NOT registry_type STREQUAL "SHARED_LIBRARY" OR
   message(FATAL_ERROR "Invalid installed registry or profile probe usage")
 endif()
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
-  find_package(Python3 3.10 REQUIRED COMPONENTS Interpreter)
+  add_executable(deployment-check deployment-check.cpp)
+  target_compile_features(deployment-check PRIVATE cxx_std_23)
+  target_include_directories(deployment-check SYSTEM PRIVATE "${consumer_ut_include}")
+  target_link_libraries(deployment-check PRIVATE ${CMAKE_DL_LIBS})
+  set_target_properties(deployment-check PROPERTIES CXX_EXTENSIONS OFF CXX_SCAN_FOR_MODULES OFF)
   find_program(readelf NAMES readelf llvm-readelf REQUIRED)
   add_executable(deployment-app profile-mode.cpp)
   add_library(deployment-plugin MODULE deployment.cpp)
@@ -190,7 +194,7 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
   set_target_properties(deployment-plugin PROPERTIES INSTALL_RPATH "$ORIGIN/..")
   add_test(NAME execution.consumer.deployment
     COMMAND "${CMAKE_COMMAND}" -E env --unset=LD_LIBRARY_PATH --unset=LD_PRELOAD
-      "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/deployment.py"
+      "$<TARGET_FILE:deployment-check>"
       "${readelf}" "${CMAKE_PREFIX_PATH}" "${producer_libdir}"
       "$<TARGET_FILE:flow::_execution_profile_registry>"
       "$<TARGET_SONAME_FILE_NAME:flow::_execution_profile_registry>"

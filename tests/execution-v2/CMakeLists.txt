@@ -298,6 +298,7 @@ get_property(consumer_multi_config GLOBAL PROPERTY GENERATOR_IS_MULTI_CONFIG)
 add_test(NAME flow.execution.installed-consumer
   COMMAND "${CMAKE_COMMAND}" -Devidence_suite=execution
     "-Devidence_runner=$<TARGET_FILE:flow-ctest-evidence>"
+    "-Dconsumer_ut_include=${BOOST_UT_INCLUDE_DIR}"
     "-Dproducer_build=${PROJECT_BINARY_DIR}"
     "-Dproducer_libdir=${CMAKE_INSTALL_LIBDIR}"
     "-Dconsumer_source=${CMAKE_CURRENT_SOURCE_DIR}/consumer"

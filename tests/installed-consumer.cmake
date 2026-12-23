@@ -65,6 +65,11 @@ if(DEFINED expect_linux_uring)
   set(linux_uring_arg "-Dexpect_linux_uring=${expect_linux_uring}")
 endif()
 
+set(test_dependency_args)
+if(DEFINED consumer_ut_include)
+  list(APPEND test_dependency_args "-Dconsumer_ut_include=${consumer_ut_include}")
+endif()
+
 set(profile_args)
 foreach(component IN ITEMS bulk runtime transport execution)
   if(DEFINED expect_${component})
@@ -106,6 +111,7 @@ record_command(configure "${CMAKE_COMMAND}" -S "${work_dir}/${consumer_directory
   "-DCMAKE_PREFIX_PATH=${moved_prefix}"
   "-Dproducer_libdir=${producer_libdir}"
   ${profile_args}
+  ${test_dependency_args}
   ${linux_uring_arg}
   ${named_uring_arg}
   ${try_schedule_arg}
