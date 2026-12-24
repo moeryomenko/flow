@@ -1,3 +1,5 @@
+#include <boost/ut.hpp>
+
 #include "fabric.hpp"
 
 #include <algorithm>
@@ -1215,6 +1217,7 @@ auto replay(std::span<event const> events, bool verbose = false)
 
 void validate(unsigned seed, std::span<event const> events) {
   const auto initial = replay(events);
+  boost::ut::expect(!initial.has_value());
   if (!initial)
     return;
 
@@ -1414,9 +1417,14 @@ void randomized(unsigned seed) {
 }
 } // namespace
 
-int main() {
-  focused();
-
-  for (unsigned seed : {17U, 31U, 255U, 65537U, 91751U, 0xdecafbadU})
-    randomized(seed);
+int main(int argc, const char **argv) {
+  using namespace boost::ut;
+  [[maybe_unused]] suite arbitration = [] {
+    "arbitration/focused differential traces"_test = focused;
+    "arbitration/seeded differential traces"_test = [] {
+      for (unsigned seed : {17U, 31U, 255U, 65537U, 91751U, 0xdecafbadU})
+        randomized(seed);
+    };
+  };
+  return cfg<override>.run({.argc = argc, .argv = argv});
 }

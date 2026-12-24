@@ -64,7 +64,11 @@ add_test(NAME flow.cpu.grants-fabric
 set_tests_properties(flow.cpu.grants-fabric
   PROPERTIES LABELS integration TIMEOUT 20)
 
+set(FLOW_UT_INCLUDE "" CACHE PATH "Directory containing the pinned boost/ut.hpp")
+find_path(flow_arbitration_ut_include boost/ut.hpp HINTS "${FLOW_UT_INCLUDE}" REQUIRED)
+
 add_executable(flow-cpu-arbitration-test arbitration.cpp)
+target_include_directories(flow-cpu-arbitration-test SYSTEM PRIVATE "${flow_arbitration_ut_include}")
 target_include_directories(flow-cpu-arbitration-test PRIVATE
   "${PROJECT_SOURCE_DIR}/src/cpu/workers"
   "${PROJECT_SOURCE_DIR}/src/cpu/admission"
