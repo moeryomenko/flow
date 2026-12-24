@@ -17,8 +17,15 @@ if(NOT config STREQUAL "")
   set(config_args --config "${config}")
   set(evidence_config_args --config "${config}")
 endif()
-record_command(install "${CMAKE_COMMAND}" --install "${producer_build}"
-  --prefix "${prefix}" ${config_args})
+record_command(
+  install
+  "${CMAKE_COMMAND}"
+  --install
+  "${producer_build}"
+  --prefix
+  "${prefix}"
+  ${config_args}
+)
 require_command(install)
 file(RENAME "${prefix}" "${moved_prefix}")
 file(COPY "${consumer_source}" DESTINATION "${work_dir}")
@@ -26,44 +33,80 @@ cmake_path(GET consumer_source FILENAME consumer_directory)
 if(DEFINED hosted_test_source AND DEFINED hosted_example_source)
   cmake_path(GET hosted_example_source PARENT_PATH example_dir)
   cmake_path(GET hosted_test_source PARENT_PATH hosted_test_dir)
-  file(COPY "${example_dir}/pipe.cpp" "${example_dir}/scheduling.cpp"
-    "${hosted_test_dir}/hosted-scenarios.hpp" "${hosted_test_dir}/hosted-consumer.cpp"
-    DESTINATION "${work_dir}/consumer")
-  file(COPY_FILE "${hosted_test_source}" "${work_dir}/consumer/hosted-scenarios.cpp")
-  file(COPY_FILE "${hosted_example_source}" "${work_dir}/consumer/hosted-example.cpp")
+  file(
+    COPY
+    "${example_dir}/pipe.cpp"
+    "${example_dir}/scheduling.cpp"
+    "${hosted_test_dir}/hosted-scenarios.hpp"
+    "${hosted_test_dir}/hosted-consumer.cpp"
+    DESTINATION "${work_dir}/consumer"
+  )
+  file(
+    COPY_FILE
+    "${hosted_test_source}"
+    "${work_dir}/consumer/hosted-scenarios.cpp"
+  )
+  file(
+    COPY_FILE
+    "${hosted_example_source}"
+    "${work_dir}/consumer/hosted-example.cpp"
+  )
 endif()
 
 if(DEFINED managed_example_source)
-  file(COPY "${managed_example_source}" "${managed_probe_header}"
-    DESTINATION "${work_dir}/consumer")
+  file(
+    COPY "${managed_example_source}" "${managed_probe_header}"
+    DESTINATION "${work_dir}/consumer"
+  )
 endif()
 
 if(DEFINED execution_example_source)
-  file(COPY_FILE "${execution_example_source}"
-    "${work_dir}/${consumer_directory}/example.cpp")
+  file(
+    COPY_FILE
+    "${execution_example_source}"
+    "${work_dir}/${consumer_directory}/example.cpp"
+  )
   cmake_path(GET execution_example_source PARENT_PATH public_example_dir)
-  file(COPY "${public_example_dir}/pipe.cpp" "${public_example_dir}/scheduling.cpp"
+  file(
+    COPY
+    "${public_example_dir}/pipe.cpp"
+    "${public_example_dir}/scheduling.cpp"
     "${public_example_dir}/hosted.cpp"
-    DESTINATION "${work_dir}/${consumer_directory}/examples")
+    DESTINATION "${work_dir}/${consumer_directory}/examples"
+  )
   if(expect_runtime)
-    file(COPY "${public_example_dir}/managed.cpp"
-      DESTINATION "${work_dir}/${consumer_directory}/examples")
+    file(
+      COPY "${public_example_dir}/managed.cpp"
+      DESTINATION "${work_dir}/${consumer_directory}/examples"
+    )
   endif()
 endif()
 if(DEFINED execution_replacement_source)
   cmake_path(GET execution_replacement_source PARENT_PATH execution_test_dir)
-  file(COPY_FILE "${execution_replacement_source}"
-    "${work_dir}/${consumer_directory}/parallel-replacement-scenarios.cpp")
-  file(COPY "${execution_test_dir}/parallel-replacement-scenarios.hpp"
-    DESTINATION "${work_dir}/${consumer_directory}")
-  file(COPY_FILE "${execution_test_dir}/parallel-replacement-consumer.cpp"
-    "${work_dir}/${consumer_directory}/parallel-replacement.cpp")
+  file(
+    COPY_FILE
+    "${execution_replacement_source}"
+    "${work_dir}/${consumer_directory}/parallel-replacement-scenarios.cpp"
+  )
+  file(
+    COPY "${execution_test_dir}/parallel-replacement-scenarios.hpp"
+    DESTINATION "${work_dir}/${consumer_directory}"
+  )
+  file(
+    COPY_FILE
+    "${execution_test_dir}/parallel-replacement-consumer.cpp"
+    "${work_dir}/${consumer_directory}/parallel-replacement.cpp"
+  )
 endif()
 
 set(try_schedule_arg)
 if(DEFINED expect_try_schedule)
   file(COPY "${try_schedule_test_source}" DESTINATION "${work_dir}/consumer")
-  file(COPY_FILE "${try_schedule_audit_script}" "${work_dir}/consumer/try_schedule/audit.cmake")
+  file(
+    COPY_FILE
+    "${try_schedule_audit_script}"
+    "${work_dir}/consumer/try_schedule/audit.cmake"
+  )
   set(try_schedule_arg "-Dexpect_try_schedule=${expect_try_schedule}")
 endif()
 
@@ -74,7 +117,9 @@ endif()
 
 set(test_dependency_args)
 if(DEFINED consumer_ut_include)
-  list(APPEND test_dependency_args "-Dconsumer_ut_include=${consumer_ut_include}")
+  list(
+    APPEND test_dependency_args "-Dconsumer_ut_include=${consumer_ut_include}"
+  )
 endif()
 
 set(profile_args)
@@ -88,7 +133,11 @@ set(named_uring_arg)
 if(DEFINED consumer_named_uring)
   set(named_uring_arg "-Dnamed_uring=${consumer_named_uring}")
   if(consumer_named_uring)
-    list(APPEND named_uring_arg "-Dnamed_uring_fixture=${CMAKE_CURRENT_LIST_DIR}/UringBaseline.cmake")
+    list(
+      APPEND
+      named_uring_arg
+      "-Dnamed_uring_fixture=${CMAKE_CURRENT_LIST_DIR}/UringBaseline.cmake"
+    )
   endif()
 endif()
 
@@ -110,7 +159,13 @@ foreach(test IN LISTS required_tests)
 endforeach()
 
 producer_toolchain_args("${producer_build}" "${config}" toolchain_args)
-record_command(configure "${CMAKE_COMMAND}" -S "${work_dir}/${consumer_directory}" -B "${consumer_build}"
+record_command(
+  configure
+  "${CMAKE_COMMAND}"
+  -S
+  "${work_dir}/${consumer_directory}"
+  -B
+  "${consumer_build}"
   ${generator_args}
   "-DCMAKE_CXX_COMPILER=${compiler}"
   ${toolchain_args}
@@ -130,5 +185,7 @@ if(DEFINED consumer_parallel)
   set(build_parallel_args --parallel "${consumer_parallel}")
 endif()
 build_with_evidence("${consumer_build}" ${config_args} ${build_parallel_args})
-run_evidence_ctest("${consumer_build}" ${evidence_config_args} ${allowed_skip_args})
+run_evidence_ctest(
+  "${consumer_build}" ${evidence_config_args} ${allowed_skip_args}
+)
 file(REMOVE_RECURSE "${work_dir}")

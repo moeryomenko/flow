@@ -65,10 +65,12 @@ int run(const fs::path &output, const std::string &phase,
     _exit(127);
   }
   int status = 0;
+
   while (waitpid(pid, &status, 0) == -1) {
     if (errno != EINTR)
       throw std::runtime_error("waitpid failed");
   }
+
   const auto code = WIFEXITED(status) ? WEXITSTATUS(status) : -WTERMSIG(status);
 #else
   const auto stdout_fd =
@@ -80,6 +82,7 @@ int run(const fs::path &output, const std::string &phase,
   if (stdout_fd < 0 || stderr_fd < 0)
     throw std::runtime_error("cannot open process output");
   const auto old_stdout = _dup(1), old_stderr = _dup(2);
+
   if (old_stdout < 0 || old_stderr < 0 || _dup2(stdout_fd, 1) ||
       _dup2(stderr_fd, 2))
     throw std::runtime_error("cannot redirect process output");
@@ -93,11 +96,13 @@ int run(const fs::path &output, const std::string &phase,
   const auto quote = [](const std::wstring &value) {
     std::wstring result = L"\"";
     std::size_t slashes = 0;
+
     for (const auto ch : value) {
       if (ch == L'\\') {
         ++slashes;
         continue;
       }
+
       if (ch == L'\"')
         result.append(slashes * 2 + 1, L'\\');
       else
@@ -107,12 +112,15 @@ int run(const fs::path &output, const std::string &phase,
     }
     result.append(slashes * 2, L'\\');
     result.push_back(L'\"');
+
     return result;
   };
   std::vector<std::wstring> wide;
+
   for (const auto &arg : command)
     wide.push_back(quote(fs::path(arg).wstring()));
   std::vector<const wchar_t *> args;
+
   for (const auto &arg : wide)
     args.push_back(arg.c_str());
   args.push_back(nullptr);
@@ -226,6 +234,7 @@ int main(int argc, char **argv) {
     return verdict.at("problems").empty() ? 0 : 1;
   } catch (const std::exception &e) {
     std::cerr << e.what() << '\n';
+
     return 2;
   }
 }

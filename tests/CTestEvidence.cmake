@@ -8,7 +8,9 @@ function(begin_test_evidence suite producer)
     set(root "${producer}/test-evidence")
   endif()
   if(NOT IS_ABSOLUTE "${root}")
-    message(FATAL_ERROR "The CTest evidence directory must be absolute: ${root}")
+    message(
+      FATAL_ERROR "The CTest evidence directory must be absolute: ${root}"
+    )
   endif()
   file(REAL_PATH "${work_dir}" work_path)
   file(REAL_PATH "${root}" root_path)
@@ -28,10 +30,12 @@ endfunction()
 function(record_command phase)
   string(REPLACE ";" "\n" invocation "${ARGN}")
   file(WRITE "${evidence_dir}/${phase}.argv" "${invocation}\n")
-  execute_process(COMMAND ${ARGN}
+  execute_process(
+    COMMAND ${ARGN}
     OUTPUT_FILE "${evidence_dir}/${phase}.log"
     ERROR_FILE "${evidence_dir}/${phase}.stderr"
-    RESULT_VARIABLE result)
+    RESULT_VARIABLE result
+  )
   file(WRITE "${evidence_dir}/${phase}.exit" "${result}\n")
   set(command_result "${result}" PARENT_SCOPE)
 endfunction()
@@ -52,12 +56,20 @@ function(record_unstarted_ctest phase)
   file(STRINGS "${evidence_dir}/required-tests.txt" tests)
   list(LENGTH tests count)
   set(xml "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n")
-  string(APPEND xml "<testsuite name=\"CTest not started\" tests=\"${count}\" failures=\"0\" skipped=\"${count}\">\n")
+  string(
+    APPEND
+    xml
+    "<testsuite name=\"CTest not started\" tests=\"${count}\" failures=\"0\" skipped=\"${count}\">\n"
+  )
   foreach(test IN LISTS tests)
     string(REPLACE "&" "&amp;" test "${test}")
     string(REPLACE "<" "&lt;" test "${test}")
     string(REPLACE "\"" "&quot;" test "${test}")
-    string(APPEND xml "  <testcase name=\"${test}\" status=\"notrun\"><skipped message=\"${reason}\"/></testcase>\n")
+    string(
+      APPEND
+      xml
+      "  <testcase name=\"${test}\" status=\"notrun\"><skipped message=\"${reason}\"/></testcase>\n"
+    )
   endforeach()
   string(APPEND xml "</testsuite>\n")
   file(WRITE "${evidence_dir}/ctest-not-run.xml" "${xml}")
@@ -69,15 +81,25 @@ macro(require_command phase)
       record_unstarted_ctest("${phase}")
     endif()
     file(READ "${evidence_dir}/${phase}.stderr" diagnostic)
-    message(FATAL_ERROR "${phase} failed (${command_result}). See ${evidence_dir}\n${diagnostic}")
+    message(
+      FATAL_ERROR
+      "${phase} failed (${command_result}). See ${evidence_dir}\n${diagnostic}"
+    )
   endif()
 endmacro()
 
 function(save_build_evidence binary destination)
   file(MAKE_DIRECTORY "${evidence_dir}/${destination}")
-  foreach(path IN ITEMS CMakeCache.txt CMakeFiles/CMakeConfigureLog.yaml compile_commands.json)
+  foreach(
+    path
+    IN
+    ITEMS CMakeCache.txt CMakeFiles/CMakeConfigureLog.yaml compile_commands.json
+  )
     if(EXISTS "${binary}/${path}")
-      file(COPY "${binary}/${path}" DESTINATION "${evidence_dir}/${destination}")
+      file(
+        COPY "${binary}/${path}"
+        DESTINATION "${evidence_dir}/${destination}"
+      )
     endif()
   endforeach()
 endfunction()
@@ -91,8 +113,14 @@ function(build_with_evidence binary)
     if(NOT config STREQUAL "")
       set(ctest_config_args -C "${config}")
     endif()
-    record_command(registered "${ctest}" --test-dir "${binary}"
-      ${ctest_config_args} --show-only=json-v1)
+    record_command(
+      registered
+      "${ctest}"
+      --test-dir
+      "${binary}"
+      ${ctest_config_args}
+      --show-only=json-v1
+    )
     set(command_result "${build_result}")
   endif()
   require_command(build)
@@ -100,20 +128,42 @@ endfunction()
 
 function(producer_toolchain_args build config result)
   string(TOUPPER "${config}" active_config)
-  set(entries CMAKE_C_FLAGS CMAKE_CXX_FLAGS CMAKE_EXE_LINKER_FLAGS CMAKE_SHARED_LINKER_FLAGS
-    CMAKE_MODULE_LINKER_FLAGS CMAKE_STATIC_LINKER_FLAGS)
+  set(
+    entries
+    CMAKE_C_FLAGS
+    CMAKE_CXX_FLAGS
+    CMAKE_EXE_LINKER_FLAGS
+    CMAKE_SHARED_LINKER_FLAGS
+    CMAKE_MODULE_LINKER_FLAGS
+    CMAKE_STATIC_LINKER_FLAGS
+  )
   if(NOT active_config STREQUAL "")
     foreach(entry IN LISTS entries)
       list(APPEND entries "${entry}_${active_config}")
     endforeach()
   endif()
-  list(APPEND entries CMAKE_TOOLCHAIN_FILE CMAKE_C_COMPILER CMAKE_C_COMPILER_TARGET
-    CMAKE_C_COMPILER_EXTERNAL_TOOLCHAIN CMAKE_C_COMPILER_ARG1
-    CMAKE_C_COMPILER_LAUNCHER CMAKE_C_LINKER_LAUNCHER CMAKE_CXX_COMPILER_TARGET
-    CMAKE_CXX_COMPILER_EXTERNAL_TOOLCHAIN CMAKE_CXX_COMPILER_ARG1
-    CMAKE_CXX_COMPILER_LAUNCHER CMAKE_CXX_LINKER_LAUNCHER CMAKE_LINKER_TYPE
-    CMAKE_SYSROOT CMAKE_SYSROOT_COMPILE CMAKE_SYSROOT_LINK
-    CMAKE_OSX_ARCHITECTURES CMAKE_OSX_DEPLOYMENT_TARGET CMAKE_OSX_SYSROOT)
+  list(
+    APPEND entries
+    CMAKE_TOOLCHAIN_FILE
+    CMAKE_C_COMPILER
+    CMAKE_C_COMPILER_TARGET
+    CMAKE_C_COMPILER_EXTERNAL_TOOLCHAIN
+    CMAKE_C_COMPILER_ARG1
+    CMAKE_C_COMPILER_LAUNCHER
+    CMAKE_C_LINKER_LAUNCHER
+    CMAKE_CXX_COMPILER_TARGET
+    CMAKE_CXX_COMPILER_EXTERNAL_TOOLCHAIN
+    CMAKE_CXX_COMPILER_ARG1
+    CMAKE_CXX_COMPILER_LAUNCHER
+    CMAKE_CXX_LINKER_LAUNCHER
+    CMAKE_LINKER_TYPE
+    CMAKE_SYSROOT
+    CMAKE_SYSROOT_COMPILE
+    CMAKE_SYSROOT_LINK
+    CMAKE_OSX_ARCHITECTURES
+    CMAKE_OSX_DEPLOYMENT_TARGET
+    CMAKE_OSX_SYSROOT
+  )
   load_cache("${build}" READ_WITH_PREFIX producer_ ${entries})
   set(arguments -DCMAKE_EXPORT_COMPILE_COMMANDS=ON)
   foreach(entry IN LISTS entries)
@@ -127,9 +177,21 @@ endfunction()
 
 function(run_evidence_ctest binary)
   if(NOT DEFINED evidence_runner OR NOT EXISTS "${evidence_runner}")
-    message(FATAL_ERROR "Native CTest evidence runner is unavailable: ${evidence_runner}")
+    message(
+      FATAL_ERROR
+      "Native CTest evidence runner is unavailable: ${evidence_runner}"
+    )
   endif()
-  record_command(test-audit "${evidence_runner}"
-    --ctest "${ctest}" --build-dir "${binary}" --output "${evidence_dir}/ctest" ${ARGN})
+  record_command(
+    test-audit
+    "${evidence_runner}"
+    --ctest
+    "${ctest}"
+    --build-dir
+    "${binary}"
+    --output
+    "${evidence_dir}/ctest"
+    ${ARGN}
+  )
   require_command(test-audit)
 endfunction()
