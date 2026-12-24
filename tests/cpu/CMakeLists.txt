@@ -1,6 +1,10 @@
 find_package(Threads REQUIRED)
 
+set(FLOW_UT_INCLUDE "" CACHE PATH "Directory containing the pinned boost/ut.hpp")
+find_path(flow_admission_ut_include boost/ut.hpp HINTS "${FLOW_UT_INCLUDE}" REQUIRED)
+
 add_executable(flow-cpu-admission-test admission.cpp)
+target_include_directories(flow-cpu-admission-test SYSTEM PRIVATE "${flow_admission_ut_include}")
 target_link_libraries(flow-cpu-admission-test PRIVATE
   flow-cpu-admission Threads::Threads
 )

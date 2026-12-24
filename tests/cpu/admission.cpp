@@ -1,3 +1,5 @@
+#include <boost/ut.hpp>
+
 #include "ledger.hpp"
 
 #include <algorithm>
@@ -7,9 +9,7 @@
 #include <cstdint>
 #include <cstdlib>
 #include <expected>
-#include <iostream>
 #include <limits>
-#include <source_location>
 #include <span>
 #include <string_view>
 #include <thread>
@@ -17,6 +17,7 @@
 
 namespace {
 using namespace sched_flow::cpu::admission;
+using namespace boost::ut;
 using sched_flow::control::operation_control;
 using sched_flow::control::progress;
 
@@ -33,14 +34,6 @@ auto read_test_clock(void const *context) noexcept -> tick {
   return *static_cast<tick const *>(context);
 }
 
-void check(bool value,
-           std::source_location where = std::source_location::current()) {
-  if (!value) {
-    std::cerr << where.file_name() << ':' << where.line() << '\n';
-    std::abort();
-  }
-}
-
 auto reserve_work(operation_control &control) -> operation_control::work_ref {
   auto publisher = control.try_publish();
   return publisher.take_work();
@@ -52,8 +45,11 @@ struct fixture {
   operation_control control{{nullptr, [](void *, progress) noexcept {}},
                             {nullptr, [](void *) noexcept {}}};
   explicit fixture(configuration_policy policy, tick now = tick{0}) {
-    check(
-        account.configure(policy, {10, 10, 10, 10}, 2, cores, now).has_value());
+    auto const configured =
+        account.configure(policy, {10, 10, 10, 10}, 2, cores, now);
+    expect(configured.has_value());
+    if (!configured)
+      std::abort();
   }
 };
 
@@ -69,32 +65,34 @@ auto policy() -> configuration_policy {
 void speculative_traffic() {
   fixture setup{policy()};
   auto budget = setup.account.try_project_traffic(at());
-  check(budget.has_value());
+  expect(budget.has_value());
+  if (!budget)
+    std::abort();
   plan const first{normal, {8, 1, 1, 8}, {}};
-  check(budget->try_spend(first));
+  expect(budget->try_spend(first));
   plan const conflicting{normal, {0, 7, 0, 1}, {}};
-  check(budget->assess(conflicting) ==
-        decision{status::refill, tick{125'000'000}});
-  check(!budget->try_spend(conflicting));
-  check(budget->try_spend({normal, {0, 7, 7, 0}, {}}));
-  check(budget->try_spend({rescue, {4, 4, 4, 4}, {}}));
-  check(!budget->try_spend(first));
+  expect(budget->assess(conflicting) ==
+         decision{status::refill, tick{125'000'000}});
+  expect(!budget->try_spend(conflicting));
+  expect(budget->try_spend({normal, {0, 7, 7, 0}, {}}));
+  expect(budget->try_spend({rescue, {4, 4, 4, 4}, {}}));
+  expect(!budget->try_spend(first));
 
   // The actual ledger still has its initial credits and both permits.
   auto const snapshot = setup.account.try_snapshot(at(), 0);
-  check(snapshot && snapshot->root.balance == traffic{12 * scale, 12 * scale,
-                                                      12 * scale, 12 * scale});
-  check(snapshot->active == 0);
+  expect(snapshot && snapshot->root.balance == traffic{12 * scale, 12 * scale,
+                                                       12 * scale, 12 * scale});
+  expect(snapshot->active == 0);
   segment real{setup.account, reserve_work(setup.control), first};
-  check(setup.account.try_commit(real, 0, at(), ready).status ==
-        status::committed);
-  check(setup.account.try_settle(real) == status::settled);
+  expect(setup.account.try_commit(real, 0, at(), ready).status ==
+         status::committed);
+  expect(setup.account.try_settle(real) == status::settled);
 
   auto observe_policy = policy();
   observe_policy.mode = mode::observe;
   fixture observe{observe_policy};
   auto shadow = observe.account.try_project_traffic(at());
-  check(shadow && shadow->try_spend(first) && shadow->try_spend(first));
+  expect(shadow && shadow->try_spend(first) && shadow->try_spend(first));
 }
 
 void prepared_assessment(mode accounting) {
@@ -120,8 +118,8 @@ void prepared_assessment(mode accounting) {
   records right{batched, plans};
   for (auto *setup : {&scalar, &batched}) {
     auto &running = setup == &scalar ? left.running : right.running;
-    check(setup->account.try_commit(running, 0, at(), ready).status ==
-          status::committed);
+    expect(setup->account.try_commit(running, 0, at(), ready).status ==
+           status::committed);
   }
   struct clock_sample {
     tick now{125'000'000};
@@ -133,19 +131,19 @@ void prepared_assessment(mode accounting) {
                                 ++clock.reads;
                                 return clock.now;
                               }};
-  check(scalar.account.try_assess(left.probe, 2, clock, ready).status ==
-        status::invalid_request);
-  check(scalar.account.try_assess(left.probe, 0, clock, {}).status ==
-        status::dependency);
-  check(sampled.reads == 0);
+  expect(scalar.account.try_assess(left.probe, 2, clock, ready).status ==
+         status::invalid_request);
+  expect(scalar.account.try_assess(left.probe, 0, clock, {}).status ==
+         status::dependency);
+  expect(sampled.reads == 0);
 
   const auto compare = [&](records &left, records &right) {
     const auto now = at(sampled.now);
     ledger::assessment_session session{batched.account, clock};
     const auto candidate = [&](segment &first, segment &second,
                                std::size_t core, eligibility eligible) {
-      check(session.assess(second, core, eligible) ==
-            scalar.account.try_assess(first, core, now, eligible));
+      expect(session.assess(second, core, eligible) ==
+             scalar.account.try_assess(first, core, now, eligible));
     };
     candidate(left.request, right.request, 1, ready);
     candidate(left.running, right.running, 0, ready);
@@ -157,70 +155,70 @@ void prepared_assessment(mode accounting) {
     candidate(left.probe, right.probe, 0, {true, true, false});
     candidate(left.expired, right.expired, 0, ready);
     candidate(left.oversized, right.oversized, 0, ready);
-    check(session.available(0)->core == scalar.account.try_available(0)->core);
-    check(session.available(1)->global ==
-          scalar.account.try_available(1)->global);
+    expect(session.available(0)->core == scalar.account.try_available(0)->core);
+    expect(session.available(1)->global ==
+           scalar.account.try_available(1)->global);
     traffic_projection projection;
-    check(session.project_traffic(projection).has_value());
+    expect(session.project_traffic(projection).has_value());
     auto scalar_projection = scalar.account.try_project_traffic(now);
-    check(scalar_projection &&
-          projection.assess(charge) == scalar_projection->assess(charge));
-    check(projection.try_spend(empty));
-    check(batched.account.try_assess(right.probe, 1, clock, ready).status ==
-          status::contended);
+    expect(scalar_projection &&
+           projection.assess(charge) == scalar_projection->assess(charge));
+    expect(projection.try_spend(empty));
+    expect(batched.account.try_assess(right.probe, 1, clock, ready).status ==
+           status::contended);
   };
 
   compare(left, right);
-  check(sampled.reads == 1);
-  check(scalar.account.try_snapshot(at(sampled.now), 0) ==
-        batched.account.try_snapshot(at(sampled.now), 0));
-  check(scalar.account.try_settle(left.running) == status::settled);
-  check(batched.account.try_settle(right.running) == status::settled);
+  expect(sampled.reads == 1);
+  expect(scalar.account.try_snapshot(at(sampled.now), 0) ==
+         batched.account.try_snapshot(at(sampled.now), 0));
+  expect(scalar.account.try_settle(left.running) == status::settled);
+  expect(batched.account.try_settle(right.running) == status::settled);
   compare(left, right);
-  check(sampled.reads == 2);
+  expect(sampled.reads == 2);
 
   config.classes[normal_index].burst = {1, 1, 1, 1};
-  check(scalar.account.try_reconfigure(config, at(sampled.now)).has_value());
-  check(batched.account.try_reconfigure(config, at(sampled.now)).has_value());
+  expect(scalar.account.try_reconfigure(config, at(sampled.now)).has_value());
+  expect(batched.account.try_reconfigure(config, at(sampled.now)).has_value());
   compare(left, right);
-  check(sampled.reads == 3);
-  check(batched.account.try_commit(right.probe, 0, clock, ready).status ==
-        status::committed);
-  check(sampled.reads == 4);
-  check(batched.account.try_settle(right.probe) == status::settled);
+  expect(sampled.reads == 3);
+  expect(batched.account.try_commit(right.probe, 0, clock, ready).status ==
+         status::committed);
+  expect(sampled.reads == 4);
+  expect(batched.account.try_settle(right.probe) == status::settled);
 }
 
 void boundaries() {
   constexpr auto max = std::numeric_limits<std::uint64_t>::max();
-  check(round_charge(129, 64) == 3);
-  check(round_charge(max, max) == 1);
-  check(round_charge(max, 2) == max / 2 + 1);
-  check(!round_charge(max, 0).has_value());
-  check(to_tick(std::chrono::nanoseconds{-1}) ==
-        std::unexpected(error::overflow));
-  check(to_tick(std::chrono::nanoseconds::max()) ==
-        tick{static_cast<quantity>(std::chrono::nanoseconds::max().count())});
+  expect(round_charge(129, 64) == 3);
+  expect(round_charge(max, max) == 1);
+  expect(round_charge(max, 2) == max / 2 + 1);
+  expect(!round_charge(max, 0).has_value());
+  expect(to_tick(std::chrono::nanoseconds{-1}) ==
+         std::unexpected(error::overflow));
+  expect(to_tick(std::chrono::nanoseconds::max()) ==
+         tick{static_cast<quantity>(std::chrono::nanoseconds::max().count())});
 
   auto config = policy();
   config.classes[normal_index].burst[0] = max;
   fixture setup{policy()};
   core_state core{1};
   ledger other;
-  check(other.configure(config, {}, 1, std::span{&core, 1}, tick{0}) ==
-        std::unexpected(error::overflow));
+  expect(other.configure(config, {}, 1, std::span{&core, 1}, tick{0}) ==
+         std::unexpected(error::overflow));
   config = policy();
   config.root.rate[0] = 9;
-  check(other.configure(config, {}, 1, std::span{&core, 1}, tick{0}) ==
-        std::unexpected(error::invalid_configuration));
+  expect(other.configure(config, {}, 1, std::span{&core, 1}, tick{0}) ==
+         std::unexpected(error::invalid_configuration));
   config.root.rate[0] = max;
   config.classes[normal_index].rate[0] = max;
-  check(other.configure(config, {}, 1, std::span{&core, 1}, tick{0}) ==
-        std::unexpected(error::invalid_configuration));
+  expect(other.configure(config, {}, 1, std::span{&core, 1}, tick{0}) ==
+         std::unexpected(error::invalid_configuration));
   config = policy();
   config.root.burst[0] = 11;
-  check(other.configure(config, {}, 1, std::span{&core, 1}, tick{0}) ==
-        std::unexpected(error::invalid_configuration));
-  check(!setup.account.try_snapshot(at(), 2));
+  expect(other.configure(config, {}, 1, std::span{&core, 1}, tick{0}) ==
+         std::unexpected(error::invalid_configuration));
+  expect(!setup.account.try_snapshot(at(), 2));
 
   config = policy();
   config.root.rate = {max, 0, 0, 0};
@@ -229,49 +227,50 @@ void boundaries() {
   fixture fast{config};
   segment first{
       fast.account, reserve_work(fast.control), {normal, {8, 8, 0, 0}, {}}};
-  check(fast.account.try_commit(first, 0, at(), ready).status ==
-        status::committed);
-  check(fast.account.try_settle(first) == status::settled);
-  check(fast.account.try_settle(first) == status::inactive);
+  expect(fast.account.try_commit(first, 0, at(), ready).status ==
+         status::committed);
+  expect(fast.account.try_settle(first) == status::settled);
+  expect(fast.account.try_settle(first) == status::inactive);
   segment no_rate{
       fast.account, reserve_work(fast.control), {normal, {1, 1, 0, 0}, {}}};
-  check(fast.account.try_commit(no_rate, 0, at(), ready).status ==
-        status::zero_rate);
+  expect(fast.account.try_commit(no_rate, 0, at(), ready).status ==
+         status::zero_rate);
   auto huge = fast.account.try_snapshot(at(tick{max}), 0).value();
-  check(huge.classes[normal_index].balance[0] == 8 * scale);
-  check(huge.classes[normal_index].balance[1] == 0);
-  check(fast.account.try_snapshot(at(tick{max - 1}), 0) ==
-        std::unexpected(error::stale_time));
+  expect(huge.classes[normal_index].balance[0] == 8 * scale);
+  expect(huge.classes[normal_index].balance[1] == 0);
+  expect(fast.account.try_snapshot(at(tick{max - 1}), 0) ==
+         std::unexpected(error::stale_time));
   segment last{
       fast.account, reserve_work(fast.control), {normal, {8, 0, 0, 0}, {}}};
-  check(fast.account.try_commit(last, 0, at(tick{max}), ready).status ==
-        status::committed);
-  check(fast.account.try_settle(last) == status::settled);
+  expect(fast.account.try_commit(last, 0, at(tick{max}), ready).status ==
+         status::committed);
+  expect(fast.account.try_settle(last) == status::settled);
   segment no_time{
       fast.account, reserve_work(fast.control), {normal, {1, 0, 0, 0}, {}}};
-  check(fast.account.try_commit(no_time, 0, at(tick{max}), ready).status ==
-        status::clock_range);
+  expect(fast.account.try_commit(no_time, 0, at(tick{max}), ready).status ==
+         status::clock_range);
 
   config = {};
   config.mode = mode::observe;
-  check(other.configure(config, {max, 0, 0, 0}, 1, std::span{&core, 1}, tick{0})
-            .has_value());
+  expect(
+      other.configure(config, {max, 0, 0, 0}, 1, std::span{&core, 1}, tick{0})
+          .has_value());
   segment huge_observation{
       other, reserve_work(fast.control), {normal, {max, 0, 0, 0}, {}}};
   segment another_observation{
       other, reserve_work(fast.control), {rescue, {1, 0, 0, 0}, {}}};
-  check(other.try_commit(huge_observation, 0, at(), ready).status ==
-        status::committed);
-  check(other.try_commit(another_observation, 0, at(), ready).status ==
-        status::global_permits);
-  check(other.try_settle(huge_observation) == status::settled);
-  check(other.try_commit(another_observation, 0, at(), ready).status ==
-        status::committed);
-  check(other.try_settle(another_observation) == status::settled);
+  expect(other.try_commit(huge_observation, 0, at(), ready).status ==
+         status::committed);
+  expect(other.try_commit(another_observation, 0, at(), ready).status ==
+         status::global_permits);
+  expect(other.try_settle(huge_observation) == status::settled);
+  expect(other.try_commit(another_observation, 0, at(), ready).status ==
+         status::committed);
+  expect(other.try_settle(another_observation) == status::settled);
   auto const observed = other.try_snapshot(at(), 0).value();
-  check(observed.root.observed[0] == max);
-  check(observed.classes[normal_index].observed[0] == max);
-  check(observed.classes[rescue_index].observed[0] == 1);
+  expect(observed.root.observed[0] == max);
+  expect(observed.classes[normal_index].observed[0] == max);
+  expect(observed.classes[rescue_index].observed[0] == 1);
 }
 
 void transactions() {
@@ -284,37 +283,38 @@ void transactions() {
   segment too_large{account, reserve_work(control), {normal, {9, 0, 0, 0}, {}}};
   segment expired{account, reserve_work(control), {normal, {}, tick{0}}};
   auto const before = account.try_snapshot(at(), 0).value();
-  check(account.try_commit(first, 0, at(), {false, true, true}).status ==
-        status::dependency);
-  check(account.try_commit(first, 0, at(), {true, false, true}).status ==
-        status::lifetime);
-  check(account.try_commit(first, 0, at(), {true, true, false}).status ==
-        status::ineligible);
-  check(account.try_commit(too_large, 0, at(), ready).status ==
-        status::oversized);
-  check(account.try_commit(expired, 0, at(), ready).status == status::expired);
-  check(account.try_snapshot(at(), 0) == before);
-  check(account.try_commit(first, 0, at(), ready).status == status::committed);
+  expect(account.try_commit(first, 0, at(), {false, true, true}).status ==
+         status::dependency);
+  expect(account.try_commit(first, 0, at(), {true, false, true}).status ==
+         status::lifetime);
+  expect(account.try_commit(first, 0, at(), {true, true, false}).status ==
+         status::ineligible);
+  expect(account.try_commit(too_large, 0, at(), ready).status ==
+         status::oversized);
+  expect(account.try_commit(expired, 0, at(), ready).status == status::expired);
+  expect(account.try_snapshot(at(), 0) == before);
+  expect(account.try_commit(first, 0, at(), ready).status == status::committed);
   auto const committed = account.try_snapshot(at(), 0).value();
-  check(committed.root.balance ==
-        traffic{10 * scale, 9 * scale, 8 * scale, 7 * scale});
-  check(committed.classes[normal_index].balance ==
-        traffic{6 * scale, 5 * scale, 4 * scale, 3 * scale});
-  check(account.try_commit(second, 0, at(), ready).status ==
-        status::core_permits);
-  check(account.try_snapshot(at(), 0) == committed);
-  check(account.try_commit(second, 1, at(), ready).status == status::committed);
-  check(account.try_commit(third, 1, at(), ready).status ==
-        status::global_permits);
-  check(account.try_commit(first, 1, at(), ready).status == status::inactive);
+  expect(committed.root.balance ==
+         traffic{10 * scale, 9 * scale, 8 * scale, 7 * scale});
+  expect(committed.classes[normal_index].balance ==
+         traffic{6 * scale, 5 * scale, 4 * scale, 3 * scale});
+  expect(account.try_commit(second, 0, at(), ready).status ==
+         status::core_permits);
+  expect(account.try_snapshot(at(), 0) == committed);
+  expect(account.try_commit(second, 1, at(), ready).status ==
+         status::committed);
+  expect(account.try_commit(third, 1, at(), ready).status ==
+         status::global_permits);
+  expect(account.try_commit(first, 1, at(), ready).status == status::inactive);
   control.seal();
-  check(account.try_settle(first) == status::settled);
-  check(account.try_settle(second) == status::settled);
-  check(account.try_commit(third, 1, at(), ready).status == status::sealed);
+  expect(account.try_settle(first) == status::settled);
+  expect(account.try_settle(second) == status::settled);
+  expect(account.try_commit(third, 1, at(), ready).status == status::sealed);
   auto const after = account.try_snapshot(at(), 1).value();
-  check(after.active == 0 && after.core_active == 0);
-  check(after.root.balance ==
-        traffic{9 * scale, 7 * scale, 5 * scale, 3 * scale});
+  expect(after.active == 0 && after.core_active == 0);
+  expect(after.root.balance ==
+         traffic{9 * scale, 7 * scale, 5 * scale, 3 * scale});
 }
 
 void reconfiguration() {
@@ -323,45 +323,45 @@ void reconfiguration() {
   auto &account = setup.account;
   segment spend{
       account, reserve_work(setup.control), {normal, {8, 0, 0, 0}, {}}};
-  check(account.try_commit(spend, 0, at(), ready).status == status::committed);
-  check(account.try_settle(spend) == status::settled);
+  expect(account.try_commit(spend, 0, at(), ready).status == status::committed);
+  expect(account.try_settle(spend) == status::settled);
   segment wait{
       account, reserve_work(setup.control), {normal, {5, 0, 0, 0}, {}}};
-  check(account.try_commit(wait, 0, at(tick{1}), ready) ==
-        decision{status::refill, tick{625'000'000}});
+  expect(account.try_commit(wait, 0, at(tick{1}), ready) ==
+         decision{status::refill, tick{625'000'000}});
   config.classes[normal_index].rate[0] = 4;
   config.classes[normal_index].burst[1] = 9;
   config.root.burst[1] = 13;
   config.root.burst[2] = 8;
   config.classes[normal_index].burst[2] = 4;
   auto const at_change = at(tick{250'000'000});
-  check(account.try_reconfigure(config, at_change).has_value());
+  expect(account.try_reconfigure(config, at_change).has_value());
   auto const changed = account.try_snapshot(at_change, 0).value();
-  check(changed.classes[normal_index].balance ==
-        traffic{2 * scale, 8 * scale, 4 * scale, 8 * scale});
-  check(changed.root.balance[2] == 8 * scale);
-  check(account.try_commit(wait, 0, at_change, ready) ==
-        decision{status::refill, tick{1'000'000'000}});
-  check(account.try_reconfigure(config, at()) ==
-        std::unexpected(error::stale_time));
+  expect(changed.classes[normal_index].balance ==
+         traffic{2 * scale, 8 * scale, 4 * scale, 8 * scale});
+  expect(changed.root.balance[2] == 8 * scale);
+  expect(account.try_commit(wait, 0, at_change, ready) ==
+         decision{status::refill, tick{1'000'000'000}});
+  expect(account.try_reconfigure(config, at()) ==
+         std::unexpected(error::stale_time));
   config.mode = mode::observe;
-  check(account.try_reconfigure(config, at_change).has_value());
+  expect(account.try_reconfigure(config, at_change).has_value());
   segment shadow{
       account, reserve_work(setup.control), {normal, {10, 1, 0, 0}, {}}};
-  check(account.try_commit(shadow, 0, at_change, ready).status ==
-        status::committed);
+  expect(account.try_commit(shadow, 0, at_change, ready).status ==
+         status::committed);
   config.mode = mode::fixed;
-  check(account.try_reconfigure(config, at_change) ==
-        std::unexpected(error::drain_required));
-  check(account.try_settle(shadow) == status::settled);
-  check(account.try_reconfigure(config, at_change).has_value());
+  expect(account.try_reconfigure(config, at_change) ==
+         std::unexpected(error::drain_required));
+  expect(account.try_settle(shadow) == status::settled);
+  expect(account.try_reconfigure(config, at_change).has_value());
   auto const enforced = account.try_snapshot(at_change, 0).value();
-  check(enforced.root.balance == traffic{} &&
-        enforced.classes[normal_index].balance == traffic{});
-  check(enforced.root.observed == traffic{10, 1, 0, 0} &&
-        enforced.classes[normal_index].observed == enforced.root.observed);
-  check(account.try_commit(wait, 0, at_change, ready) ==
-        decision{status::refill, tick{1'500'000'000}});
+  expect(enforced.root.balance == traffic{} &&
+         enforced.classes[normal_index].balance == traffic{});
+  expect(enforced.root.observed == traffic{10, 1, 0, 0} &&
+         enforced.classes[normal_index].observed == enforced.root.observed);
+  expect(account.try_commit(wait, 0, at_change, ready) ==
+         decision{status::refill, tick{1'500'000'000}});
 }
 
 void full_bucket_discards_fraction() {
@@ -370,8 +370,8 @@ void full_bucket_discards_fraction() {
   auto &account = setup.account;
   segment spend{
       account, reserve_work(setup.control), {normal, {1, 0, 0, 0}, {}}};
-  check(account.try_commit(spend, 0, at(), ready).status == status::committed);
-  check(account.try_settle(spend) == status::settled);
+  expect(account.try_commit(spend, 0, at(), ready).status == status::committed);
+  expect(account.try_settle(spend) == status::settled);
 
   // The missing unit refills in 125 ms. Another 1 ns must not survive the cap.
   auto const change = tick{125'000'001};
@@ -379,36 +379,38 @@ void full_bucket_discards_fraction() {
   accounting_time const clock{&current, read_test_clock};
   ++config.classes[normal_index].burst[0];
   ++config.root.burst[0];
-  check(account.try_reconfigure(config, clock).has_value());
+  expect(account.try_reconfigure(config, clock).has_value());
   segment more{
       account, reserve_work(setup.control), {normal, {9, 0, 0, 0}, {}}};
   auto const due = change + tick{125'000'000};
-  check(account.try_commit(more, 0, clock, ready) ==
-        decision{status::refill, due});
+  expect(account.try_commit(more, 0, clock, ready) ==
+         decision{status::refill, due});
   current = due - tick{1};
-  check(account.try_commit(more, 0, clock, ready) ==
-        decision{status::refill, due});
+  expect(account.try_commit(more, 0, clock, ready) ==
+         decision{status::refill, due});
   current = due;
-  check(account.try_commit(more, 0, clock, ready).status == status::committed);
-  check(account.try_settle(more) == status::settled);
+  expect(account.try_commit(more, 0, clock, ready).status == status::committed);
+  expect(account.try_settle(more) == status::settled);
 }
 
 void exit_owns_control_reference() {
   fixture setup{policy()};
   {
     segment item{setup.account, reserve_work(setup.control), {normal, {}, {}}};
-    check(setup.account.try_commit(item, 0, at(), ready).status ==
-          status::committed);
+    expect(setup.account.try_commit(item, 0, at(), ready).status ==
+           status::committed);
     setup.control.seal();
     auto drain = setup.control.try_take_drain();
+    expect(drain.has_value());
     if (!drain)
       std::abort();
     std::move(*drain).complete();
-    check(!setup.control.try_take_finalizer());
-    check(setup.account.try_settle(item) == status::settled);
-    check(!setup.control.try_take_finalizer());
+    expect(!setup.control.try_take_finalizer());
+    expect(setup.account.try_settle(item) == status::settled);
+    expect(!setup.control.try_take_finalizer());
   } // Returning the record retires its outstanding control reference.
   auto terminal = setup.control.try_take_finalizer();
+  expect(terminal.has_value());
   if (!terminal)
     std::abort();
   std::move(*terminal).deliver();
@@ -469,32 +471,32 @@ void model() {
     segment item{setup.account, reserve_work(setup.control), {cls, charge, {}}};
     auto const result = setup.account.try_commit(item, 0, at(now), ready);
     if (!fits) {
-      check(result.status == status::oversized);
+      expect(result.status == status::oversized);
     } else if (!funded) {
-      check(result == decision{status::refill, now + tick{max_delay}});
+      expect(result == decision{status::refill, now + tick{max_delay}});
     } else {
-      check(result.status == status::committed);
+      expect(result.status == status::committed);
       for (std::size_t dim = 0; dim < root.size(); ++dim) {
         root[dim] -= charge[dim] * scale;
         balances[selected][dim] -= charge[dim] * scale;
         total_spend[dim] += charge[dim] * scale;
       }
-      check(setup.account.try_settle(item) == status::settled);
+      expect(setup.account.try_settle(item) == status::settled);
     }
     auto const actual = setup.account.try_snapshot(at(now), 0).value();
-    check(actual.root.balance == root);
+    expect(actual.root.balance == root);
     for (std::size_t index = 0; index < balances.size(); ++index) {
-      check(actual.classes[index].balance == balances[index]);
+      expect(actual.classes[index].balance == balances[index]);
     }
     for (std::size_t dim = 0; dim < root.size(); ++dim) {
-      check(balances[normal_index][dim] + balances[rescue_index][dim] <=
-            root[dim]);
+      expect(balances[normal_index][dim] + balances[rescue_index][dim] <=
+             root[dim]);
       for (auto index : {0U, step, random % (step + 1)}) {
         auto const &start = history[index];
         auto const committed = total_spend[dim] - start.prior_spend[dim];
-        check(committed <=
-              config.root.burst[dim] * scale +
-                  config.root.rate[dim] * (now - start.time).count());
+        expect(committed <=
+               config.root.burst[dim] * scale +
+                   config.root.rate[dim] * (now - start.time).count());
       }
     }
   }
@@ -522,11 +524,11 @@ void races() {
   std::jthread right{run, 1};
   left.join();
   right.join();
-  check(std::ranges::count(commits, status::committed) == 1);
-  check(std::ranges::count(commits, status::inactive) == 1);
-  check(std::ranges::count(exits, status::settled) == 1);
-  check(std::ranges::count(exits, status::inactive) == 1);
-  check(setup.account.try_snapshot(at(), 0)->root.balance[0] == 11 * scale);
+  expect(std::ranges::count(commits, status::committed) == 1);
+  expect(std::ranges::count(commits, status::inactive) == 1);
+  expect(std::ranges::count(exits, status::settled) == 1);
+  expect(std::ranges::count(exits, status::inactive) == 1);
+  expect(setup.account.try_snapshot(at(), 0)->root.balance[0] == 11 * scale);
 
   for (unsigned iteration = 0; iteration < 64; ++iteration) {
     fixture fresh{policy()};
@@ -541,11 +543,13 @@ void races() {
     auto const result = fresh.account.try_commit(racing, 0, at(), ready);
     seal.join();
     if (result.status == status::committed) {
-      check(fresh.account.try_settle(racing) == status::settled);
-      check(fresh.account.try_snapshot(at(), 0)->root.balance[0] == 11 * scale);
+      expect(fresh.account.try_settle(racing) == status::settled);
+      expect(fresh.account.try_snapshot(at(), 0)->root.balance[0] ==
+             11 * scale);
     } else {
-      check(result.status == status::sealed);
-      check(fresh.account.try_snapshot(at(), 0)->root.balance[0] == 12 * scale);
+      expect(result.status == status::sealed);
+      expect(fresh.account.try_snapshot(at(), 0)->root.balance[0] ==
+             12 * scale);
     }
   }
 }
@@ -572,16 +576,16 @@ void reconfiguration_race() {
   }
   worker.join();
   if (changed) {
-    check(result == decision{status::refill, tick{125'000'000}});
-    check(setup.account.try_snapshot(at(), 0)->root.observed == traffic{});
+    expect(result == decision{status::refill, tick{125'000'000}});
+    expect(setup.account.try_snapshot(at(), 0)->root.observed == traffic{});
   } else {
-    check(changed == std::unexpected(error::drain_required));
-    check(result.status == status::committed);
-    check(setup.account.try_settle(item) == status::settled);
-    check(setup.account.try_reconfigure(config, at()).has_value());
-    check(setup.account.try_snapshot(at(), 0)->root.observed[0] == 1);
+    expect(changed == std::unexpected(error::drain_required));
+    expect(result.status == status::committed);
+    expect(setup.account.try_settle(item) == status::settled);
+    expect(setup.account.try_reconfigure(config, at()).has_value());
+    expect(setup.account.try_snapshot(at(), 0)->root.observed[0] == 1);
   }
-  check(setup.account.try_snapshot(at(), 0)->root.balance == traffic{});
+  expect(setup.account.try_snapshot(at(), 0)->root.balance == traffic{});
 }
 } // namespace
 
@@ -589,19 +593,26 @@ int main(int argc, char **argv) {
   if (argc != 2)
     return 1;
   if (std::string_view{argv[1]} == "model") {
-    boundaries();
-    speculative_traffic();
-    prepared_assessment(mode::fixed);
-    prepared_assessment(mode::observe);
-    transactions();
-    reconfiguration();
-    full_bucket_discards_fraction();
-    exit_owns_control_reference();
-    model();
+    "arithmetic and configuration boundaries"_test = boundaries;
+    "speculative traffic leaves the ledger unchanged"_test =
+        speculative_traffic;
+    "prepared assessment agrees in fixed mode"_test = [] {
+      prepared_assessment(mode::fixed);
+    };
+    "prepared assessment agrees in observe mode"_test = [] {
+      prepared_assessment(mode::observe);
+    };
+    "transactions preserve permits and balances"_test = transactions;
+    "reconfiguration updates accounting"_test = reconfiguration;
+    "full buckets discard fractional credit"_test =
+        full_bucket_discards_fraction;
+    "record exit owns the control reference"_test = exit_owns_control_reference;
+    "scalar model matches accounting trace"_test = model;
   } else if (std::string_view{argv[1]} == "races") {
-    races();
-    reconfiguration_race();
+    "commit settlement and sealing races"_test = races;
+    "reconfiguration races with commitment"_test = reconfiguration_race;
   } else {
     return 1;
   }
+  return cfg<override>.run();
 }
