@@ -17,6 +17,7 @@ void check_vector_alignment(std::size_t alignment) {
 
   mem::reclamation_domain domain;
   expect(fatal(domain.start({.capacity = 128, .max_arenas = 1}).has_value()));
+
   auto ready =
       domain.prepare(arena,
                      {.bytes = 128,
@@ -31,15 +32,20 @@ void check_vector_alignment(std::size_t alignment) {
   expect(!vectors.try_acquire(1, 3));
   expect(!vectors.try_acquire(129, alignment));
   expect(!vectors.try_acquire(1, 128));
+
   auto buffer = vectors.try_acquire(128, alignment);
+
   expect(fatal(buffer.has_value()));
+
   auto address = reinterpret_cast<std::uintptr_t>(buffer->bytes().data());
+
   expect(eq(address % alignment, std::uintptr_t{}));
   expect(!vectors.try_acquire(1, alignment));
 
   buffer->reset();
 
   auto reused = vectors.try_acquire(1, alignment);
+
   expect(fatal(reused.has_value()));
   expect(eq(reinterpret_cast<std::uintptr_t>(reused->bytes().data()), address));
   reused->reset();
@@ -55,8 +61,10 @@ int main() {
   "vector backing storage is reusable at 32-byte alignment"_test = [] {
     check_vector_alignment(32);
   };
+
   "vector backing storage is reusable at 64-byte alignment"_test = [] {
     check_vector_alignment(64);
   };
+
   return cfg<override>.run();
 }

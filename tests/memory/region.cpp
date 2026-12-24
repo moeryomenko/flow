@@ -16,6 +16,7 @@
 #include <utility>
 using sched_flow::memory::flow_resource;
 using sched_flow::memory::scratch_resource;
+
 void scratch_lifecycle() {
   alignas(64) std::array<std::byte, 128> storage{};
   scratch_resource scratch(storage), other(storage);
@@ -61,8 +62,10 @@ int main(int argc, const char **argv) {
   using namespace boost::ut;
   [[maybe_unused]] suite region = [] {
     "region/scratch allocation and rewind"_test = scratch_lifecycle;
+
     "region/retained flow blocks rewind until completion"_test =
         retained_flow_lifecycle;
   };
+
   return cfg<override>.run({.argc = argc, .argv = argv});
 }

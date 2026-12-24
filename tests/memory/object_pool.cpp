@@ -66,6 +66,7 @@ void object_pool_lifecycle() {
   pool.destroy(nullptr);
 
   mem::object_pool<throwing> throwing_pool(resource);
+
   try {
     (void)throwing_pool.try_create();
 
@@ -86,5 +87,6 @@ int main(int argc, const char **argv) {
     "object pool/capacity and construction failure"_test =
         object_pool_lifecycle;
   };
+
   return cfg<override>.run({.argc = argc, .argv = argv});
 }

@@ -53,6 +53,7 @@ void before_mutex_lock(pthread_mutex_t *mutex) {
 extern "C" int __real_pthread_mutex_lock(pthread_mutex_t *);
 extern "C" int __wrap_pthread_mutex_lock(pthread_mutex_t *mutex) {
   before_mutex_lock(mutex);
+
   return __real_pthread_mutex_lock(mutex);
 }
 
@@ -257,6 +258,7 @@ int main(int argc, const char **argv) {
       live_pending_detached_guard_reuse();
       expect(check_count > 0);
     };
+
     "owner free/live handoff"_test = [] {
       check_count = 0;
       live_handoff();
@@ -264,5 +266,6 @@ int main(int argc, const char **argv) {
       std::puts("successor and former owner returns verified");
     };
   };
+
   return cfg<override>.run({.argc = argc, .argv = argv});
 }

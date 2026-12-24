@@ -68,6 +68,7 @@ void check_fair_targets() {
   check(solve(max, 1));
 
   auto remaining = max;
+
   for (auto grant : grants) {
     check(grant <= remaining);
     remaining -= grant;
@@ -183,6 +184,7 @@ void capacity_proposals() {
   samples = {{{1000, 1000, 1000, 1000}, {0, 0, 0, 0}}};
 
   policy = {true, 40, 2, 2};
+
   for (int i = 0; i < 4; ++i) {
     check(propose_capacities(slots, samples, policy, false));
   }
@@ -232,8 +234,11 @@ int main(int argc, const char **argv) {
   using namespace boost::ut;
   [[maybe_unused]] suite capacity = [] {
     "capacity/fair targets"_test = check_fair_targets;
+
     "capacity/adaptive epoch"_test = check_adaptive_epoch;
+
     "capacity/proposals and budgets"_test = capacity_proposals;
   };
+
   return cfg<override>.run({.argc = argc, .argv = argv});
 }

@@ -14,6 +14,7 @@
 #include <utility>
 
 namespace {
+
 thread_local bool forbid_allocations = false;
 thread_local std::size_t guarded_checks = 0;
 thread_local std::array<bool, 256> guarded_results{};
@@ -25,6 +26,7 @@ void *operator new(std::size_t size) {
       return address;
     }
   }
+
   std::abort();
 }
 
@@ -34,6 +36,7 @@ void operator delete[](void *address) noexcept { ::operator delete(address); }
 void operator delete(void *address, std::size_t) noexcept {
   ::operator delete(address);
 }
+
 void operator delete[](void *address, std::size_t) noexcept {
   ::operator delete[](address);
 }
@@ -129,6 +132,7 @@ void shared_input_and_promised_output() {
   reused.reset();
   usage(root, 0, 0, 192 * kib);
   forbid_allocations = false;
+
   for (std::size_t i = 0; i < guarded_checks; ++i)
     boost::ut::expect(guarded_results[i]);
 }
@@ -244,6 +248,7 @@ void concurrent_admission() {
   std::array<std::jthread, workers> threads;
   std::atomic<int> accepted{0};
   std::atomic<std::size_t> worker_checks{0};
+
   for (int index = 0; index < workers; ++index) {
     threads[index] = std::jthread([&, index] {
       guarded_checks = 0;
@@ -251,6 +256,7 @@ void concurrent_admission() {
       mem::unit_slot slot(root);
       std::array<std::byte, 1> backing{};
       mem::reserve_request const request{&slot, backing, 1};
+
       for (int round = 0; round < rounds; ++round) {
         ready.arrive_and_wait();
         mem::reservation pending;
@@ -279,6 +285,7 @@ void concurrent_admission() {
       worker_checks.fetch_add(guarded_checks, std::memory_order_relaxed);
     });
   }
+
   for (int round = 0; round < rounds; ++round) {
     ready.arrive_and_wait();
     admitted.arrive_and_wait();
@@ -290,6 +297,7 @@ void concurrent_admission() {
           std::unexpected(mem::memory_error::capacity_exhausted));
     release.arrive_and_wait();
   }
+
   for (auto &thread : threads) {
     thread.join();
   }
@@ -311,6 +319,7 @@ void concurrent_lease_release() {
   std::barrier release(workers + 1);
   std::array<std::jthread, workers> threads;
   std::atomic<std::size_t> worker_checks{0};
+
   for (auto &thread : threads) {
     thread = std::jthread([&, reference = lease] {
       guarded_checks = 0;
@@ -326,6 +335,7 @@ void concurrent_lease_release() {
   lease.reset();
   usage(root, 32, 0, 32);
   release.arrive_and_wait();
+
   for (auto &thread : threads) {
     thread.join();
   }
@@ -343,8 +353,11 @@ int main(int argc, const char **argv) {
     "account/batch validation and abandonment"_test =
         checked_batch_and_abandonment;
     "account/conservative import"_test = conservative_import;
+
     "account/concurrent admission"_test = concurrent_admission;
+
     "account/concurrent lease release"_test = concurrent_lease_release;
   };
+
   return cfg<override>.run({.argc = argc, .argv = argv});
 }

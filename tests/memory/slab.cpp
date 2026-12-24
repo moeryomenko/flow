@@ -8,11 +8,13 @@
 #include <thread>
 
 namespace m = sched_flow::memory::detail;
+
 void check(bool value) {
   boost::ut::expect(value);
   if (!value)
     std::abort();
 }
+
 void classes() {
   for (std::size_t n = 1; n <= 4096; ++n) {
     auto c = m::slab_class_for(n, 1);
@@ -121,7 +123,9 @@ int main(int argc, const char **argv) {
   using namespace boost::ut;
   [[maybe_unused]] suite slab = [] {
     "slab/class and alignment selection"_test = classes;
+
     "slab/directory lifetime and retirement"_test = directory_lifecycle;
   };
+
   return cfg<override>.run({.argc = argc, .argv = argv});
 }

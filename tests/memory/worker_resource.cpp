@@ -13,6 +13,7 @@
 #include <thread>
 std::thread::id test_thread;
 std::atomic<unsigned> worker_checks{};
+
 void check(bool value) {
   if (std::this_thread::get_id() == test_thread)
     boost::ut::expect(value);
@@ -21,6 +22,7 @@ void check(bool value) {
   if (!value)
     std::abort();
 }
+
 namespace {
 
 #if defined(__linux__)
@@ -93,6 +95,7 @@ void check_adaptive_resources() {
   std::array<void *, 2 * per_thread> blocks{};
 
   check(worker.bind());
+
   for (auto &block : blocks) {
     block = worker.try_allocate(32, 16);
 
@@ -101,6 +104,7 @@ void check_adaptive_resources() {
 
   // Return live blocks from the same slab while remote publishers use it.
   std::array<void *, per_thread> local{};
+
   for (auto &block : local) {
     block = worker.try_allocate(32, 16);
 
@@ -120,6 +124,7 @@ void check_adaptive_resources() {
   start.arrive_and_wait();
 
   std::size_t returned = worker.collect(16, 256);
+
   for (auto *block : local)
     worker.deallocate(block, 32, 16);
 
@@ -150,6 +155,7 @@ void check_domain_lifetime() {
     memory::cache_budget_domain domain{0, slots};
 
     bool rejected = false;
+
     try {
       memory::worker_resource missing{domain, 1};
     } catch (std::invalid_argument const &) {
@@ -262,6 +268,7 @@ void check_shared_budget() {
     owner.join();
 
     bool rejected = false;
+
     try {
       memory::scheduler_resource duplicate{{}, domain, 0};
     } catch (std::invalid_argument const &) {
@@ -353,12 +360,15 @@ int main(int argc, const char **argv) {
     "worker resource/adaptive budgets"_test = check_adaptive_resources;
 #endif
     "worker resource/domain lifetime"_test = check_domain_lifetime;
+
     "worker resource/exclusive claim"_test = check_exclusive_claim;
+
     "worker resource/shared budget"_test = [] {
       worker_checks = 0;
       check_shared_budget();
       check(worker_checks.load() > 0);
     };
+
     "worker resource/lifecycle and retirement"_test = [] {
       worker_checks = 0;
       worker_lifecycle();
@@ -367,5 +377,6 @@ int main(int argc, const char **argv) {
 #endif
     };
   };
+
   return cfg<override>.run({.argc = argc, .argv = argv});
 }

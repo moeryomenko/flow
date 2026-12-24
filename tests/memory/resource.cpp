@@ -25,6 +25,7 @@ public:
     return this == &other;
   }
 };
+
 class observed_resource final : public mem::memory_resource {
 public:
   explicit observed_resource(bool &destroyed) : destroyed_(destroyed) {}
@@ -69,11 +70,13 @@ int test_concurrent_shared_slab_resource() {
   std::atomic_bool valid{true};
 
   std::array<std::thread, thread_count> threads;
+
   for (std::size_t id = 0; id < thread_count; ++id) {
     threads[id] = std::thread([&, id] {
       auto &local = allocations[id];
 
       local.reserve(allocations_per_thread);
+
       for (std::size_t index = 0; index < allocations_per_thread; ++index) {
         auto const size = sizes[(index * 5 + id) % sizes.size()];
         auto *pointer =
@@ -167,6 +170,7 @@ int test_shared_slab_grant() {
   std::barrier start{static_cast<std::ptrdiff_t>(sizes.size())};
 
   std::array<std::thread, sizes.size()> producers;
+
   for (std::size_t i = 0; i != sizes.size(); ++i) {
     producers[i] = std::thread([&, i] {
       start.arrive_and_wait();
@@ -222,6 +226,7 @@ int test_fragmented_extent_fallback() {
 
   auto outside_arena = [base](void *p) {
     auto const address = reinterpret_cast<std::uintptr_t>(p);
+
     return p && address % block == 0 && address - base >= capacity;
   };
 
@@ -344,9 +349,11 @@ int test_resources() {
 
   std::thread reader([&] {
     concurrent_ok = true;
+
     for (int i = 0; i != 1000; ++i)
       concurrent_ok &= fixed->origin(first) == expected;
   });
+
   for (int i = 0; i != 1000; ++i) {
     auto *other = fixed->try_allocate(32, 16);
     if (other)
@@ -405,6 +412,7 @@ int test_resources() {
     return 13;
 
   mem::system_resource system, other;
+
   for (auto alignment : {std::size_t{1}, std::size_t{64}, std::size_t{4096}}) {
     auto *p = system.try_allocate(0, alignment);
     if (!p || reinterpret_cast<std::uintptr_t>(p) % alignment)
@@ -427,6 +435,7 @@ int test_resources() {
     return 4;
   try {
     (void)failure.allocate(1, 1);
+
     return 5;
   } catch (const std::bad_alloc &) {
   }
@@ -436,6 +445,7 @@ int test_resources() {
     return 6;
   try {
     (void)a.allocate(std::numeric_limits<std::size_t>::max());
+
     return 7;
   } catch (const std::bad_alloc &) {
   }
@@ -469,6 +479,7 @@ int main(int argc, const char **argv) {
     "resource/shared slab grant"_test = [] {
       expect(eq(test_shared_slab_grant(), 0));
     };
+
     "resource/fragmented extent fallback"_test = [] {
       expect(eq(test_fragmented_extent_fallback(), 0));
     };
@@ -477,5 +488,6 @@ int main(int argc, const char **argv) {
       expect(eq(test_resources(), 0));
     };
   };
+
   return cfg<override>.run({.argc = argc, .argv = argv});
 }

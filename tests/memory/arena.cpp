@@ -50,6 +50,7 @@ auto map(void *context, std::size_t bytes) noexcept
   }
   check(!storage.mapped && bytes <= storage.bytes.size());
   storage.mapped = true;
+
   return std::span{storage.bytes}.first(bytes -
                                         (storage.short_mapping ? 1 : 0));
 }
@@ -98,6 +99,7 @@ void partial_setup_and_retry() {
 
   int expected_steps = 0;
   int expected_releases = 0;
+
   for (auto stage : {mem::arena_stage::mapping, mem::arena_stage::huge_pages,
                      mem::arena_stage::population, mem::arena_stage::locking}) {
     storage.fail = stage;
@@ -281,6 +283,7 @@ void independent_service() {
   verify(pool.detach_returns() && !domain.finish());
   held.reset();
   auto const deadline = std::chrono::steady_clock::now() + 3s;
+
   while (pool.state() != mem::arena_state::released) {
     verify(std::chrono::steady_clock::now() < deadline);
     std::this_thread::sleep_for(1ms);
@@ -324,10 +327,15 @@ int main(int argc, const char **argv) {
   using namespace boost::ut;
   [[maybe_unused]] suite arenas = [] {
     "arena/partial setup and retry"_test = partial_setup_and_retry;
+
     "arena/caller backing validation"_test = caller_backing_validation;
+
     "arena/detachment and late import"_test = return_detachment_and_late_import;
+
     "arena/independent service"_test = independent_service;
+
     "arena/native preparation"_test = native_preparation;
   };
+
   return cfg<override>.run({.argc = argc, .argv = argv});
 }

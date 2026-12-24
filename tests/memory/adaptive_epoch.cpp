@@ -10,6 +10,7 @@
 #include <thread>
 
 namespace {
+
 using namespace sched_flow::memory::detail;
 
 void check(bool value) {
@@ -28,6 +29,7 @@ void test_epochs() {
   adaptive_epoch_controller controller{domain, owners, {true, 12, 2, 0}, 2};
 
   std::array<adaptive_epoch_sample, 2> samples{};
+
   for (auto &sample : samples)
     sample.counters.emplace();
 
@@ -194,6 +196,7 @@ void test_hosted_service() {
                              profile.workers()};
 
   auto const deadline = clock::now() + 5s;
+
   while (profile.usage().committed == 0 && clock::now() < deadline) {
     try {
       check(
@@ -217,9 +220,12 @@ int main(int argc, const char **argv) {
     "adaptive epoch/pressure and recovery"_test = test_epochs;
 #if defined(__linux__)
     "adaptive epoch/worker and shared profile"_test = test_profile;
+
     "adaptive epoch/disabled statistics"_test = test_disabled_statistics;
+
     "adaptive epoch/hosted service"_test = test_hosted_service;
 #endif
   };
+
   return cfg<override>.run({.argc = argc, .argv = argv});
 }

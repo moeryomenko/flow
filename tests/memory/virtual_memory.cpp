@@ -22,6 +22,7 @@ void require(bool condition) {
 
 auto unsupported(void *, std::size_t, int) -> int {
   errno = EINVAL;
+
   return -1;
 }
 
@@ -90,7 +91,9 @@ int main(int argc, const char **argv) {
   using namespace boost::ut;
   [[maybe_unused]] suite virtual_memory = [] {
     "virtual memory/reject invalid reservations"_test = rejected_reservations;
+
     "virtual memory/protect advise and release"_test = mapping_lifecycle;
   };
+
   return cfg<override>.run({.argc = argc, .argv = argv});
 }

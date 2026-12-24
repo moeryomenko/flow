@@ -16,6 +16,7 @@
 #include <vector>
 
 using sched_flow::memory::linux_vm::extent_manager;
+
 void require(bool ok,
              std::source_location where = std::source_location::current()) {
   if (!ok) {
@@ -24,16 +25,19 @@ void require(bool ok,
     std::abort();
   }
 }
+
 void verify(bool ok,
             std::source_location where = std::source_location::current()) {
   boost::ut::expect(ok);
   require(ok, where);
 }
+
 struct faults {
   bool metadata = false;
   bool protect = false;
   void *reservation = nullptr;
 };
+
 auto fail_metadata(void *context, std::span<std::byte> mapping) noexcept
     -> bool {
   auto &state = *static_cast<faults *>(context);
@@ -42,9 +46,11 @@ auto fail_metadata(void *context, std::span<std::byte> mapping) noexcept
 
   return state.metadata;
 }
+
 auto fail_protect(void *context) noexcept -> bool {
   return static_cast<faults *>(context)->protect;
 }
+
 void *advised_address{};
 std::size_t advised_bytes{};
 auto record_advice(void *address, std::size_t bytes, int) -> int {
@@ -53,10 +59,13 @@ auto record_advice(void *address, std::size_t bytes, int) -> int {
 
   return 0;
 }
+
 auto fail_advice(void *, std::size_t, int) -> int {
   errno = EIO;
+
   return -1;
 }
+
 auto same(sched_flow::memory::linux_vm::extent_statistics a,
           sched_flow::memory::linux_vm::extent_statistics b) -> bool {
   return a.mapped == b.mapped && a.requested_live == b.requested_live &&
@@ -64,6 +73,7 @@ auto same(sched_flow::memory::linux_vm::extent_statistics a,
          a.metadata == b.metadata && a.padding == b.padding &&
          a.retained == b.retained;
 }
+
 void fragmentation_and_recovery(std::size_t page) {
   constexpr std::size_t slots = 8;
   constexpr std::array<std::size_t, 3> holes{1, 3, 5};
@@ -75,23 +85,27 @@ void fragmentation_and_recovery(std::size_t page) {
   std::array<std::byte *, slots> blocks{};
   auto write = [page, block_size](std::byte *ptr, std::size_t pattern) {
     volatile std::byte *access = ptr;
+
     for (std::size_t offset = 0; offset < block_size; offset += page)
       access[offset] = static_cast<std::byte>(pattern + offset / page);
   };
   auto verify_bytes = [page, block_size](std::byte const *ptr,
                                          std::size_t pattern) {
     std::byte const volatile *access = ptr;
+
     for (std::size_t offset = 0; offset < block_size; offset += page) {
       auto const expected = static_cast<std::byte>(pattern + offset / page);
       verify(access[offset] == expected);
     }
   };
+
   for (std::size_t i = 0; i < slots; ++i) {
     blocks[i] =
         static_cast<std::byte *>(manager.allocate(block_size, block_size));
     verify(blocks[i] == base + i * block_size);
     write(blocks[i], 2 * i + 1);
   }
+
   auto const full = manager.statistics();
   verify(full.free == 0 && full.requested_live == slots * block_size &&
          full.usable_live == full.requested_live);
@@ -125,6 +139,7 @@ void fragmentation_and_recovery(std::size_t page) {
     verify_bytes(blocks[i], 2 * i + 101);
   }
   verify(same(full, manager.statistics()));
+
   for (std::size_t i = 0; i < slots; ++i)
     if (i != 1 && i != 3 && i != 5)
       verify_bytes(blocks[i], 2 * i + 1);
@@ -133,10 +148,12 @@ void fragmentation_and_recovery(std::size_t page) {
     manager.deallocate(blocks[i]);
     blocks[i] = nullptr;
   }
+
   auto *merged = manager.allocate(3 * block_size, block_size);
   verify(merged == base + block_size);
   verify(same(full, manager.statistics()));
   manager.deallocate(merged);
+
   for (auto *block : blocks)
     if (block)
       manager.deallocate(block);
@@ -157,6 +174,7 @@ auto pause_advice(void *address, std::size_t bytes, int mode) -> int {
           bytes == active_pause->expected_bytes && mode == MADV_DONTNEED);
   active_pause->entered.arrive_and_wait();
   active_pause->resume.arrive_and_wait();
+
   return madvise(address, bytes, mode);
 }
 
@@ -289,10 +307,12 @@ void failures_and_purge(std::size_t page) {
   std::vector<std::thread> threads;
 
   threads.reserve(4);
+
   for (int i = 0; i < 4; ++i) {
     threads.emplace_back([&] {
       for (int j = 0; j < 100; ++j) {
         void *ptr = nullptr;
+
         while (!(ptr = manager.allocate(page, page)))
           std::this_thread::yield();
 
@@ -322,8 +342,11 @@ int main(int argc, const char **argv) {
     "extent/fragmentation and recovery"_test = [] {
       fragmentation_and_recovery(test_page);
     };
+
     "extent/concurrent recovery"_test = [] { concurrent_recovery(test_page); };
+
     "extent/failures and purge"_test = [] { failures_and_purge(test_page); };
   };
+
   return cfg<override>.run({.argc = argc, .argv = argv});
 }

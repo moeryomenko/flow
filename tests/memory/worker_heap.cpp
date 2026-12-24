@@ -13,6 +13,7 @@ namespace m = sched_flow::memory::detail;
 namespace vm = sched_flow::memory::linux_vm;
 std::thread::id test_thread;
 std::atomic<unsigned> worker_checks{};
+
 void check(bool v) {
   if (std::this_thread::get_id() == test_thread)
     boost::ut::expect(v);
@@ -21,6 +22,7 @@ void check(bool v) {
   if (!v)
     std::abort();
 }
+
 void check_adaptive_reclaim() {
   auto region = vm::reservation::reserve(65536, 65536);
   check(region.has_value());
@@ -87,6 +89,7 @@ void check_adaptive_reclaim() {
   check(reused == original);
   heap.deallocate(reused);
 }
+
 void check_partial_remote_credit_and_retirement() {
   auto region = vm::reservation::reserve(65536, 65536);
   check(region.has_value());
@@ -106,11 +109,13 @@ void check_partial_remote_credit_and_retirement() {
   m::worker_heap heap(control, &control);
 
   std::array<void *, 4> blocks{};
+
   for (auto &block : blocks) {
     block = heap.allocate(32, 16);
 
     check(block);
   }
+
   for (auto block : blocks)
     m::worker_heap::deallocate_remote(directory, block);
 
@@ -208,6 +213,7 @@ void heap_lifecycle() {
     }
 
     auto *contents = static_cast<unsigned char *>(p);
+
     for (std::size_t i = 0; i < 32; ++i)
       contents[i] = static_cast<unsigned char>(i);
 
@@ -215,6 +221,7 @@ void heap_lifecycle() {
     CPU_ZERO(&oldset);
     if (sched_getaffinity(0, sizeof(oldset), &oldset) == 0) {
       std::array<int, 2> cpus{-1, -1};
+
       for (int i = 0; i < CPU_SETSIZE && cpus[1] < 0; ++i) {
         if (CPU_ISSET(i, &oldset)) {
           if (cpus[0] < 0)
@@ -223,6 +230,7 @@ void heap_lifecycle() {
             cpus[1] = i;
         }
       }
+
       if (cpus[1] >= 0) {
         cpu_set_t one;
         CPU_ZERO(&one);
@@ -236,6 +244,7 @@ void heap_lifecycle() {
 
         check(sched_getcpu() == cpus[1]);
       }
+
       for (std::size_t i = 0; i < 32; ++i)
         check(contents[i] == static_cast<unsigned char>(i));
       {
@@ -252,6 +261,7 @@ void heap_lifecycle() {
     }
     heap.deallocate(p);
   }
+
   for (auto const &slot : entries)
     check(!slot.metadata);
   // A grant admits only complete slabs. Free slots remain charged through
@@ -332,6 +342,7 @@ void heap_lifecycle() {
     check(p);
 
     heap.deallocate(p);
+
     for (auto block : full)
       heap.deallocate(block);
   }
@@ -341,6 +352,7 @@ void heap_lifecycle() {
     m::worker_heap heap(control, &owner);
 
     std::array<void *, 65 * 16 + 1> blocks{};
+
     for (auto &block : blocks) {
       block = heap.allocate(4096, 16);
 
@@ -370,6 +382,7 @@ void heap_lifecycle() {
     check(heap.collect_remote(1, 1) == 1);
 
     check(heap.collect_remote(1, 1) == 0);
+
     for (auto *block : std::span{blocks}.first(blocks.size() - 1))
       heap.deallocate(block);
   }
@@ -379,6 +392,7 @@ void heap_lifecycle() {
     m::worker_heap heap(control, &owner);
 
     std::array<void *, 512> blocks{};
+
     for (auto &block : blocks) {
       block = heap.allocate(32, 16);
 
@@ -398,6 +412,7 @@ void heap_lifecycle() {
     std::atomic<unsigned> done{0};
 
     std::array<std::thread, 4> producers;
+
     for (std::size_t t = 0; t < producers.size(); ++t) {
       producers[t] = std::thread([&, t] {
         while (!start.load(std::memory_order_acquire))
@@ -416,6 +431,7 @@ void heap_lifecycle() {
     start.store(true, std::memory_order_release);
 
     std::size_t collected = 0;
+
     while (done.load(std::memory_order_acquire) != producers.size())
       collected += heap.collect_remote(7, 2);
     for (auto &producer : producers)
@@ -428,11 +444,13 @@ void heap_lifecycle() {
     }
 
     check(collected == blocks.size());
+
     for (auto &block : blocks) {
       block = heap.allocate(32, 16);
 
       check(block);
     }
+
     for (auto block : blocks)
       heap.deallocate(block);
   }
@@ -464,6 +482,7 @@ void heap_lifecycle() {
       std::array<int, 2> identities{};
 
       std::array<std::thread, 2> candidates;
+
       for (std::size_t i = 0; i < candidates.size(); ++i)
         candidates[i] = std::thread([&, i] {
           m::worker_heap candidate(control, &identities[i]);
@@ -510,6 +529,7 @@ void heap_lifecycle() {
         while (!release.load())
           std::this_thread::yield();
       });
+
       while (!held.load())
         std::this_thread::yield();
 
@@ -535,6 +555,7 @@ int main(int argc, const char **argv) {
       check_adaptive_reclaim();
       check(worker_checks.load() > 0);
     };
+
     "worker heap/partial remote credit and retirement"_test =
         check_partial_remote_credit_and_retirement;
     "worker heap/allocation and ownership lifetime"_test = [] {
@@ -543,5 +564,6 @@ int main(int argc, const char **argv) {
       check(worker_checks.load() > 0);
     };
   };
+
   return cfg<override>.run({.argc = argc, .argv = argv});
 }

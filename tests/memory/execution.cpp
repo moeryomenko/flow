@@ -17,11 +17,13 @@ struct counts {
   int allocations{};
   int releases{};
 };
+
 struct counting_resource final : mem::memory_resource {
   explicit counting_resource(counts &value) : value(value) {}
   void *try_allocate(std::size_t n, std::size_t a,
                      mem::allocation_properties p) noexcept override {
     ++value.allocations;
+
     return backing.try_allocate(n, a, p);
   }
   void deallocate(void *p, std::size_t n, std::size_t a) noexcept override {
@@ -192,9 +194,12 @@ int main(int argc, const char **argv) {
   using namespace boost::ut;
   [[maybe_unused]] suite execution = [] {
     "memory execution/fixed scheduler lifetime"_test = check_fixed_lifetime;
+
     "memory execution/cancelled schedulers"_test = cancellation;
+
     "memory execution/resource precedence and release"_test =
         resource_precedence;
   };
+
   return cfg<override>.run({.argc = argc, .argv = argv});
 }
