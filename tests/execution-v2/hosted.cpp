@@ -1,5 +1,7 @@
 #include <flow/execution/hosted.hpp>
 
+#include <boost/ut.hpp>
+
 #ifdef TEST_NATIVE_CPU_GATE
 #include "native-gates.hpp"
 #endif
@@ -249,12 +251,15 @@ private:
         signal::none) {
       std::terminate();
     }
+
     if (output->destroy != nullptr) {
       output->destroy(output->owner);
     }
+
     if (output->entered != nullptr) {
       output->entered->release();
     }
+
     if (output->permit != nullptr && result_channel == signal::value) {
       output->permit->acquire();
     }
@@ -272,7 +277,7 @@ struct throwing_copy_receiver : receiver<> {
   throwing_copy_receiver(throwing_copy_receiver &&) noexcept = default;
 };
 
-bool lazy_throwing_capture() {
+void lazy_throwing_capture() {
   ex::fixed_thread_pool pool(1, 1);
   auto source = ex::schedule(pool.get_scheduler());
 
@@ -282,13 +287,14 @@ bool lazy_throwing_capture() {
   static_assert(!noexcept(ex::connect(source, receiver)));
 
   static_assert(noexcept(ex::connect(source, std::move(receiver))));
+
   try {
     auto operation = ex::connect(source, receiver);
     static_cast<void>(operation);
 
-    return false;
+    boost::ut::expect(false);
   } catch (receiver_copy_error) {
-    return output.channel == signal::none;
+    boost::ut::expect(output.channel == signal::none);
   }
 }
 
@@ -308,7 +314,7 @@ void connect_retiring(S &&source, R receiver, auto &owner) {
   };
 }
 
-bool borrowed_loop() {
+void borrowed_loop() {
   sf::native_detail::run_loop loop;
   auto source = ex::enqueue(loop.get_scheduler());
 
@@ -319,11 +325,11 @@ bool borrowed_loop() {
   loop.finish();
   loop.run();
 
-  return output.channel == signal::value &&
-         output.thread == std::this_thread::get_id();
+  boost::ut::expect(output.channel == signal::value);
+  boost::ut::expect(output.thread == std::this_thread::get_id());
 }
 
-bool named_loop_agents_and_queries() {
+void named_loop_agents_and_queries() {
   ex::run_loop loop;
 
   ex::run_loop other;
@@ -340,13 +346,11 @@ bool named_loop_agents_and_queries() {
                           ex::prop{ex::get_start_scheduler, scheduler}};
 
   const auto inline_attrs = ex::get_env(ex::schedule(ex::inline_scheduler{}));
-  if (ex::get_completion_scheduler<ex::set_value_t>(inline_attrs, distinct) !=
-          different ||
-      ex::get_start_scheduler(distinct) == different ||
-      !coherent_tags(scheduler, stoppable) ||
-      !coherent_tags(scheduler, ex::env<>{})) {
-    return false;
-  }
+  boost::ut::expect(ex::get_completion_scheduler<ex::set_value_t>(
+                        inline_attrs, distinct) == different);
+  boost::ut::expect(ex::get_start_scheduler(distinct) != different);
+  boost::ut::expect(coherent_tags(scheduler, stoppable));
+  boost::ut::expect(coherent_tags(scheduler, ex::env<>{}));
 
   report stopped;
 
@@ -357,10 +361,9 @@ bool named_loop_agents_and_queries() {
   auto borrowed_source = ex::schedule(scheduler);
 
   const twice_masked_loop wrapped{masked_loop{scheduler}};
-  if (!coherent_tags(wrapped, stoppable) ||
-      ex::get_completion_scheduler<ex::set_value_t>(wrapped) != wrapped) {
-    return false;
-  }
+  boost::ut::expect(coherent_tags(wrapped, stoppable));
+  boost::ut::expect(ex::get_completion_scheduler<ex::set_value_t>(wrapped) ==
+                    wrapped);
 
   auto cancelled =
       ex::connect(borrowed_source, receiver{&stopped, stop.get_token()});
@@ -378,14 +381,15 @@ bool named_loop_agents_and_queries() {
   const auto driver_id = driver.get_id();
   driver.join();
 
-  return stopped.channel == signal::stopped && stopped.thread == driver_id &&
-         borrowed_value.channel == signal::value &&
-         borrowed_value.thread == driver_id &&
-         owned_value.channel == signal::value &&
-         owned_value.thread == driver_id;
+  boost::ut::expect(stopped.channel == signal::stopped);
+  boost::ut::expect(stopped.thread == driver_id);
+  boost::ut::expect(borrowed_value.channel == signal::value);
+  boost::ut::expect(borrowed_value.thread == driver_id);
+  boost::ut::expect(owned_value.channel == signal::value);
+  boost::ut::expect(owned_value.thread == driver_id);
 }
 
-bool manual_agents_and_queries() {
+void manual_agents_and_queries() {
   using Context = ex::manual_execution_context;
 
   Context first;
@@ -393,12 +397,11 @@ bool manual_agents_and_queries() {
   Context second;
 
   const auto scheduler = first.get_scheduler();
-  if (scheduler == second.get_scheduler() || !coherent_tags(scheduler) ||
-      !coherent_tags(scheduler, ex::env<>{}) ||
-      !coherent_tags(scheduler,
-                     stop_env{ex::get_stop_token, std::stop_token{}})) {
-    return false;
-  }
+  boost::ut::expect(scheduler != second.get_scheduler());
+  boost::ut::expect(coherent_tags(scheduler));
+  boost::ut::expect(coherent_tags(scheduler, ex::env<>{}));
+  boost::ut::expect(coherent_tags(
+      scheduler, stop_env{ex::get_stop_token, std::stop_token{}}));
 
   auto immediate = ex::schedule(scheduler);
   auto absolute = scheduler.schedule_at(first.now());
@@ -418,26 +421,26 @@ bool manual_agents_and_queries() {
     return ex::get_completion_scheduler<ex::set_value_t>(ex::get_env(source)) ==
            scheduler;
   };
-  if (!matches(immediate) || !matches(absolute) || !matches(relative))
-    return false;
+  boost::ut::expect(matches(immediate));
+  boost::ut::expect(matches(absolute));
+  boost::ut::expect(matches(relative));
 
   report accepted;
   auto ready = ex::connect(std::move(absolute), receiver{&accepted});
   ex::start(ready);
 
-  if (second.run_one() || accepted.channel != signal::none)
-    return false;
+  boost::ut::expect(!second.run_one());
+  boost::ut::expect(accepted.channel == signal::none);
 
   bool drove = false;
   std::thread driver([&] { drove = first.run_one(); });
   const auto driver_id = driver.get_id();
   driver.join();
 
-  if (!drove || accepted.channel != signal::value ||
-      accepted.thread != driver_id ||
-      !first.advance_to(Context::time_point::max())) {
-    return false;
-  }
+  boost::ut::expect(drove);
+  boost::ut::expect(accepted.channel == signal::value);
+  boost::ut::expect(accepted.thread == driver_id);
+  boost::ut::expect(first.advance_to(Context::time_point::max()));
 
   report invalid;
   auto overflow = ex::connect(scheduler.schedule_after(Context::duration{1}),
@@ -452,11 +455,13 @@ bool manual_agents_and_queries() {
 
   const auto caller = std::this_thread::get_id();
 
-  return invalid.channel == signal::error && invalid.thread == caller &&
-         closed.channel == signal::stopped && closed.thread == caller;
+  boost::ut::expect(invalid.channel == signal::error);
+  boost::ut::expect(invalid.thread == caller);
+  boost::ut::expect(closed.channel == signal::stopped);
+  boost::ut::expect(closed.thread == caller);
 }
 
-bool loop_agents_and_queries() {
+void loop_agents_and_queries() {
   ex::hosted_run_loop loop;
 
   ex::hosted_run_loop other;
@@ -472,15 +477,15 @@ bool loop_agents_and_queries() {
 
   auto distinct = ex::env{ex::prop{ex::get_scheduler, different},
                           ex::prop{ex::get_start_scheduler, scheduler}};
-  if (!coherent_tags(scheduler) || !coherent_tags(scheduler, ex::env<>{}) ||
-      !coherent_tags(scheduler, stoppable) ||
-      !coherent_tags(scheduler, distinct) || scheduler == different ||
-      ex::get_completion_scheduler<ex::set_value_t>(
-          ex::get_env(ex::schedule(scheduler))) != scheduler ||
-      ex::get_forward_progress_guarantee(scheduler) !=
-          ex::forward_progress_guarantee::weakly_parallel) {
-    return false;
-  }
+  boost::ut::expect(coherent_tags(scheduler));
+  boost::ut::expect(coherent_tags(scheduler, ex::env<>{}));
+  boost::ut::expect(coherent_tags(scheduler, stoppable));
+  boost::ut::expect(coherent_tags(scheduler, distinct));
+  boost::ut::expect(scheduler != different);
+  boost::ut::expect(ex::get_completion_scheduler<ex::set_value_t>(
+                        ex::get_env(ex::schedule(scheduler))) == scheduler);
+  boost::ut::expect(ex::get_forward_progress_guarantee(scheduler) ==
+                    ex::forward_progress_guarantee::weakly_parallel);
 
   report ignored;
   {
@@ -518,15 +523,19 @@ bool loop_agents_and_queries() {
   const auto driver_id = driver.get_id();
   driver.join();
 
-  return ignored.channel == signal::none && queued.channel == signal::stopped &&
-         value.channel == signal::value &&
-         during_drain.channel == signal::value && !third && fifo &&
-         queued.thread == driver_id && value.thread == driver_id &&
-         during_drain.thread == driver_id &&
-         driver_id != std::this_thread::get_id();
+  boost::ut::expect(ignored.channel == signal::none);
+  boost::ut::expect(queued.channel == signal::stopped);
+  boost::ut::expect(value.channel == signal::value);
+  boost::ut::expect(during_drain.channel == signal::value);
+  boost::ut::expect(!third);
+  boost::ut::expect(fifo);
+  boost::ut::expect(queued.thread == driver_id);
+  boost::ut::expect(value.thread == driver_id);
+  boost::ut::expect(during_drain.thread == driver_id);
+  boost::ut::expect(driver_id != std::this_thread::get_id());
 }
 
-template <bool VectorFirst> bool pool_capacity_and_stop() {
+template <bool VectorFirst> void pool_capacity_and_stop() {
   ex::fixed_thread_pool pool(1, 1);
   const auto schedulers =
       std::tuple{pool.get_scheduler(), pool.get_vector_scheduler()};
@@ -568,7 +577,8 @@ template <bool VectorFirst> bool pool_capacity_and_stop() {
 
       pool.join();
 
-      return false;
+      boost::ut::expect(false);
+      return;
     }
 
     if (blocking.channel != signal::busy) {
@@ -583,7 +593,8 @@ template <bool VectorFirst> bool pool_capacity_and_stop() {
 
     pool.join();
 
-    return false;
+    boost::ut::expect(false);
+    return;
   }
 
   bool busy_observed = true;
@@ -647,15 +658,22 @@ template <bool VectorFirst> bool pool_capacity_and_stop() {
 
   const auto caller = std::this_thread::get_id();
 
-  return busy_observed && deferred && !overflow && !queued_operation &&
-         blocking.thread != caller && full.channel == signal::full &&
-         full.thread == caller && pre_stop.channel == signal::stopped &&
-         pre_stop.thread == caller && closed.channel == signal::stopped &&
-         closed.thread == caller && queued.channel == signal::stopped &&
-         queued.thread == blocking.thread;
+  boost::ut::expect(busy_observed);
+  boost::ut::expect(deferred);
+  boost::ut::expect(!overflow);
+  boost::ut::expect(!queued_operation);
+  boost::ut::expect(blocking.thread != caller);
+  boost::ut::expect(full.channel == signal::full);
+  boost::ut::expect(full.thread == caller);
+  boost::ut::expect(pre_stop.channel == signal::stopped);
+  boost::ut::expect(pre_stop.thread == caller);
+  boost::ut::expect(closed.channel == signal::stopped);
+  boost::ut::expect(closed.thread == caller);
+  boost::ut::expect(queued.channel == signal::stopped);
+  boost::ut::expect(queued.thread == blocking.thread);
 }
 
-bool vector_success() {
+void vector_success() {
   ex::fixed_thread_pool pool(1, 1);
   auto vector = pool.get_vector_scheduler();
 
@@ -673,7 +691,8 @@ bool vector_success() {
 
     if (!entered.try_acquire_for(2s)) {
       pool.join();
-      return false;
+      boost::ut::expect(false);
+      return;
     }
 
     if (released.channel == signal::busy) {
@@ -683,25 +702,39 @@ bool vector_success() {
 
     pool.join();
 
-    return delivered == 1 && released.channel == signal::value &&
-           released.thread != std::this_thread::get_id();
+    boost::ut::expect(delivered == 1);
+    boost::ut::expect(released.channel == signal::value);
+    boost::ut::expect(released.thread != std::this_thread::get_id());
+    return;
   }
 
-  return false;
+  boost::ut::expect(false);
 }
 
 } // namespace
 
 int main() {
-  return borrowed_loop() && named_loop_agents_and_queries() &&
-                 manual_agents_and_queries() && loop_agents_and_queries() &&
-                 lazy_throwing_capture() && pool_capacity_and_stop<false>() &&
-                 pool_capacity_and_stop<true>() && vector_success()
-             ? 0
-             : 1;
+  using namespace boost::ut;
+
+  "borrowed loop"_test = borrowed_loop;
+
+  "named loop agents and queries"_test = named_loop_agents_and_queries;
+
+  "manual agents and queries"_test = manual_agents_and_queries;
+
+  "hosted loop agents and queries"_test = loop_agents_and_queries;
+
+  "lazy throwing capture"_test = lazy_throwing_capture;
+
+  "task pool capacity and stop"_test = pool_capacity_and_stop<false>;
+
+  "vector pool capacity and stop"_test = pool_capacity_and_stop<true>;
+
+  "vector pool success"_test = vector_success;
 }
 
 namespace {
+
 template <class S, class Env>
 concept has_signature_aliases = requires {
   typename ex::value_types_of_t<S, Env>;

@@ -151,6 +151,11 @@ set_tests_properties(
 )
 
 add_executable(flow-execution-parallel-backend parallel-backend.cpp)
+target_include_directories(
+  flow-execution-parallel-backend
+  SYSTEM
+  PRIVATE "${BOOST_UT_INCLUDE_DIR}"
+)
 target_link_libraries(flow-execution-parallel-backend PRIVATE flow::execution)
 set_target_properties(
   flow-execution-parallel-backend
@@ -289,6 +294,11 @@ endif()
 
 find_package(Threads REQUIRED)
 add_executable(flow-execution-registry-test profile-registry.cpp)
+target_include_directories(
+  flow-execution-registry-test
+  SYSTEM
+  PRIVATE "${BOOST_UT_INCLUDE_DIR}"
+)
 target_compile_features(flow-execution-registry-test PRIVATE cxx_std_23)
 set_target_properties(
   flow-execution-registry-test
@@ -588,6 +598,11 @@ set_tests_properties(
 )
 
 add_executable(flow-execution-hosted-test hosted.cpp)
+target_include_directories(
+  flow-execution-hosted-test
+  SYSTEM
+  PRIVATE "${BOOST_UT_INCLUDE_DIR}"
+)
 target_link_libraries(flow-execution-hosted-test PRIVATE flow::execution_hosted)
 set_target_properties(
   flow-execution-hosted-test
@@ -661,6 +676,11 @@ endif()
 
 if(TARGET flow::execution_runtime)
   add_executable(flow-execution-runtime-test runtime.cpp)
+  target_include_directories(
+    flow-execution-runtime-test
+    SYSTEM
+    PRIVATE "${BOOST_UT_INCLUDE_DIR}"
+  )
   target_link_libraries(
     flow-execution-runtime-test
     PRIVATE flow::execution_runtime
@@ -750,6 +770,11 @@ set_tests_properties(
 )
 
 add_executable(flow-execution-profile profile.cpp)
+target_include_directories(
+  flow-execution-profile
+  SYSTEM
+  PRIVATE "${BOOST_UT_INCLUDE_DIR}"
+)
 target_link_libraries(flow-execution-profile PRIVATE flow::execution)
 set_target_properties(
   flow-execution-profile

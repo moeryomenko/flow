@@ -5,6 +5,7 @@
 #include <flow/execution.hpp>
 
 #include <array>
+#include <boost/ut.hpp>
 #include <atomic>
 #include <chrono>
 #include <concepts>
@@ -36,6 +37,7 @@ namespace repl = ex::parallel_scheduler_replacement;
 using namespace std::chrono_literals;
 
 namespace {
+
 std::shared_ptr<ex::detail::parallel_pool> resource;
 namespace native = sched_flow::native_detail;
 using publication = native::detail::pool_publication;
@@ -130,6 +132,7 @@ void coverage(const ex::parallel_scheduler &sch, const Policy &policy) {
   for (auto n : shapes) {
     for (unsigned form = 0; form < 3; ++form) {
       std::vector<std::atomic<unsigned>> counts(n);
+
       for (auto &x : counts)
         x.store(0, std::memory_order_relaxed);
 
@@ -152,28 +155,29 @@ void coverage(const ex::parallel_scheduler &sch, const Policy &policy) {
                     malformed.fetch_add(1, std::memory_order_relaxed);
                     return;
                   }
+
                   for (auto i = b; i < e; ++i)
                     index(i);
                 }));
-        require(result.has_value(), "chunked success");
+        boost::ut::expect(result.has_value()) << "chunked success";
         auto c = calls.load(std::memory_order_relaxed);
-        require(n ? (serial ? c == 1 : c > 0 && c <= n) : c == 0,
-                "invalid chunk count");
+        boost::ut::expect(n ? (serial ? c == 1 : c > 0 && c <= n) : c == 0)
+            << "invalid chunk count";
       } else if (form == 1) {
         auto result = th::sync_wait(ex::schedule(sch) |
                                     ex::bulk_unchunked(policy, n, index));
-        require(result.has_value(), "unchunked success");
+        boost::ut::expect(result.has_value()) << "unchunked success";
       } else {
         auto result =
             th::sync_wait(ex::schedule(sch) | ex::bulk(policy, n, index));
-        require(result.has_value(), "indexed success");
+        boost::ut::expect(result.has_value()) << "indexed success";
       }
 
-      require(malformed.load(std::memory_order_relaxed) == 0,
-              "invalid range or index");
+      boost::ut::expect(malformed.load(std::memory_order_relaxed) == 0)
+          << "invalid range or index";
       for (auto &x : counts) {
-        require(x.load(std::memory_order_relaxed) == 1,
-                "coverage not exactly once");
+        boost::ut::expect(x.load(std::memory_order_relaxed) == 1)
+            << "coverage not exactly once";
       }
     }
   }
@@ -236,6 +240,7 @@ void errors(const ex::parallel_scheduler &sch) {
   std::atomic<unsigned> started{0}, returned{0};
 
   bool correct = false;
+
   try {
     static_cast<void>(th::sync_wait(
         ex::schedule(sch) |
@@ -530,6 +535,7 @@ void nested(const ex::parallel_scheduler &sch) {
         auto external =
             th::sync_wait(ex::schedule(other.get_scheduler()) | ex::then([&] {
                             other.finish();
+
                             return 17;
                           }));
         require(external && std::get<0>(*external) == 17,
@@ -573,6 +579,7 @@ void nested_events(const ex::parallel_scheduler &sch) {
             auto inner = th::sync_wait(
                 ex::schedule(other.get_scheduler()) | ex::let_value([&] {
                   external();
+
                   return ex::schedule(sch) | ex::then([] { return 73; });
                 }));
             require(inner && std::get<0>(*inner) == 73,
@@ -1110,6 +1117,7 @@ void erased_scheduler() {
             "typed operation does not use the supplied allocator");
 
     counts.reject = true;
+
     try {
       auto disconnected = ex::connect(
           ex::schedule(erased), deleting_receiver<ex::never_stop_token>{});
@@ -1178,6 +1186,7 @@ auto wrap_publish(native::fixed_thread_pool &pool,
     return rejection;
 
   const auto result = real_publish(pool, work);
+
   if (result == publication::accepted && on_accepted)
     on_accepted(accepted_context);
 
@@ -1246,47 +1255,65 @@ int main(int argc, char **argv) {
   resource = std::make_shared<ex::detail::parallel_pool>(width, 64);
 
   auto sch = ex::get_parallel_scheduler();
-  require(sch == ex::get_parallel_scheduler(), "backend identity changed");
-
-  require(ex::get_forward_progress_guarantee(sch) ==
-              ex::forward_progress_guarantee::parallel,
-          "progress query changed");
+  boost::ut::test("backend identity and forward progress") = [&] {
+    boost::ut::expect(sch == ex::get_parallel_scheduler());
+    boost::ut::expect(ex::get_forward_progress_guarantee(sch) ==
+                      ex::forward_progress_guarantee::parallel);
+  };
   if (mode == "overlap") {
     require(independent_agents(sch), "schedule did not use independent agents");
-    overlap(sch);
+    boost::ut::test("overlap") = [&] { overlap(sch); };
   } else if (mode == "nested-events") {
-    nested_events(sch);
+    boost::ut::test("nested events") = [&] { nested_events(sch); };
   } else if (mode == "nested-two") {
-    nested_two(sch);
+    boost::ut::test("nested two") = [&] { nested_two(sch); };
   } else if (mode == "nested-eight") {
-    nested_workers(sch, std::make_index_sequence<8>{});
+    boost::ut::test("nested eight workers") = [&] {
+      nested_workers(sch, std::make_index_sequence<8>{});
+    };
   } else if (mode == "nested-delayed-eight") {
-    nested_delayed_workers(sch, std::make_index_sequence<8>{});
+    boost::ut::test("nested delayed eight workers") = [&] {
+      nested_delayed_workers(sch, std::make_index_sequence<8>{});
+    };
   } else if (mode == "nested") {
-    nested(sch);
+    boost::ut::test("nested") = [&] { nested(sch); };
   } else if (mode == "faults") {
-    saturation();
+    boost::ut::test("saturation") = [] { saturation(); };
 
-    scratch_and_faults();
+    boost::ut::test("scratch and faults") = [] { scratch_and_faults(); };
   } else if (mode == "stress") {
-    stress(sch);
+    boost::ut::test("stress") = [&] { stress(sch); };
   } else if (mode == "erasure") {
-    erased_scheduler();
+    boost::ut::test("erased scheduler") = [] { erased_scheduler(); };
   } else if (mode == "coverage") {
-    coverage(sch, std::execution::seq);
-    coverage(sch, std::execution::unseq);
-    coverage(sch, std::execution::par);
-    coverage(sch, std::execution::par_unseq);
-    shape_edges(sch);
-    packet_visibility(sch);
-    errors(sch);
-    copies(sch);
-    deleting_receiver_cases(sch);
+    boost::ut::test("coverage seq") = [&] {
+      coverage(sch, std::execution::seq);
+    };
+    boost::ut::test("coverage unseq") = [&] {
+      coverage(sch, std::execution::unseq);
+    };
+    boost::ut::test("coverage par") = [&] {
+      coverage(sch, std::execution::par);
+    };
+    boost::ut::test("coverage par_unseq") = [&] {
+      coverage(sch, std::execution::par_unseq);
+    };
+    boost::ut::test("shape edges") = [&] { shape_edges(sch); };
+    boost::ut::test("packet visibility") = [&] { packet_visibility(sch); };
+    boost::ut::test("errors") = [&] { errors(sch); };
+    boost::ut::test("copies") = [&] { copies(sch); };
+    boost::ut::test("deleting receiver cases") = [&] {
+      deleting_receiver_cases(sch);
+    };
   } else {
     return 2;
   }
 
+  const auto result = boost::ut::cfg<boost::ut::override>.run();
+
   resource->finish();
   resource->join();
   resource.reset();
+
+  return result;
 }

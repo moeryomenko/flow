@@ -5,6 +5,7 @@
 
 #include "custom-stop.hpp"
 #include <array>
+#include <boost/ut.hpp>
 #include <atomic>
 #include <chrono>
 #include <concepts>
@@ -155,12 +156,14 @@ template <class Op> std::thread::id start_from_submitter(Op &operation) {
   std::thread submitter([&] { ex::start(operation); });
   const auto id = submitter.get_id();
   submitter.join();
+
   return id;
 }
 
 template <class Predicate>
 void drive_until(sf::runtime &runtime, Predicate reached) {
   const auto deadline = std::chrono::steady_clock::now() + 5s;
+
   while (!reached()) {
     for (auto lane : provider_test::lanes) {
       check(runtime.drive(lane, 1) != sf::runtime_progress::wrong_agent);
@@ -220,6 +223,7 @@ void retained_cpu(sf::runtime &runtime, const Sch &handle) {
 
   std::thread submitter([&] {
     execution_test::watch_cpu_publications(&observed);
+
     for (std::size_t i = 0; i != pending.size(); ++i) {
       pending[i] = std::make_unique<Op>(ex::detail::emplace_operation{[&, i] {
         return ex::connect(
@@ -232,6 +236,7 @@ void retained_cpu(sf::runtime &runtime, const Sch &handle) {
   });
   const auto caller = submitter.get_id();
   submitter.join();
+
   for (const auto &record : records) {
     check(record.calls == 0);
   }
@@ -273,8 +278,10 @@ void retained_cpu(sf::runtime &runtime, const Sch &handle) {
         return false;
       }
     }
+
     return true;
   });
+
   for (std::size_t i = 0; i != records.size(); ++i) {
     check(records[i].calls == 1 && records[i].agent != caller &&
           records[i].agent == std::this_thread::get_id() &&
@@ -302,6 +309,7 @@ void io_pipeline(sf::runtime &runtime) {
   consumer.join();
 
   auto invalid = ex::as_scheduler(runtime.io_scheduler(1));
+
   try {
     ex::sync_wait(invalid.schedule_after(0ns));
     check(false);
@@ -376,8 +384,10 @@ void io_scheduling(sf::runtime &runtime, void *native_state) {
         return false;
       }
     }
+
     return true;
   });
+
   for (std::size_t i = 0; i != records.size(); ++i) {
     check(records[i].agent == std::this_thread::get_id() &&
           records[i].agent != publisher &&
@@ -442,6 +452,7 @@ void io_future_progress(sf::runtime &runtime) {
   fixture.work = work.data();
   ex::start(work[0]);
   drive_until(runtime, [&] { return fixture.served == fixture.hot_count + 1; });
+
   for (auto count : fixture.deliveries)
     check(count == 1);
 }
@@ -523,6 +534,7 @@ void *managed_flows(sf::runtime &runtime, sf::runtime_flow_report &saved) {
   const std::array<sf::runtime_stage, 1> actions{sf::runtime_task_stage{
       &effects, +[](void *context, fl::node_id, const fl::stage &) noexcept {
         ++*static_cast<unsigned *>(context);
+
         return fl::outcome::success;
       }}};
   const sf::runtime_flow_submission_view view{{nodes, {}, {}, {}}, actions};
@@ -771,36 +783,40 @@ void closure(sf::runtime &runtime) {
 } // namespace
 
 int main() {
-  sf::runtime_flow_report saved;
-  sf::runtime_flow_report leased;
-  alignas(64) std::array<std::byte, 64> backing{};
-  std::optional<sf::memory::unit_slot> unit;
-  provider_test::with_runtime(
-      [&](sf::runtime &runtime, sf::memory::root_account &root) {
-        unit.emplace(root);
-        report_lease(runtime, *unit, backing, leased);
-        retained_cpu(runtime, runtime.task_scheduler());
-        retained_cpu(runtime, runtime.vector_scheduler());
-        auto *native_state = managed_flows(runtime, saved);
-        check(native_state != nullptr);
-        io_pipeline(runtime);
-        io_scheduling(runtime, native_state);
-        io_future_progress(runtime);
-        closure(runtime);
-      },
-      [&](sf::memory::root_account &root,
-          sf::memory::reclamation_domain &reclamation) {
-        check(leased.future().size() == 1 &&
-              leased.future()[0].bytes()[0] == std::byte{0x5a});
-        check(root.try_usage()->retained == 64);
-        auto copy = leased;
-        leased = {};
-        check(root.try_usage()->retained == 64 && copy.future()[0]);
-        copy = {};
-        static_cast<void>(reclamation.reclaim());
-        check(root.try_usage()->retained == 0);
-        unit.reset();
-      });
-  check(saved.nodes().size() == 1 &&
-        saved.nodes().front().outcome == fl::outcome::success);
+  boost::ut::test("runtime execution and retained reports") = [] {
+    sf::runtime_flow_report saved;
+    sf::runtime_flow_report leased;
+    alignas(64) std::array<std::byte, 64> backing{};
+    std::optional<sf::memory::unit_slot> unit;
+    provider_test::with_runtime(
+        [&](sf::runtime &runtime, sf::memory::root_account &root) {
+          unit.emplace(root);
+          report_lease(runtime, *unit, backing, leased);
+          retained_cpu(runtime, runtime.task_scheduler());
+          retained_cpu(runtime, runtime.vector_scheduler());
+          auto *native_state = managed_flows(runtime, saved);
+          check(native_state != nullptr);
+          io_pipeline(runtime);
+          io_scheduling(runtime, native_state);
+          io_future_progress(runtime);
+          closure(runtime);
+        },
+        [&](sf::memory::root_account &root,
+            sf::memory::reclamation_domain &reclamation) {
+          check(leased.future().size() == 1 &&
+                leased.future()[0].bytes()[0] == std::byte{0x5a});
+          check(root.try_usage()->retained == 64);
+          auto copy = leased;
+          leased = {};
+          check(root.try_usage()->retained == 64 && copy.future()[0]);
+          copy = {};
+          static_cast<void>(reclamation.reclaim());
+          check(root.try_usage()->retained == 0);
+          unit.reset();
+        });
+    boost::ut::expect(saved.nodes().size() == 1 &&
+                      saved.nodes().front().outcome == fl::outcome::success);
+  };
+
+  return boost::ut::cfg<boost::ut::override>.run();
 }

@@ -1,3 +1,4 @@
+#include <boost/ut.hpp>
 #include <flow/execution.hpp>
 #include <optional>
 #include <tuple>
@@ -25,21 +26,36 @@ static_assert(
                  ex::completion_signatures<ex::set_value_t(int)>>);
 
 int main() {
-  auto s = ex::just(21) | ex::then([](int v) noexcept { return v * 2; });
+  using namespace boost::ut;
 
-  auto result = ex::sync_wait(std::move(s));
-  if (!result || std::get<0>(*result) != 42)
-    return 1;
+  "profile transforms a value"_test = [] {
+    auto sender = ex::just(21) | ex::then([](int v) noexcept { return v * 2; });
+    auto result = ex::sync_wait(std::move(sender));
 
-  if (ex::sync_wait(ex::just_stopped() | ex::upon_stopped([] { return 7; })) !=
-      std::optional{std::tuple{7}})
-    return 2;
-  try {
-    auto fail = ex::just(0) | ex::then([](int) -> int { throw 33; });
-    (void)ex::sync_wait(std::move(fail));
+    expect(fatal(result.has_value()));
+    expect(eq(std::get<0>(*result), 42));
+  };
 
-    return 3;
-  } catch (int value) {
-    return value == 33 ? 0 : 4;
-  }
+  "profile handles stopped completion"_test = [] {
+    auto result =
+        ex::sync_wait(ex::just_stopped() | ex::upon_stopped([] { return 7; }));
+
+    expect(result == std::optional{std::tuple{7}});
+  };
+
+  "profile propagates exceptions"_test = [] {
+    auto sender = ex::just(0) | ex::then([](int) -> int { throw 33; });
+    bool caught = false;
+
+    try {
+      (void)ex::sync_wait(std::move(sender));
+    } catch (int value) {
+      caught = true;
+      expect(eq(value, 33));
+    }
+
+    expect(caught);
+  };
+
+  return cfg<override>.run();
 }
