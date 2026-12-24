@@ -147,6 +147,7 @@ add_test(NAME flow.memory-execution COMMAND flow-memory-execution-test)
 set_tests_properties(flow.memory-execution PROPERTIES LABELS "unit;integration" TIMEOUT 20)
 
 add_executable(flow-capacity-controller-test capacity_controller.cpp)
+target_include_directories(flow-capacity-controller-test SYSTEM PRIVATE "${BOOST_UT_INCLUDE_DIR}")
 target_link_libraries(flow-capacity-controller-test PRIVATE flow::memory)
 set_target_properties(flow-capacity-controller-test PROPERTIES CXX_EXTENSIONS OFF CXX_SCAN_FOR_MODULES OFF COMPILE_WARNING_AS_ERROR ON)
 target_compile_options(flow-capacity-controller-test PRIVATE

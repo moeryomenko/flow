@@ -1,5 +1,7 @@
 #include "../../src/memory/capacity_controller.hpp"
 
+#include <boost/ut.hpp>
+
 #include <algorithm>
 #include <array>
 #include <cstdlib>
@@ -8,6 +10,7 @@
 using namespace sched_flow::memory::detail;
 
 void check(bool value) {
+  boost::ut::expect(value);
   if (!value)
     std::abort();
 }
@@ -139,10 +142,7 @@ void check_adaptive_epoch() {
   check(slots[0].capacity == 3 && slots[1].capacity == 2);
 }
 
-int main() {
-  check_fair_targets();
-
-  check_adaptive_epoch();
+void capacity_proposals() {
 
   constexpr auto max = std::numeric_limits<std::size_t>::max();
   std::array<capacity_slot, 2> slots{{{8, 6, max}, {7, 6, max}}};
@@ -226,4 +226,14 @@ int main() {
     check(propose_capacities(slots, samples, policy, false));
     check(slots[0].capacity == 10 && slots[1].capacity == 10);
   }
+}
+
+int main(int argc, const char **argv) {
+  using namespace boost::ut;
+  [[maybe_unused]] suite capacity = [] {
+    "capacity/fair targets"_test = check_fair_targets;
+    "capacity/adaptive epoch"_test = check_adaptive_epoch;
+    "capacity/proposals and budgets"_test = capacity_proposals;
+  };
+  return cfg<override>.run({.argc = argc, .argv = argv});
 }
