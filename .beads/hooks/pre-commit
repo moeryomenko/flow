@@ -59,6 +59,11 @@ fi
 # --- END BEADS INTEGRATION v1.3.4 ---
 
 # Run the project formatter after the managed Beads section.
-if [ -f tools/pre-commit-format.py ]; then
-  exec python3 -B tools/pre-commit-format.py
+if git diff --quiet --no-ext-diff --cached --diff-filter=ACMRT -- \
+  ':(glob)**/*.c' ':(glob)**/*.cpp' ':(glob)**/*.h' ':(glob)**/*.hpp'; then
+  exit 0
+else
+  _format_status=$?
+  if [ "$_format_status" -ne 1 ]; then exit "$_format_status"; fi
+  exec cmake -P tools/native-format/launch.cmake
 fi
