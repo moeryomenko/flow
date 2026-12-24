@@ -40,19 +40,23 @@ struct move_only_receiver : destination {
   move_only_receiver() = default;
   move_only_receiver(move_only_receiver &&) = default;
 };
+
 struct unmarked_receiver {
   void set_stopped() && noexcept {}
 };
+
 struct throwing_receiver {
   using receiver_concept = ex::receiver_t;
   void set_value(int &) && noexcept {}
   void set_error(typed_error) && noexcept {}
   void set_stopped() &&;
 };
+
 struct throwing_environment_receiver {
   using receiver_concept = ex::receiver_t;
   environment get_env() const;
 };
+
 struct tag_only_receiver {
   using receiver_concept = ex::receiver_t;
   [[maybe_unused]] friend void tag_invoke(ex::set_stopped_t,
@@ -118,22 +122,29 @@ struct leaf {
   auto get_completion_signatures(const environment &) & noexcept
       -> ex::completion_signatures<ex::set_error_t(typed_error)> {
     ++*queries;
+
     return {};
   }
+
   auto get_completion_signatures(const environment &) const & noexcept
       -> ex::completion_signatures<ex::set_stopped_t()> {
     ++*queries;
+
     return {};
   }
+
   auto get_completion_signatures(const environment &) && noexcept
       -> ex::completion_signatures<ex::set_value_t(int &)> {
     ++*queries;
+
     return {};
   }
+
   auto get_completion_signatures(
       environment &&) && -> ex::completion_signatures<ex::set_value_t(int),
                                                       ex::set_stopped_t()> {
     ++*queries;
+
     return {};
   }
 
@@ -349,6 +360,7 @@ template <channel Channel> delivery_result completes_and_destroys() {
 
 int main() {
   using namespace boost::ut;
+
   "execution/signature query does not invoke sender"_test = [] {
     int queries = 0;
     leaf sender{&queries};
@@ -357,37 +369,48 @@ int main() {
         ex::get_completion_signatures(sender, ex::get_env(receiver)));
     expect(eq(queries, 0));
   };
+
   "execution/value updates the referenced argument"_test = [] {
     destination receiver{};
     int value = 0;
     ex::set_value(std::move(receiver), value);
     expect(eq(value, 1));
   };
+
   "execution/connect starts an immovable operation"_test = [] {
     int queries = 0;
     leaf sender{&queries};
     destination receiver{};
     auto state = ex::connect(sender, receiver);
+
     expect(eq(queries, 0));
     expect(eq(ex::start(state), 7));
   };
+
   "execution/error preserves the typed result"_test = [] {
     expect(eq(ex::set_error(destination{}, typed_error{9}), 9));
   };
+
   "execution/value destroys its receiver"_test = [] {
     const auto completion = completes_and_destroys<channel::value>();
+
     expect(completion.destroyed);
     expect(eq(completion.value, 1));
   };
+
   "execution/error destroys its receiver"_test = [] {
     const auto completion = completes_and_destroys<channel::error>();
+
     expect(completion.destroyed);
     expect(eq(completion.value, 2));
   };
+
   "execution/stopped destroys its receiver"_test = [] {
     const auto completion = completes_and_destroys<channel::stopped>();
+
     expect(completion.destroyed);
     expect(eq(completion.value, 3));
   };
+
   return cfg<override>.run();
 }
