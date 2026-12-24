@@ -6,6 +6,7 @@ option(SCHED_FLOW_ENABLE_COMPILER "Build the optional Clang recipe analyzer" OFF
 option(SCHED_FLOW_ENABLE_BULK "Install the policy-bearing bulk extension" ON)
 option(SCHED_FLOW_ENABLE_TRANSPORT "Build the optional authenticated transport provider" OFF)
 option(SCHED_FLOW_ENABLE_EXECUTION "Build the first-party execution library" OFF)
+option(SCHED_FLOW_BUILD_BENCHMARKS "Build the private Flow benchmark CLI" OFF)
 option(SCHED_FLOW_ENABLE_CLANG_EXECUTION_COMPAT
   "Use the existing Clang/libc++ C++26 execution compatibility profile" OFF)
 if(SCHED_FLOW_ENABLE_CLANG_EXECUTION_COMPAT AND NOT SCHED_FLOW_ENABLE_EXECUTION)
@@ -55,6 +56,9 @@ include(cmake/Install.cmake)
 
 if(BUILD_TESTING)
   add_subdirectory(tests)
+endif()
+if(SCHED_FLOW_BUILD_BENCHMARKS)
+  add_subdirectory(benchmarks)
 endif()
 
 if(PROJECT_IS_TOP_LEVEL)
