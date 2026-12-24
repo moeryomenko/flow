@@ -113,7 +113,7 @@ if(TARGET flow::linux_uring)
   get_property(net_consumer_multi_config GLOBAL PROPERTY GENERATOR_IS_MULTI_CONFIG)
   add_test(NAME flow.net-installed-consumer
     COMMAND "${CMAKE_COMMAND}" -Devidence_suite=net
-      "-Devidence_python=${Python3_EXECUTABLE}"
+      "-Devidence_runner=$<TARGET_FILE:flow-ctest-evidence>"
       "-Dproducer_build=${PROJECT_BINARY_DIR}"
       "-Dproducer_libdir=${CMAKE_INSTALL_LIBDIR}"
       "-Dconsumer_named_uring=${SCHED_FLOW_TEST_NAMED_URING}"

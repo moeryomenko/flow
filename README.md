@@ -57,7 +57,7 @@ audit the outer CTest report and its installed consumers together. For example,
 this run checks the core and its nested nonstandard-layout installation.
 
 ```sh
-python3 -B tests/ctest-evidence.py --build-dir build/gcc \
+build/gcc/tests/native-evidence/flow-ctest-evidence --build-dir build/gcc \
   --output "$PWD/build/evidence-gcc-core" \
   --filter '^flow[.](installed-consumer|package-configurations)$' \
   --require flow.installed-consumer \

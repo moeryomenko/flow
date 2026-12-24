@@ -1,8 +1,12 @@
 option(SCHED_FLOW_TEST_NAMED_URING "Run the named Linux 7.3 io_uring tests" OFF)
 find_package(Python3 3.10 REQUIRED COMPONENTS Interpreter)
+add_subdirectory(native-evidence)
 add_test(NAME flow.ctest-evidence
-  COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/test-ctest-evidence.py"
-    "${CMAKE_COMMAND}" "${CMAKE_CTEST_COMMAND}")
+  COMMAND "${CMAKE_COMMAND}" "-Drunner=$<TARGET_FILE:flow-ctest-evidence>"
+    "-Dctest=${CMAKE_CTEST_COMMAND}" "-Dcontrols=$<TARGET_FILE:flow-evidence-controls>"
+    "-Dsource=${CMAKE_CURRENT_SOURCE_DIR}"
+    "-Dtest_root=${CMAKE_CURRENT_BINARY_DIR}"
+    -P "${CMAKE_CURRENT_SOURCE_DIR}/native-evidence/process-controls.cmake")
 set_tests_properties(flow.ctest-evidence PROPERTIES LABELS unit TIMEOUT 20)
 
 include(UringBaseline.cmake)
@@ -79,7 +83,7 @@ set_tests_properties(flow.version PROPERTIES LABELS unit TIMEOUT 10)
 get_property(consumer_multi_config GLOBAL PROPERTY GENERATOR_IS_MULTI_CONFIG)
 add_test(NAME flow.installed-consumer
   COMMAND "${CMAKE_COMMAND}" -Devidence_suite=core
-    "-Devidence_python=${Python3_EXECUTABLE}"
+    "-Devidence_runner=$<TARGET_FILE:flow-ctest-evidence>"
     "-Dproducer_build=${PROJECT_BINARY_DIR}"
     "-Dproducer_libdir=${CMAKE_INSTALL_LIBDIR}"
     "-Dconsumer_source=${CMAKE_CURRENT_SOURCE_DIR}/consumer"
@@ -112,7 +116,7 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CMAKE_SIZEOF_VOID_P EQUAL 8 AND
   if(static_audit_glibc)
 add_test(NAME flow.static-installed-consumer
       COMMAND "${CMAKE_COMMAND}" -Devidence_suite=static
-        "-Devidence_python=${Python3_EXECUTABLE}"
+        "-Devidence_runner=$<TARGET_FILE:flow-ctest-evidence>"
         "-Dproducer_build=${PROJECT_BINARY_DIR}"
         "-Dproducer_libdir=${CMAKE_INSTALL_LIBDIR}"
         "-Dconsumer_source=${CMAKE_CURRENT_SOURCE_DIR}/static"
@@ -144,7 +148,7 @@ if(CMAKE_GENERATOR MATCHES "^Ninja" AND
    CMAKE_CXX_COMPILER_FRONTEND_VARIANT STREQUAL "GNU" AND NOT CMAKE_CROSSCOMPILING)
   add_test(NAME flow.package-configurations
     COMMAND "${CMAKE_COMMAND}" -Devidence_suite=package-configurations
-      "-Devidence_python=${Python3_EXECUTABLE}"
+      "-Devidence_runner=$<TARGET_FILE:flow-ctest-evidence>"
       "-Dproducer_build=${PROJECT_BINARY_DIR}"
       "-Dconfig=$<CONFIG>"
       "-Dproject_source=${PROJECT_SOURCE_DIR}"

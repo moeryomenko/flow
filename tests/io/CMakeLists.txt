@@ -223,7 +223,7 @@ endforeach()
 get_property(consumer_multi_config GLOBAL PROPERTY GENERATOR_IS_MULTI_CONFIG)
 add_test(NAME flow.io-installed-consumer
   COMMAND "${CMAKE_COMMAND}" -Devidence_suite=io
-    "-Devidence_python=${Python3_EXECUTABLE}"
+    "-Devidence_runner=$<TARGET_FILE:flow-ctest-evidence>"
     "-Dproducer_build=${PROJECT_BINARY_DIR}"
     "-Dproducer_libdir=${CMAKE_INSTALL_LIBDIR}"
     "-Dexpect_linux_uring=${SCHED_FLOW_BUILD_URING}"

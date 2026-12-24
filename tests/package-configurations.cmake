@@ -6,7 +6,22 @@ set(work_dir "${test_root}/package-configurations-${run_id}")
 begin_test_evidence("${evidence_suite}" "${producer_build}")
 record_expected_tests(flow.installed-consumer)
 producer_toolchain_args("${producer_build}" "${config}" toolchain_args)
-set(configure_args -S "${project_source}" "-DCMAKE_CXX_COMPILER=${compiler}" ${toolchain_args})
+load_cache("${producer_build}" READ_WITH_PREFIX testdeps_
+  FLOW_UT_INCLUDE BOOST_UT_INCLUDE_DIR nlohmann_json_DIR pugixml_DIR
+  FLOW_REPORTER_FETCH_JSON FLOW_TEST_FETCH_PUGIXML
+  FETCHCONTENT_SOURCE_DIR_NLOHMANN_JSON FETCHCONTENT_SOURCE_DIR_PUGIXML
+  FETCHCONTENT_FULLY_DISCONNECTED)
+set(test_dependency_args)
+foreach(entry IN ITEMS FLOW_UT_INCLUDE BOOST_UT_INCLUDE_DIR nlohmann_json_DIR pugixml_DIR
+    FLOW_REPORTER_FETCH_JSON FLOW_TEST_FETCH_PUGIXML
+    FETCHCONTENT_SOURCE_DIR_NLOHMANN_JSON FETCHCONTENT_SOURCE_DIR_PUGIXML
+    FETCHCONTENT_FULLY_DISCONNECTED)
+  if(DEFINED testdeps_${entry})
+    list(APPEND test_dependency_args "-D${entry}=${testdeps_${entry}}")
+  endif()
+endforeach()
+set(configure_args -S "${project_source}" "-DCMAKE_CXX_COMPILER=${compiler}"
+  ${toolchain_args} ${test_dependency_args})
 set(flag_entries CMAKE_C_FLAGS CMAKE_CXX_FLAGS CMAKE_EXE_LINKER_FLAGS
   CMAKE_SHARED_LINKER_FLAGS CMAKE_MODULE_LINKER_FLAGS CMAKE_STATIC_LINKER_FLAGS)
 string(TOUPPER "${config}" active_config)

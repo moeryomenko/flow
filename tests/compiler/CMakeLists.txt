@@ -14,7 +14,7 @@ get_property(compiler_multi_config GLOBAL PROPERTY GENERATOR_IS_MULTI_CONFIG)
 add_test(NAME flow.compiler-installed-consumer
   COMMAND "${CMAKE_COMMAND}"
     -Devidence_suite=compiler
-    "-Devidence_python=${Python3_EXECUTABLE}"
+    "-Devidence_runner=$<TARGET_FILE:flow-ctest-evidence>"
     "-Dtool=$<TARGET_FILE:flow-compiler>"
     "-Dproducer_build=${PROJECT_BINARY_DIR}"
     "-Dlibdir=${CMAKE_INSTALL_LIBDIR}"

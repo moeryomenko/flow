@@ -126,11 +126,10 @@ function(producer_toolchain_args build config result)
 endfunction()
 
 function(run_evidence_ctest binary)
-  if(NOT DEFINED evidence_python)
-    find_program(evidence_python NAMES python3 python REQUIRED)
+  if(NOT DEFINED evidence_runner OR NOT EXISTS "${evidence_runner}")
+    message(FATAL_ERROR "Native CTest evidence runner is unavailable: ${evidence_runner}")
   endif()
-  record_command(test-audit "${evidence_python}" -B
-    "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/ctest-evidence.py"
+  record_command(test-audit "${evidence_runner}"
     --ctest "${ctest}" --build-dir "${binary}" --output "${evidence_dir}/ctest" ${ARGN})
   require_command(test-audit)
 endfunction()
