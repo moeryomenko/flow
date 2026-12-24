@@ -5,9 +5,8 @@ existing native implementation. See the [C++26 execution reference](execution-v2
 and [migration inventory](execution-v2-inventory.md#remaining-native-dependencies)
 for the current public bindings and outstanding integrations.
 
-
-The [integrated Linux qualification profile](../release-profile.md) lists the
-portable and managed STATIC tests run for a release candidate.
+The [Linux component guide](../component-tests.md) lists the portable and
+managed STATIC tests.
 
 This reference binds the caller-storage, exceptions-disabled profile in
 [Flow revision 1.1](../../specs/flow.spec.md) §§3, 6, 13, 14 and

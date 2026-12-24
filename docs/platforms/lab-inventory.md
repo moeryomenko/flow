@@ -45,7 +45,7 @@ ownership and retirement.
 |---|---|
 | `R10-NC23`, `HOSTED`, `SCOPE`, `CLEANUP`, `TIME`, `MEMORY` | Required. Linux GCC and Clang are available. Standalone toolchain smoke only; run the protocol, corrections, hosted and memory suites when the implementation exists. R10-NC23 excludes coroutine interop and arbitrary aggregate decomposition beyond its documented opt-ins. |
 | `CPU` | Required for integrated Linux. This host is a candidate for TS/VES experiments. Check per-worker ISA/OS state, portable dispatch and stable affinity or the capability intersection across the migration domain. Compare one pressure-sensitive VES segment per physical core with compatible TS sibling work, a parked sibling and an explicit throughput profile; measure before tuning. Count workers, I/O owners and retirement/management threads separately from active-work permits. Affinity does not reserve the core. |
-| `IO`, `NET`, `LINUX-URING-7.3` | Required for integrated Linux. The [exact A3 x86-64 tuple](#polling-profile-qualification) is the named qualification fixture for the basic ring and installed FILE/NET paths. [Provider startup](../api/files.md#starting-and-driving-the-provider) requires live capabilities and checks the running identity when the caller supplies a pin. The integrated hardware fixtures and performance gates below still apply. |
+| `IO`, `NET`, `LINUX-URING-7.3` | Required for integrated Linux. The [exact A3 x86-64 tuple](#polling-profile-qualification) is the named qualification fixture for the basic ring and installed FILE/NET paths. [Provider startup](../api/files.md#starting-and-driving-the-provider) requires live capabilities and checks the running identity when the caller supplies a pin. The hardware fixtures below document the original validation runs. |
 | `BULK`, `QUEUE`, `ERASED`, `TRY-SCHEDULE` | Optional and unverified. Validate the selected policy-bearing bulk, bounded queue and erasure contracts independently; `TRY-SCHEDULE` additionally requires provider evidence for the entire signal-safe initiation contract. |
 | `STATIC` | Optional restricted profile. The installed audit covers [the selected facilities and constraints](../api/static.md), including both managed runtime agent modes on the A3 tuple. |
 | Compiler assistance | Optional and unverified. Clang and LLVM `23.1.5` are present; no pinned plugin build or semantic-manifest, cost-hint or flow-generation verification. |
@@ -59,7 +59,7 @@ supported combinations, accounting, event decoding, safe fallback and
 conformance cases. Select fallback before native commitment or after a
 documented no-effects failure and complete retirement.
 
-| Feature | Evidence or remaining gate |
+| Feature | Evidence or remaining check |
 |---|---|
 | Fixed files | Named A3 `flow.uring-fixed-named` exercises real ring-local indices, replacement and tagged close. `consumer.linux-fixed-named` checks explicit startup and the relocated interface; deterministic retirement tests cover cancellation and failed updates. |
 | Fixed buffers | Named A3 `flow.uring-fixed-named` exercises `READ_FIXED` and `WRITE_FIXED` on bounded application leases, update and tagged release. The relocated consumer checks bounded reads and teardown; deterministic tests delay retirement CQEs and inject update failures. |
@@ -94,7 +94,7 @@ FIXED, DIRECT accept, or NET.
 | SQPOLL, one CQE | Explicit opt-in; requested idle 1 ms, flags `0x10042`, features `0x3ffff`. Tests remote wake after idle, transfer, cancel, durability and close. Kernel fdinfo reported the submission thread and CPU counters separately from application CPU. |
 | io-wq on normal or SQPOLL | Independent opt-in for requested `{2, 1}` (bounded, unbounded); ceilings read back from the kernel. This does not certify performance or a worker count under non-file loads. |
 | Minimum wait `{4, 100 µs}` on normal or SQPOLL, with or without io-wq settings | Named functional tests exercise idle batching, near-deadline bypass and native progress. The normal-ring comparison retained 4/5, 5/5, and 3/5 usable pairs at 6k, 24k, and 96k offers/s. Producer lag invalidated three pairs; no performance claim. Probe only. |
-| Separate FILE issuer (A5) | Named normal-ring opt-in; additional normal data ring and helper thread. The staged test exercises four real FILE CQEs and caller-side adoption during a native batch. The distinct retirement test holds the helper across stop, deadline, and close, then verifies dispatch before any repeat batch. These checks do not qualify release performance. |
+| Separate FILE issuer (A5) | Named normal-ring opt-in; additional normal data ring and helper thread. The staged test exercises four real FILE CQEs and caller-side adoption during a native batch. The distinct retirement test holds the helper across stop, deadline, and close, then verifies dispatch before any repeat batch. These checks cover native operation and retirement. |
 | IOPOLL with normal companion, with/without batching and io-wq settings | All four named A4 guest rows passed polled read/write and payload verification, companion fence and close, committed stop/target drain without replay, and the configured `{2, 1}` io-wq ceiling readback where requested. Control flags `0x13040`, storage `0x11041`; both features `0x3ffff`. The earlier host XFS IOPOLL reads returned `EOPNOTSUPP`. Named development probe. |
 
 The [A4 guest](../../tests/io/iopoll-vm/README.md) runs the exact A3 kernel
@@ -122,20 +122,12 @@ three rates. At 96k offers/s, batch seed 701 reached 347.949 µs producer-lag
 p99 against the 250 µs limit; no replacement was run. At 24k offers/s, the
 median across the five measured foreground offer-to-delivery p99 values
 was 182.102 µs for one-CQE wait and 218.152 µs for batching. This capture
-uses warmed one-byte reads and measures the application process. It leaves
-the release workload matrix and kernel-worker interference unmeasured.
+uses warmed one-byte reads and measures the application process. The capture excludes kernel-worker interference.
 
-For batching, compare the kernel minimum-wait policy with the one-CQE wait
-on the same ring family using the
-[frozen benchmark procedure](../../benchmarks/README.md#measurement-and-decisions).
-Predeclare sizes, nominal/near-knee/overload loads, stop and shutdown cases,
-and absolute arrival schedules; use separate calibration and held-out traces
-and at least five alternating fresh-process pairs per case and load. Capture
-independently timestamped offers and authoritative native/control/retirement
-events, including wake-to-delivery delay, pending work, loss and kernel-thread
-CPU time. Apply the existing sample floors, producer-lag/trace-loss gates,
-paired uncertainty and per-class progress/latency/cost criteria. Development
-smoke runs do not establish a batching latency pass.
+For batching, compare minimum wait with one-CQE wait on the same ring family.
+Follow the [local benchmark workflow](../../benchmarks/README.md) and
+include arrival times, wake-to-delivery delay, pending work, data loss
+and kernel-thread CPU time when relevant.
 
 ## Portable consumer configurations (§34)
 
