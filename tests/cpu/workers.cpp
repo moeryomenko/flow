@@ -14,6 +14,7 @@
 #include <limits>
 #include <optional>
 #include <semaphore>
+#include <source_location>
 #include <string_view>
 #include <thread>
 #include <utility>
@@ -1137,6 +1138,11 @@ void selective_assessment_after_policy_and_readiness_changes() {
   check(dated.result == workers::outcome::expired);
 }
 
+void expect_ingress(bool condition, std::source_location where =
+                                        std::source_location::current()) {
+  boost::ut::expect(condition, where) << boost::ut::fatal;
+}
+
 void publication_during_assessment() {
   using enum admission::service_class;
 
@@ -1197,8 +1203,7 @@ void publication_during_assessment() {
 
   const auto deadline = workers::fabric::clock::now() + 3s;
   while (!fabric.inspect_parking(1).parked) {
-    boost::ut::expect(
-        boost::ut::fatal(workers::fabric::clock::now() < deadline));
+    expect_ingress(workers::fabric::clock::now() < deadline);
 
     std::this_thread::yield();
   }
@@ -1209,7 +1214,7 @@ void publication_during_assessment() {
   probe.stop = {&assessment, &pause::stop};
   probe.bounded_stop = true;
 
-  boost::ut::expect(boost::ut::fatal(fabric.publish(probe, true) == accepted));
+  expect_ingress(fabric.publish(probe, true) == accepted);
 
   auto ordinary = queued.work(0);
 
@@ -1217,66 +1222,58 @@ void publication_during_assessment() {
 
   stop_query.armed.store(true, std::memory_order_relaxed);
 
-  boost::ut::expect(
-      boost::ut::fatal(fabric.publish(ordinary, true) == accepted));
+  expect_ingress(fabric.publish(ordinary, true) == accepted);
   std::thread driver([&] {
     assessment.armed.store(true, std::memory_order_release);
 
     fabric.run(0);
   });
 
-  boost::ut::expect(boost::ut::fatal(assessment.entered.try_acquire_for(3s)));
+  expect_ingress(assessment.entered.try_acquire_for(3s));
 
   auto deferred = dependency.work(0);
 
   deferred.ready = false;
 
-  boost::ut::expect(boost::ut::fatal(fabric.publish(deferred) == busy));
-  boost::ut::expect(
-      boost::ut::fatal(fabric.publish(deferred, true) == accepted));
-  boost::ut::expect(
-      boost::ut::fatal(fabric.publish(deferred, true) == invalid));
-  boost::ut::expect(
-      boost::ut::fatal(fabric.publish(excess.work(0), true) == full));
+  expect_ingress(fabric.publish(deferred) == busy);
+  expect_ingress(fabric.publish(deferred, true) == accepted);
+  expect_ingress(fabric.publish(deferred, true) == invalid);
+  expect_ingress(fabric.publish(excess.work(0), true) == full);
 
   auto control = reserved.work(1);
 
   control.reserved = true;
 
-  boost::ut::expect(
-      boost::ut::fatal(fabric.publish(control, true) == accepted));
-  boost::ut::expect(boost::ut::fatal(fabric.publish(control, true) == full));
+  expect_ingress(fabric.publish(control, true) == accepted);
+  expect_ingress(fabric.publish(control, true) == full);
 
   assessment.resume.release();
 
   // The staged slot must wake its core while the other worker queries a
   // stop token outside the fabric gate.
-  boost::ut::expect(boost::ut::fatal(stop_query.entered.try_acquire_for(3s)));
+  expect_ingress(stop_query.entered.try_acquire_for(3s));
 
-  boost::ut::expect(boost::ut::fatal(reserved.done.try_acquire_for(3s)));
+  expect_ingress(reserved.done.try_acquire_for(3s));
 
   stop_query.resume.release();
 
-  boost::ut::expect(boost::ut::fatal(fabric.stop(&blocker)));
-  boost::ut::expect(boost::ut::fatal(fabric.stop(&dependency)));
+  expect_ingress(fabric.stop(&blocker));
+  expect_ingress(fabric.stop(&dependency));
   fabric.finish();
-  boost::ut::expect(
-      boost::ut::fatal(fabric.publish(excess.work(0), true) == closed));
+  expect_ingress(fabric.publish(excess.work(0), true) == closed);
 
   driver.join();
 
   parked.join();
 
-  boost::ut::expect(
-      boost::ut::fatal(blocker.deliveries == 1 && queued.deliveries == 1 &&
-                       dependency.deliveries == 1 && reserved.deliveries == 1 &&
-                       excess.deliveries == 0));
-  boost::ut::expect(
-      boost::ut::fatal(blocker.result == workers::outcome::stopped &&
-                       queued.result == workers::outcome::value &&
-                       dependency.result == workers::outcome::stopped &&
-                       reserved.result == workers::outcome::value &&
-                       excess.result == workers::outcome::rejected));
+  expect_ingress(blocker.deliveries == 1 && queued.deliveries == 1 &&
+                 dependency.deliveries == 1 && reserved.deliveries == 1 &&
+                 excess.deliveries == 0);
+  expect_ingress(blocker.result == workers::outcome::stopped &&
+                 queued.result == workers::outcome::value &&
+                 dependency.result == workers::outcome::stopped &&
+                 reserved.result == workers::outcome::value &&
+                 excess.result == workers::outcome::rejected);
 }
 
 void ingress_topologies() {
@@ -1341,29 +1338,26 @@ void ingress_topologies() {
     blocker.stop = {&assessment, &pause::stop};
     blocker.bounded_stop = true;
 
-    boost::ut::expect(
-        boost::ut::fatal(fabric.publish(blocker, true) == accepted));
+    expect_ingress(fabric.publish(blocker, true) == accepted);
 
     auto queued = backlog.work();
 
     queued.view = workers::placement::vector;
     queued.ready = false;
 
-    boost::ut::expect(
-        boost::ut::fatal(fabric.publish(queued, true) == accepted));
+    expect_ingress(fabric.publish(queued, true) == accepted);
 
     std::array<std::thread, 16> drivers;
     for (std::size_t worker = 0; worker != worker_count; ++worker)
       drivers[worker] = std::thread([&, worker] { fabric.run(worker); });
 
-    boost::ut::expect(boost::ut::fatal(assessment.entered.try_acquire_for(3s)));
+    expect_ingress(assessment.entered.try_acquire_for(3s));
 
     auto staged_item = staged.work();
 
     staged_item.ready = false;
 
-    boost::ut::expect(
-        boost::ut::fatal(fabric.publish(staged_item, true) == accepted));
+    expect_ingress(fabric.publish(staged_item, true) == accepted);
 
     std::binary_semaphore cancellation_started{0};
     bool cancelled{};
@@ -1376,28 +1370,26 @@ void ingress_topologies() {
 
     assessment.resume.release();
 
-    boost::ut::expect(boost::ut::fatal(staged.done.try_acquire_for(3s)));
+    expect_ingress(staged.done.try_acquire_for(3s));
 
     cancellation.join();
-    boost::ut::expect(boost::ut::fatal(cancelled));
+    expect_ingress(cancelled);
 
-    boost::ut::expect(boost::ut::fatal(fabric.stop(&blocked)));
-    boost::ut::expect(boost::ut::fatal(fabric.stop(&backlog)));
+    expect_ingress(fabric.stop(&blocked));
+    expect_ingress(fabric.stop(&backlog));
     fabric.finish();
 
     for (std::size_t worker = 0; worker != worker_count; ++worker)
       drivers[worker].join();
 
-    boost::ut::expect(
-        boost::ut::fatal(blocked.deliveries == 1 &&
-                         blocked.result == workers::outcome::stopped));
+    expect_ingress(blocked.deliveries == 1 &&
+                   blocked.result == workers::outcome::stopped);
 
-    boost::ut::expect(
-        boost::ut::fatal(backlog.deliveries == 1 &&
-                         backlog.result == workers::outcome::stopped));
+    expect_ingress(backlog.deliveries == 1 &&
+                   backlog.result == workers::outcome::stopped);
 
-    boost::ut::expect(boost::ut::fatal(
-        staged.deliveries == 1 && staged.result == workers::outcome::stopped));
+    expect_ingress(staged.deliveries == 1 &&
+                   staged.result == workers::outcome::stopped);
   };
   exercise(1, false, false);
   exercise(4, false, false);
@@ -1453,8 +1445,8 @@ void ingress_empty_after_rejection() {
 
   blocker.ready = false;
 
-  boost::ut::expect(boost::ut::fatal(fabric.publish(blocker, true) ==
-                                     workers::publication::accepted));
+  expect_ingress(fabric.publish(blocker, true) ==
+                 workers::publication::accepted);
   auto backlog = blocker;
 
   backlog.context = &backlog_state;
@@ -1462,29 +1454,28 @@ void ingress_empty_after_rejection() {
   backlog.stop = {};
   backlog.bounded_stop = false;
 
-  boost::ut::expect(boost::ut::fatal(fabric.publish(backlog, true) ==
-                                     workers::publication::accepted));
+  expect_ingress(fabric.publish(backlog, true) ==
+                 workers::publication::accepted);
   std::thread driver([&] { fabric.run(0); });
 
-  boost::ut::expect(boost::ut::fatal(assessment.entered.try_acquire_for(3s)));
+  expect_ingress(assessment.entered.try_acquire_for(3s));
 
-  boost::ut::expect(boost::ut::fatal(fabric.publish(blocker, true) ==
-                                     workers::publication::invalid));
+  expect_ingress(fabric.publish(blocker, true) ==
+                 workers::publication::invalid);
 
   assessment.resume.release();
 
-  boost::ut::expect(boost::ut::fatal(fabric.stop(&state)));
-  boost::ut::expect(boost::ut::fatal(fabric.stop(&backlog_state)));
+  expect_ingress(fabric.stop(&state));
+  expect_ingress(fabric.stop(&backlog_state));
   fabric.finish();
 
   driver.join();
 
-  boost::ut::expect(boost::ut::fatal(
-      state.deliveries == 1 && state.result == workers::outcome::stopped));
+  expect_ingress(state.deliveries == 1 &&
+                 state.result == workers::outcome::stopped);
 
-  boost::ut::expect(
-      boost::ut::fatal(backlog_state.deliveries == 1 &&
-                       backlog_state.result == workers::outcome::stopped));
+  expect_ingress(backlog_state.deliveries == 1 &&
+                 backlog_state.result == workers::outcome::stopped);
 }
 
 void ingress_shutdown_race() {
@@ -1536,16 +1527,16 @@ void ingress_shutdown_race() {
   blocker.stop = {&assessment, &pause::stop};
   blocker.bounded_stop = true;
 
-  boost::ut::expect(boost::ut::fatal(fabric.publish(blocker, true) ==
-                                     workers::publication::accepted));
-  boost::ut::expect(boost::ut::fatal(fabric.publish(second.work(), true) ==
-                                     workers::publication::accepted));
+  expect_ingress(fabric.publish(blocker, true) ==
+                 workers::publication::accepted);
+  expect_ingress(fabric.publish(second.work(), true) ==
+                 workers::publication::accepted);
   std::thread driver([&] { fabric.run(0); });
 
-  boost::ut::expect(boost::ut::fatal(assessment.entered.try_acquire_for(3s)));
+  expect_ingress(assessment.entered.try_acquire_for(3s));
 
-  boost::ut::expect(boost::ut::fatal(fabric.publish(staged.work(), true) ==
-                                     workers::publication::accepted));
+  expect_ingress(fabric.publish(staged.work(), true) ==
+                 workers::publication::accepted);
 
   std::binary_semaphore shutdown_started{0};
   std::thread shutdown([&] {
@@ -1557,24 +1548,24 @@ void ingress_shutdown_race() {
 
   assessment.resume.release();
 
-  boost::ut::expect(boost::ut::fatal(first.done.try_acquire_for(3s)));
+  expect_ingress(first.done.try_acquire_for(3s));
 
-  boost::ut::expect(boost::ut::fatal(second.done.try_acquire_for(3s)));
+  expect_ingress(second.done.try_acquire_for(3s));
 
-  boost::ut::expect(boost::ut::fatal(staged.done.try_acquire_for(3s)));
+  expect_ingress(staged.done.try_acquire_for(3s));
 
   shutdown.join();
 
   driver.join();
 
-  boost::ut::expect(boost::ut::fatal(first.deliveries == 1 &&
-                                     first.result == workers::outcome::value));
+  expect_ingress(first.deliveries == 1 &&
+                 first.result == workers::outcome::value);
 
-  boost::ut::expect(boost::ut::fatal(second.deliveries == 1 &&
-                                     second.result == workers::outcome::value));
+  expect_ingress(second.deliveries == 1 &&
+                 second.result == workers::outcome::value);
 
-  boost::ut::expect(boost::ut::fatal(staged.deliveries == 1 &&
-                                     staged.result == workers::outcome::value));
+  expect_ingress(staged.deliveries == 1 &&
+                 staged.result == workers::outcome::value);
 }
 
 auto ingress_deadline_order(bool staged) -> std::array<unsigned, 2> {
@@ -1621,18 +1612,17 @@ auto ingress_deadline_order(bool staged) -> std::array<unsigned, 2> {
   dependency.bounded_stop = true;
   dependency.stop = {&assessment, &pause::stop};
 
-  boost::ut::expect(boost::ut::fatal(fabric.publish(dependency) ==
-                                     workers::publication::accepted));
-  boost::ut::expect(boost::ut::fatal(fabric.publish(ordinary.work(normal)) ==
-                                     workers::publication::accepted));
+  expect_ingress(fabric.publish(dependency) == workers::publication::accepted);
+  expect_ingress(fabric.publish(ordinary.work(normal)) ==
+                 workers::publication::accepted);
 
   auto expired_work = expired.work(normal);
 
   expired_work.plan.deadline = admission::tick{};
 
   if (!staged)
-    boost::ut::expect(boost::ut::fatal(fabric.publish(expired_work) ==
-                                       workers::publication::accepted));
+    expect_ingress(fabric.publish(expired_work) ==
+                   workers::publication::accepted);
 
   std::thread driver([&] {
     assessment.armed.store(true, std::memory_order_release);
@@ -1640,42 +1630,38 @@ auto ingress_deadline_order(bool staged) -> std::array<unsigned, 2> {
     fabric.run(0);
   });
 
-  boost::ut::expect(boost::ut::fatal(assessment.entered.try_acquire_for(3s)));
+  expect_ingress(assessment.entered.try_acquire_for(3s));
 
   if (staged)
-    boost::ut::expect(boost::ut::fatal(fabric.publish(expired_work, true) ==
-                                       workers::publication::accepted));
+    expect_ingress(fabric.publish(expired_work, true) ==
+                   workers::publication::accepted);
 
   assessment.resume.release();
 
-  boost::ut::expect(boost::ut::fatal(ordinary_done.try_acquire_for(3s)));
+  expect_ingress(ordinary_done.try_acquire_for(3s));
 
-  boost::ut::expect(boost::ut::fatal(expired_done.try_acquire_for(3s)));
+  expect_ingress(expired_done.try_acquire_for(3s));
 
-  boost::ut::expect(boost::ut::fatal(count == 2));
+  expect_ingress(count == 2);
 
-  boost::ut::expect(boost::ut::fatal(fabric.stop(&blocked)));
+  expect_ingress(fabric.stop(&blocked));
   fabric.finish();
 
   driver.join();
 
-  boost::ut::expect(boost::ut::fatal(count == 3));
+  expect_ingress(count == 3);
 
-  boost::ut::expect(
-      boost::ut::fatal(blocked.result == workers::outcome::stopped));
+  expect_ingress(blocked.result == workers::outcome::stopped);
 
-  boost::ut::expect(
-      boost::ut::fatal(expired.result == workers::outcome::expired));
+  expect_ingress(expired.result == workers::outcome::expired);
 
-  boost::ut::expect(
-      boost::ut::fatal(ordinary.result == workers::outcome::value));
+  expect_ingress(ordinary.result == workers::outcome::value);
 
   return {order[0], order[1]};
 }
 
 void incremental_ingress_deadline_order() {
-  boost::ut::expect(boost::ut::fatal(ingress_deadline_order(false) ==
-                                     ingress_deadline_order(true)));
+  expect_ingress(ingress_deadline_order(false) == ingress_deadline_order(true));
 
   const auto compare = [](admission::tick age, std::uint32_t bypass) {
     const auto run = [age, bypass](bool staged) {
@@ -1741,8 +1727,8 @@ void incremental_ingress_deadline_order() {
       dependency.bounded_stop = true;
       dependency.stop = {&assessment, &pause::stop};
 
-      boost::ut::expect(boost::ut::fatal(fabric.publish(dependency) ==
-                                         workers::publication::accepted));
+      expect_ingress(fabric.publish(dependency) ==
+                     workers::publication::accepted);
 
       const std::array classes{critical,   normal,   interactive,
                                background, critical, normal};
@@ -1753,16 +1739,15 @@ void incremental_ingress_deadline_order() {
         auto item = events[i].work(classes[i]);
         item.priority = priorities[i];
 
-        boost::ut::expect(boost::ut::fatal(fabric.publish(item, realtime) ==
-                                           workers::publication::accepted));
+        expect_ingress(fabric.publish(item, realtime) ==
+                       workers::publication::accepted);
       };
       for (std::size_t i = 0; i != (staged ? 3 : events.size()); ++i)
         publish(i, false);
 
       std::thread driver([&] { fabric.run(0); });
 
-      boost::ut::expect(
-          boost::ut::fatal(assessment.entered.try_acquire_for(3s)));
+      expect_ingress(assessment.entered.try_acquire_for(3s));
 
       if (staged) {
         for (std::size_t i = 3; i != events.size(); ++i)
@@ -1772,16 +1757,16 @@ void incremental_ingress_deadline_order() {
       assessment.resume.release();
 
       for (auto *completion : completions)
-        boost::ut::expect(boost::ut::fatal(completion->try_acquire_for(3s)));
+        expect_ingress(completion->try_acquire_for(3s));
 
-      boost::ut::expect(boost::ut::fatal(count == 6));
+      expect_ingress(count == 6);
 
-      boost::ut::expect(boost::ut::fatal(fabric.stop(&blocked)));
+      expect_ingress(fabric.stop(&blocked));
       fabric.finish();
 
       driver.join();
 
-      boost::ut::expect(boost::ut::fatal(count == 7));
+      expect_ingress(count == 7);
 
       return std::array{order[0], order[1], order[2],
                         order[3], order[4], order[5]};
@@ -1797,7 +1782,7 @@ void incremental_ingress_deadline_order() {
       for (auto value : incremental)
         std::fprintf(stderr, "%u ", value);
       std::fprintf(stderr, "\n");
-      boost::ut::expect(boost::ut::fatal(false));
+      expect_ingress(false);
     }
   };
 
@@ -1829,7 +1814,7 @@ auto ingress_grant_recall_order(bool staged) -> std::array<unsigned, 2> {
   workers::fabric fabric(queue, cores, lanes, policy, {4, 0, 0, 0}, 1, service,
                          {}, {backing, {1, 0, 0, 0}, {3, 0, 0, 0}});
   auto const issued = fabric.issue_grant(1, normal, {3, 0, 0, 0}, 0ns);
-  boost::ut::expect(boost::ut::fatal(issued.has_value()));
+  expect_ingress(issued.has_value());
   auto const grant = *issued;
 
   std::array<unsigned, 2> order{};
@@ -1876,59 +1861,54 @@ auto ingress_grant_recall_order(bool staged) -> std::array<unsigned, 2> {
   dependency.bounded_stop = true;
   dependency.stop = {&assessment, &pause::stop};
 
-  boost::ut::expect(boost::ut::fatal(fabric.publish(dependency) ==
-                                     workers::publication::accepted));
+  expect_ingress(fabric.publish(dependency) == workers::publication::accepted);
 
   auto first = waiting.work(normal);
 
   first.plan.charge[0] = 2;
 
-  boost::ut::expect(boost::ut::fatal(fabric.publish(first) ==
-                                     workers::publication::accepted));
+  expect_ingress(fabric.publish(first) == workers::publication::accepted);
 
   auto second = incoming.work(normal);
 
   second.plan.charge[0] = 1;
 
   if (!staged)
-    boost::ut::expect(boost::ut::fatal(fabric.publish(second) ==
-                                       workers::publication::accepted));
+    expect_ingress(fabric.publish(second) == workers::publication::accepted);
 
   std::thread driver([&] { fabric.run(0); });
 
-  boost::ut::expect(boost::ut::fatal(assessment.entered.try_acquire_for(3s)));
+  expect_ingress(assessment.entered.try_acquire_for(3s));
 
   if (staged)
-    boost::ut::expect(boost::ut::fatal(fabric.publish(second, true) ==
-                                       workers::publication::accepted));
+    expect_ingress(fabric.publish(second, true) ==
+                   workers::publication::accepted);
 
   assessment.resume.release();
 
   auto const park_deadline = workers::fabric::clock::now() + 3s;
   while (!fabric.inspect_parking(0).parked) {
-    boost::ut::expect(
-        boost::ut::fatal(workers::fabric::clock::now() < park_deadline));
+    expect_ingress(workers::fabric::clock::now() < park_deadline);
 
     std::this_thread::yield();
   }
 
   auto const recalled = fabric.recalled_grant(1);
-  boost::ut::expect(boost::ut::fatal(recalled && *recalled == grant));
+  expect_ingress(recalled && *recalled == grant);
   auto const report = fabric.prepare_grant_report(grant, true);
-  boost::ut::expect(boost::ut::fatal(report.has_value()));
-  boost::ut::expect(boost::ut::fatal(fabric.settle_grant(*report) ==
-                                     grants::settlement::applied));
+  expect_ingress(report.has_value());
+  expect_ingress(fabric.settle_grant(*report) == grants::settlement::applied);
 
-  boost::ut::expect(boost::ut::fatal(waiting_done.try_acquire_for(3s)));
+  expect_ingress(waiting_done.try_acquire_for(3s));
 
-  boost::ut::expect(boost::ut::fatal(incoming_done.try_acquire_for(3s)));
+  expect_ingress(incoming_done.try_acquire_for(3s));
 
-  boost::ut::expect(boost::ut::fatal(count == 2));
+  expect_ingress(count == 2);
 
-  boost::ut::expect(boost::ut::fatal(fabric.stop(&blocker)));
+  expect_ingress(fabric.stop(&blocker));
   fabric.finish();
 
-  boost::ut::expect(boost::ut::fatal(blocker.done.try_acquire_for(3s)));
+  expect_ingress(blocker.done.try_acquire_for(3s));
 
   driver.join();
 
@@ -1936,8 +1916,8 @@ auto ingress_grant_recall_order(bool staged) -> std::array<unsigned, 2> {
 }
 
 void incremental_ingress_recall_order() {
-  boost::ut::expect(boost::ut::fatal(ingress_grant_recall_order(false) ==
-                                     ingress_grant_recall_order(true)));
+  expect_ingress(ingress_grant_recall_order(false) ==
+                 ingress_grant_recall_order(true));
 
   using enum admission::service_class;
 
@@ -1956,7 +1936,7 @@ void incremental_ingress_recall_order() {
   workers::fabric fabric(queue, cores, lanes, policy, {4, 0, 0, 0}, 1, {}, {},
                          {backing, {1, 0, 0, 0}, {3, 0, 0, 0}});
   auto const grant = fabric.issue_grant(0, normal, {3, 0, 0, 0}, 0ns);
-  boost::ut::expect(boost::ut::fatal(grant.has_value()));
+  expect_ingress(grant.has_value());
 
   std::array<unsigned, 1> order{};
 
@@ -1966,17 +1946,16 @@ void incremental_ingress_recall_order() {
 
   item.plan.charge[0] = 2;
 
-  boost::ut::expect(boost::ut::fatal(
-      workers::fabric_test_access::aged_adoption_recalls_grant(fabric, item)));
-  boost::ut::expect(boost::ut::fatal(fabric.recalled_grant(0) == grant));
+  expect_ingress(
+      workers::fabric_test_access::aged_adoption_recalls_grant(fabric, item));
+  expect_ingress(fabric.recalled_grant(0) == grant);
   auto const report = fabric.prepare_grant_report(*grant, true);
-  boost::ut::expect(boost::ut::fatal(report.has_value()));
-  boost::ut::expect(boost::ut::fatal(fabric.settle_grant(*report, 0ns) ==
-                                     grants::settlement::applied));
-  boost::ut::expect(boost::ut::fatal(fabric.drive(0, 0ns).progressed));
+  expect_ingress(report.has_value());
+  expect_ingress(fabric.settle_grant(*report, 0ns) ==
+                 grants::settlement::applied);
+  expect_ingress(fabric.drive(0, 0ns).progressed);
 
-  boost::ut::expect(boost::ut::fatal(
-      completed == 1 && incoming.result == workers::outcome::value));
+  expect_ingress(completed == 1 && incoming.result == workers::outcome::value);
 }
 
 void weighted_deadline_and_control() {
@@ -3923,28 +3902,21 @@ void idle_maintenance_reenters_fabric() {
 
 int run_ingress(std::string_view mode) {
   using namespace boost::ut;
-  static std::string_view selected;
-  selected = mode;
-  [[maybe_unused]] suite ingress_suite = [] {
-    if (selected == "ingress")
-      "workers/ingress"_test = [] {
-        publication_during_assessment();
-        incremental_ingress_deadline_order();
-        incremental_ingress_recall_order();
-        ingress_topologies();
-        ingress_empty_after_rejection();
-        ingress_shutdown_race();
-      };
-    if (selected == "ingress-topologies")
-      "workers/ingress topologies"_test = ingress_topologies;
-    if (selected == "ingress-empty")
-      "workers/ingress empty"_test = ingress_empty_after_rejection;
-    if (selected == "ingress-incremental")
-      "workers/ingress incremental"_test = [] {
-        incremental_ingress_deadline_order();
-        incremental_ingress_recall_order();
-      };
-  };
+  if (mode == "ingress")
+    "workers/publication during assessment"_test =
+        publication_during_assessment;
+  if (mode == "ingress" || mode == "ingress-incremental") {
+    "workers/incremental ingress deadline order"_test =
+        incremental_ingress_deadline_order;
+    "workers/incremental ingress recall order"_test =
+        incremental_ingress_recall_order;
+  }
+  if (mode == "ingress" || mode == "ingress-topologies")
+    "workers/ingress topologies"_test = ingress_topologies;
+  if (mode == "ingress" || mode == "ingress-empty")
+    "workers/ingress empty"_test = ingress_empty_after_rejection;
+  if (mode == "ingress")
+    "workers/ingress shutdown race"_test = ingress_shutdown_race;
   return cfg<override>.run();
 }
 
