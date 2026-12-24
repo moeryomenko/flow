@@ -13,6 +13,7 @@ using namespace std::chrono_literals;
 using reason = sf::runtime_prefetch_reason;
 
 namespace {
+
 using namespace boost::ut;
 
 struct fixture {
@@ -48,7 +49,9 @@ struct fixture {
 
   auto status() const -> sf::runtime_prefetch_status {
     const auto sample = control.snapshot();
+
     expect(sample.has_value()) << fatal;
+
     return *sample;
   }
 };
@@ -60,6 +63,7 @@ void queue_only() {
   test.window({30us, 120us});
   test.window({30us, 200us});
   auto const result = test.status();
+
   expect(!result.demand_only);
   expect(eq(result.changes, 0U));
   expect(result.last_decision == reason::service_stable);
@@ -78,7 +82,9 @@ void changed_service() {
   expect(!test.control.demand_only());
   test.window({60us, 10us});
   expect(test.control.demand_only());
+
   auto result = test.status();
+
   expect(result.trial);
   expect(result.last_change == reason::service_regressed);
   test.window({58us, 10us});
@@ -114,7 +120,9 @@ void inconclusive_trial() {
   test.window({60us, 10us});
   test.window({60us, 10us});
   expect(test.control.demand_only());
+
   auto const old_epoch = test.control.epoch() - 1;
+
   for (int i = 0; i != 3; ++i)
     test.control.record({old_epoch, test.now, test.now, test.now, 1us, 1us});
   test.advance(10ms);
@@ -124,6 +132,7 @@ void inconclusive_trial() {
   expect(test.control.demand_only());
   test.advance(10ms);
   auto const result = test.status();
+
   expect(!result.demand_only);
   expect(!result.service_median.has_value());
   expect(result.last_change == reason::insufficient_samples);
@@ -152,6 +161,7 @@ void window_boundaries() {
   expect(eq(test.status().windows, 0U));
   test.advance(1ns);
   const auto first_window = test.status();
+
   expect(eq(first_window.windows, 1U));
   expect(eq(first_window.samples, 3U));
   test.window({60us, 10us});
@@ -159,6 +169,7 @@ void window_boundaries() {
   test.control.record_deadline(test.now, true);
   test.advance(30ms);
   const auto first_gap = test.status();
+
   expect(eq(first_gap.windows, 5U));
   expect(eq(first_gap.samples, 0U));
   expect(eq(first_gap.deadline_eligible, 0U));
@@ -167,6 +178,7 @@ void window_boundaries() {
   // Finishing at the exact boundary or consuming later cannot refresh the
   // old window's evidence, even when the policy generation did not change.
   const auto epoch = test.control.epoch();
+
   for (int i = 0; i != 3; ++i) {
     test.control.record(
         {epoch, test.now - 1ns, test.now, test.now, 60us, 10us});
@@ -176,6 +188,7 @@ void window_boundaries() {
   test.control.record_deadline(test.now + 10ms, true);
   test.advance(10ms);
   const auto closed_window = test.status();
+
   expect(eq(closed_window.samples, 0U));
   expect(eq(closed_window.deadline_eligible, 0U));
   test.window({60us, 10us});
@@ -185,6 +198,7 @@ void window_boundaries() {
   test.samples({10us, 10us});
   test.advance(30ms);
   const auto trial_gap = test.status();
+
   expect(test.control.demand_only());
   expect(trial_gap.trial);
   expect(eq(trial_gap.samples, 0U));
@@ -200,17 +214,21 @@ void deadline_rates() {
   test.control.record_deadline(test.now, true);
   test.window({60us, 10us});
   const auto reference = test.status();
+
   expect(eq(reference.deadline_misses, 1U));
   expect(eq(reference.deadline_eligible, 2U));
   expect(reference.trial);
   test.advance(20ms);
   const auto gap = test.status();
+
   expect(eq(gap.deadline_eligible, 0U));
   expect(gap.trial);
+
   for (int i = 0; i != 4; ++i)
     test.control.record_deadline(test.now, i == 0);
   test.window({30us, 10us});
   const auto improved = test.status();
+
   expect(eq(improved.deadline_misses, 1U));
   expect(eq(improved.deadline_eligible, 4U));
   expect(improved.demand_only);
@@ -218,6 +236,7 @@ void deadline_rates() {
   test.control.record_deadline(test.now, true);
   test.window({30us, 10us});
   const auto regressed = test.status();
+
   expect(eq(regressed.deadline_misses, 1U));
   expect(eq(regressed.deadline_eligible, 1U));
   expect(!regressed.demand_only);
@@ -246,12 +265,15 @@ int main(int argc, char **argv) {
     "increased queue delay ends the trial"_test = [] {
       guard_regression(reason::queue_regressed);
     };
+
     "increased unfinished age ends the trial"_test = [] {
       guard_regression(reason::unfinished_age_regressed);
     };
+
     "increased rejections end the trial"_test = [] {
       guard_regression(reason::rejections_increased);
     };
+
     return cfg<override>.run();
   }
 
@@ -272,9 +294,11 @@ int main(int argc, char **argv) {
       scenario{"deadline-rates", "deadline miss rates require a reference",
                deadline_rates},
   };
+
   for (const auto &entry : scenarios) {
     if (entry.key == selection) {
       boost::ut::test(entry.name) = entry.run;
+
       return cfg<override>.run();
     }
   }
