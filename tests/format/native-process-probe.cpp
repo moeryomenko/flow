@@ -9,14 +9,17 @@
 int main(int argc, char **argv) {
   if (argc > 1 && std::string_view{argv[1]} == "signal") {
     std::raise(SIGTERM);
+
     return 2;
   }
+
   if (argc > 1 && std::string_view{argv[1]} == "wait") {
     for (;;)
       pause();
   }
   if (argc > 3 && std::string_view{argv[3]} == "errors") {
     std::cerr << std::string(65536, 'e');
+
     return 0;
   }
   if (argc > 3 && std::string_view{argv[3]} == "emit") {

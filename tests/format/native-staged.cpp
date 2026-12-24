@@ -33,6 +33,7 @@ int main(int argc, char **argv) try {
     std::vector<std::string> command{cli,           "staged-check", "--root",
                                      root.string(), "--formatter",  formatter};
     command.insert(command.end(), extra.begin(), extra.end());
+
     return flow::format::run_command(command, scratch, {},
                                      std::chrono::seconds{90},
                                      std::size_t{4} * 1024 * 1024, never);
@@ -40,10 +41,12 @@ int main(int argc, char **argv) try {
   auto stage = [&](std::vector<std::string> const &paths) {
     std::vector<std::string> args{"add", "--"};
     args.insert(args.end(), paths.begin(), paths.end());
+
     return flow::format::run_git(root, args, scratch, {},
                                  std::chrono::seconds{10},
                                  std::size_t{1024} * 1024, never);
   };
+
   "strict writes match across checkouts and job counts"_test = [&] {
     auto const first = root / "cross-one";
     auto const second = root / "cross-two";
@@ -52,6 +55,7 @@ int main(int argc, char **argv) try {
     };
     auto const read = [&](fs::path const &checkout) {
       std::ifstream input(source(checkout), std::ios::binary);
+
       return std::string{std::istreambuf_iterator<char>{input}, {}};
     };
     auto const invoke = [&](fs::path const &checkout, std::string const &mode,
@@ -76,10 +80,12 @@ int main(int argc, char **argv) try {
     auto const permission = [&](fs::path const &checkout) {
       return fs::status(source(checkout)).permissions() & fs::perms::mask;
     };
+
     for (auto const &checkout : {first, second}) {
       fs::permissions(source(checkout), mode, fs::perm_options::replace);
       auto const original = read(checkout);
       auto const dirty = invoke(checkout, "check", 2);
+
       expect(!dirty);
       if (!dirty) {
         expect(dirty.error().find("exit=1") != std::string::npos);
@@ -89,39 +95,50 @@ int main(int argc, char **argv) try {
       expect(eq(read(checkout), original));
       expect(permission(checkout) == mode);
     }
+
     auto const original = read(first);
     std::string formatted;
+
     for (auto const &[checkout, jobs] :
          {std::pair{first, 1}, std::pair{second, 2}, std::pair{first, 4},
           std::pair{second, 8}}) {
       auto const result = invoke(checkout, "write", jobs);
+
       expect(result.has_value()) << fatal;
+
       auto const bytes = read(checkout);
+
       expect(bytes != original);
       if (!formatted.empty())
         expect(eq(bytes, formatted));
       formatted = bytes;
       expect(permission(checkout) == mode);
     }
+
     for (auto const &checkout : {first, second}) {
       expect(eq(read(checkout), formatted));
       expect(permission(checkout) == mode);
       expect(invoke(checkout, "check", 2).has_value());
     }
   };
+
   "reject dirty index when working file is formatted"_test = [&] {
     auto result = run();
+
     expect(!result);
     if (!result)
       expect(result.error().find("formatting changes required") !=
              std::string::npos);
   };
+
   "use formatted index when working file is invalid"_test = [&] {
     expect(stage({"src/source.cpp"}).has_value());
     std::ofstream{root / "src/source.cpp"} << "#error unstaged source\n";
     auto result = run();
+
     expect(result.has_value());
   };
+
   "use indexed headers and pinned manifest"_test = [&] {
     std::ofstream{root / "src/source.cpp"}
         << "#include \"value.hpp\"\n\nint main() { return VALUE; }\n";
@@ -131,8 +148,10 @@ int main(int argc, char **argv) try {
     std::ofstream{root / "src/value.hpp"} << "#error unstaged header\n";
     std::ofstream{root / "tools/format-toolchain.json"} << "{}\n";
     auto result = run();
+
     expect(result.has_value());
   };
+
   "use explicit header translation unit with generated inputs"_test = [&] {
     fs::create_directories(root / "build/format/generated");
     std::ofstream{root / "build/format/generated/config.hpp"}
@@ -155,6 +174,7 @@ int main(int argc, char **argv) try {
     expect(!run());
     expect(run({"--header-tu", "src/value.hpp=src/source.cpp"}).has_value());
   };
+
   "hook consumes header translation unit environment"_test = [&] {
     auto const checkout = root / "cross-one";
     auto const unit = checkout / "src/source.cpp";
@@ -170,6 +190,7 @@ int main(int argc, char **argv) try {
           << ",\"arguments\":[\"g++\",\"-std=c++23\",\"-DFEATURE=1\",\"-c\","
           << std::quoted(unit.string()) << "]}]";
     }
+
     std::vector<std::string> add{"add", "--", "src/source.cpp",
                                  "src/value.hpp"};
     expect(flow::format::run_git(checkout, add, scratch, {},
@@ -214,6 +235,7 @@ int main(int argc, char **argv) try {
     unsetenv("SCHED_FLOW_FORMAT_BUILD_DIRS");
     unsetenv("SCHED_FLOW_FORMAT_HEADER_TUS");
   };
+
   "write and check source with generated header preserve header bytes"_test =
       [&] {
         auto const checkout = root / "cross-two";
@@ -238,6 +260,7 @@ int main(int argc, char **argv) try {
                           (checkout / "build/format/generated").string())
                    << ",\"-c\"," << std::quoted(unit.string()) << "]}]";
         }
+
         std::vector<std::string> add{"add", "--", "src/source.cpp",
                                      "src/value.hpp"};
         expect(flow::format::run_git(checkout, add, scratch, {},
@@ -259,10 +282,12 @@ int main(int argc, char **argv) try {
                                            std::size_t{4} * 1024 * 1024, never);
         };
         auto write = invoke("write");
+
         expect(write.has_value());
         if (!write)
           std::cerr << write.error() << '\n';
         auto check = invoke("check");
+
         expect(check.has_value());
         if (!check)
           std::cerr << check.error() << '\n';
@@ -275,39 +300,50 @@ int main(int argc, char **argv) try {
          {"src/value.hpp", "../value.hpp=src/source.cpp",
           "src/value.hpp=src/missing.cpp", "src/source.cpp=src/source.cpp"}) {
       auto result = run({"--header-tu", mapping});
+
       expect(!result) << mapping;
     }
+
     auto duplicate = run({"--header-tu", "src/value.hpp=src/source.cpp",
                           "--header-tu", "src/value.hpp=src/source.cpp"});
     expect(!duplicate);
     std::ofstream{root / "src/uncompiled.cpp"} << "int unused;\n";
     expect(stage({"src/uncompiled.cpp"}).has_value());
+
     auto missing = run({"--header-tu", "src/value.hpp=src/uncompiled.cpp"});
+
     expect(!missing);
     if (!missing)
       expect(missing.error().find("invalid header translation unit mapping") !=
              std::string::npos);
   };
+
   "reject staged frontend parse errors"_test = [&] {
     std::ofstream{root / "src/source.cpp"} << "int x = ;\n";
     expect(stage({"src/source.cpp"}).has_value());
+
     auto result = run();
+
     expect(!result);
     if (!result)
       expect(result.error().find("frontend rejected input") !=
              std::string::npos);
   };
+
   "reject staged protected-region edits"_test = [&] {
     std::ofstream{root / "src/source.cpp"} << "void f(int x){\n // wsl-"
                                               "off\n x   ++;\n // wsl-"
                                               "on\n}\n";
     expect(stage({"src/source.cpp"}).has_value());
+
     auto result = run();
+
     expect(!result);
     if (!result)
       expect(result.error().find("touches protected source") !=
              std::string::npos);
   };
+
   "local fallback is explicit and still verifies parsing"_test = [&] {
     std::ofstream{root / "tools/format-toolchain.json"} << manifest;
     std::string const protected_source = "void f(int x){\n // wsl-"
@@ -319,12 +355,14 @@ int main(int argc, char **argv) try {
                                        root.string(), "--formatter", formatter};
       command.insert(command.end(), extra.begin(), extra.end());
       command.emplace_back("src/source.cpp");
+
       return flow::format::run_command(command, scratch, {},
                                        std::chrono::seconds{90},
                                        std::size_t{4} * 1024 * 1024, never);
     };
     auto read_source = [&] {
       std::ifstream input(root / "src/source.cpp", std::ios::binary);
+
       return std::string{std::istreambuf_iterator<char>{input}, {}};
     };
     expect(!local({}));
@@ -338,11 +376,13 @@ int main(int argc, char **argv) try {
              std::string::npos);
       expect(fallback->diagnostics.find("using WSL-only") != std::string::npos);
     }
+
     std::ifstream source(root / "src/source.cpp");
     expect(eq(std::string(std::istreambuf_iterator<char>{source}, {}),
               protected_source));
     std::ofstream{root / "src/source.cpp"} << "int x = ;\n";
     auto invalid = local({"--allow-wsl-only"});
+
     expect(!invalid);
     if (!invalid)
       expect(invalid.error().find("frontend rejected input") !=
@@ -350,6 +390,7 @@ int main(int argc, char **argv) try {
     expect(eq(read_source(), std::string{"int x = ;\n"}));
     std::ofstream{root / "src/source.cpp"} << "int x = ;\n";
     auto invalid_strict = local({});
+
     expect(!invalid_strict);
     if (!invalid_strict)
       expect(invalid_strict.error().find("frontend rejected input") !=
@@ -359,6 +400,7 @@ int main(int argc, char **argv) try {
     expect(!run({"--allow-wsl-only"}));
     expect(!run({"--recipe-include", "build/custom-recipes"}));
   };
+
   "local recipe include supplies synthetic consumer context"_test = [&] {
     fs::create_directories(root / "tests/compiler/consumer");
     std::ofstream{root / "tests/compiler/consumer/main.cpp"}
@@ -380,10 +422,13 @@ int main(int argc, char **argv) try {
         std::size_t{4} * 1024 * 1024, never);
     expect(result.has_value());
   };
+
   "reject malformed indexed manifest"_test = [&] {
     std::ofstream{root / "tools/format-toolchain.json"} << "{}";
     expect(stage({"tools/format-toolchain.json"}).has_value());
+
     auto result = run();
+
     expect(!result);
     if (!result)
       expect(result.error().find("invalid formatter manifest") !=
@@ -414,12 +459,13 @@ int main(int argc, char **argv) try {
         command.emplace_back("--formatter");
         command.push_back(formatter);
       }
+
       return flow::format::run_command(command, scratch, {},
                                        std::chrono::seconds{90},
                                        std::size_t{4} * 1024 * 1024, never);
     };
-    std::ofstream{root / "script.py"} << "unformatted=1\n";
-    expect(stage({"script.py"}).has_value());
+    std::ofstream{root / "notes.txt"} << "non-C++ input\n";
+    expect(stage({"notes.txt"}).has_value());
     expect(hook(false).has_value());
     std::ofstream{root / "src/source.cpp"} << "int main() { return 1; }\n";
     expect(stage({"src/source.cpp"}).has_value());
@@ -431,5 +477,6 @@ int main(int argc, char **argv) try {
 
 } catch (std::exception const &error) {
   std::cerr << error.what() << '\n';
+
   return 1;
 }

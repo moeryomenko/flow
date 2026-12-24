@@ -25,6 +25,7 @@ int main(int argc, char **argv) try {
   fs::path const probe{argv[3]};
   auto const never = []() noexcept { return false; };
   auto const interrupted = []() noexcept { return true; };
+
   "collect real staged Git bytes"_test = [&] {
     flow::format::git_runner runner = [&](auto args, auto input) {
       return flow::format::run_git(repo, args, scratch, input,
@@ -32,6 +33,7 @@ int main(int argc, char **argv) try {
                                    std::size_t{1024} * 1024, never);
     };
     auto const files = flow::format::read_staged(runner);
+
     expect(files.has_value());
     if (files) {
       expect(eq(files->size(), std::size_t{1}));
@@ -40,6 +42,7 @@ int main(int argc, char **argv) try {
     }
     expect(fs::is_empty(scratch));
   };
+
   "collect complete indexed source snapshot"_test = [&] {
     flow::format::git_runner runner = [&](auto args, auto input) {
       return flow::format::run_git(repo, args, scratch, input,
@@ -47,6 +50,7 @@ int main(int argc, char **argv) try {
                                    std::size_t{1024} * 1024, never);
     };
     auto snapshot = flow::format::read_staged_snapshot(runner);
+
     expect(snapshot.has_value());
     if (snapshot) {
       expect(!snapshot->index.empty());
@@ -58,6 +62,7 @@ int main(int argc, char **argv) try {
       }
     }
   };
+
   "handle closed standard descriptors"_test = [&] {
     auto const output = scratch / "closed-output";
     auto const errors = scratch / "closed-errors";
@@ -78,6 +83,7 @@ int main(int argc, char **argv) try {
     fs::remove(errors);
     expect(fs::is_empty(scratch));
   };
+
   "formatter reports signal and timeout without updating"_test = [&] {
     for (auto const &[mode, expected] :
          {std::pair{"signal", "signal=15"},
@@ -94,6 +100,7 @@ int main(int argc, char **argv) try {
       flow::format::snapshot_update update =
           [&](auto const &) -> std::expected<void, std::string> {
         updated = true;
+
         return {};
       };
       auto const result = flow::format::format_twice(sandbox, contexts, inputs,
@@ -109,6 +116,7 @@ int main(int argc, char **argv) try {
       expect(fs::is_empty(scratch));
     }
   };
+
   "reject oversized process output"_test = [&] {
     std::array args{std::string{"--version"}};
     auto const result = flow::format::run_git(
@@ -118,6 +126,7 @@ int main(int argc, char **argv) try {
       expect(eq(result.error(), std::string{"process output limit exceeded"}));
     expect(fs::is_empty(scratch));
   };
+
   "report process failure"_test = [&] {
     std::array args{std::string{"--invalid-flow-option"}};
     auto const result =
@@ -128,6 +137,7 @@ int main(int argc, char **argv) try {
       expect(result.error().starts_with("Git process failed:"));
     expect(fs::is_empty(scratch));
   };
+
   "reject oversized process input"_test = [&] {
     std::array args{std::string{"--version"}};
     auto const result = flow::format::run_git(
@@ -164,6 +174,7 @@ int main(int argc, char **argv) try {
       expect(eq(captured->diagnostics.size(), std::size_t{128} * 1024));
     }
   };
+
   "bound diagnostic output"_test = [&] {
     std::array args{std::string{"errors"}};
     auto const result = flow::format::run_git(
@@ -172,6 +183,7 @@ int main(int argc, char **argv) try {
     if (!result)
       expect(eq(result.error(), std::string{"process output limit exceeded"}));
   };
+
   "stop timed out child"_test = [&] {
     std::array args{std::string{"unused"}};
     auto const result = flow::format::run_git(
@@ -180,6 +192,7 @@ int main(int argc, char **argv) try {
     if (!result)
       expect(eq(result.error(), std::string{"Git process timed out"}));
   };
+
   "stop interrupted child"_test = [&] {
     std::array args{std::string{"unused"}};
     auto const result = flow::format::run_git(
@@ -195,8 +208,10 @@ int main(int argc, char **argv) try {
   expect(fs::is_empty(scratch));
 } catch (std::exception const &error) {
   std::cerr << "native process test: " << error.what() << '\n';
+
   return 1;
 } catch (...) {
   std::cerr << "native process test: unknown exception\n";
+
   return 1;
 }

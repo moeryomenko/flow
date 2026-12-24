@@ -32,10 +32,13 @@ int main(int argc, char **argv) try {
   auto manifest = flow::format::read_runtime_manifest(argv[1]);
   if (!manifest) {
     std::cerr << manifest.error() << '\n';
+
     return 1;
   }
+
   auto const input = fixture / "input";
   std::ofstream{input} << "incorrect formatter bytes";
+
   "reject digest mismatch and remove incomplete runtime"_test = [&] {
     auto const output = fixture / "rejected";
     auto result =
@@ -43,6 +46,7 @@ int main(int argc, char **argv) try {
     expect(!result);
     expect(!fs::exists(output));
   };
+
   "reject unsafe manifest before creating a runtime"_test = [&] {
     auto invalid = *manifest;
     invalid.system_files["/usr/../escape"] = std::string(64, '0');
@@ -54,6 +58,7 @@ int main(int argc, char **argv) try {
     expect(!flow::format::project_runtime(invalid, input, output, fixture));
     expect(!fs::exists(output));
   };
+
   "preserve existing runtime"_test = [&] {
     auto const output = fixture / "existing";
     fs::create_directories(output);
@@ -61,11 +66,13 @@ int main(int argc, char **argv) try {
     expect(!flow::format::project_runtime(*manifest, input, output, fixture));
     expect(fs::exists(output / "marker"));
   };
+
   "reject malformed manifest"_test = [&] {
     auto const malformed = fixture / "malformed.json";
     std::ofstream{malformed} << "{";
     expect(!flow::format::read_runtime_manifest(malformed));
   };
+
   "sandbox command confines the working directory"_test = [&] {
     auto command = flow::format::sandbox_command("/runtime", "/snapshot", "/db",
                                                  "/src/project");
@@ -82,11 +89,13 @@ int main(int argc, char **argv) try {
     expect(!flow::format::sandbox_command("/runtime", "/snapshot", "/db",
                                           "/src-other"));
   };
+
   "version probe requires the pinned prefix"_test = [&] {
     std::vector<std::string> const base{"sandbox", "formatter"};
     flow::format::sandbox_runner success =
         [&](auto args) -> std::expected<std::string, std::string> {
       expect(eq(args.back(), std::string{"--version"}));
+
       return "clang-wsl-format " + manifest->clang_wsl_version + " (LLVM " +
              manifest->llvm_version + ", build)";
     };
@@ -103,6 +112,7 @@ int main(int argc, char **argv) try {
     };
     expect(!flow::format::verify_formatter_version(base, *manifest, failure));
   };
+
   "formatting runs two complete passes against the updated snapshot"_test =
       [&] {
         std::map<std::string, std::string> originals{{"a.cpp", "one"},
@@ -119,11 +129,13 @@ int main(int argc, char **argv) try {
           if (calls <= 2)
             return flow::format::process_output{std::string{input} + "!", {}};
           expect(eq(snapshot.size(), std::size_t{2}));
+
           return flow::format::process_output{std::string{input}, {}};
         };
         flow::format::snapshot_update update =
             [&](auto const &data) -> std::expected<void, std::string> {
           snapshot = data;
+
           return {};
         };
         std::vector<std::string> const sandbox{"sandbox"};
@@ -161,12 +173,14 @@ int main(int argc, char **argv) try {
         -> std::expected<flow::format::process_output, std::string> {
       ++calls;
       rendezvous.arrive_and_wait();
+
       return flow::format::process_output{std::string{input},
                                           std::string{input}};
     };
     flow::format::snapshot_update update =
         [&](auto const &) -> std::expected<void, std::string> {
       updated = calls.load() == 2;
+
       return {};
     };
     std::vector<std::string> const sandbox{"sandbox"};
@@ -178,6 +192,7 @@ int main(int argc, char **argv) try {
     expect(eq(calls.load(), 4));
     expect(eq(diagnostics, std::string{"abab"}));
   };
+
   "snapshot captures bytes and detects changes"_test = [&] {
     auto const source = fixture / "snapshot-source";
     auto const destination = fixture / "snapshot-copy";
@@ -204,6 +219,7 @@ int main(int argc, char **argv) try {
     std::ofstream{source / "include" / "item.hpp"} << "changed";
     expect(!snapshot.verify());
   };
+
   "snapshot rejects symlinks and foreign paths"_test = [&] {
     auto const source = fixture / "snapshot-source2";
     auto const destination = fixture / "snapshot-copy2";
@@ -217,6 +233,7 @@ int main(int argc, char **argv) try {
     expect(!snapshot.copy("../outside"));
     expect(!snapshot.tree("include"));
   };
+
   "indexed snapshot ignores missing or modified working files"_test = [&] {
     auto const source = fixture / "index-source";
     auto const destination = fixture / "index-copy";
@@ -231,12 +248,15 @@ int main(int argc, char **argv) try {
     fs::remove(source / "include/item.hpp");
     expect(snapshot.copy("include/item.hpp").has_value());
     expect(snapshot.tree("include").has_value());
+
     auto contents = snapshot.content("include/item.hpp");
+
     expect(contents.has_value());
     if (contents)
       expect(eq(*contents, std::string_view{"staged"}));
     expect(snapshot.verify().has_value());
   };
+
   "compilation command splitting preserves quoted arguments"_test = [&] {
     auto parsed = flow::format::split_command(
         "g++ -DNAME='two words' \\\"quoted\\\" 'literal $HOME' \"x\\\\z\"");
@@ -252,6 +272,7 @@ int main(int argc, char **argv) try {
     expect(!flow::format::split_command("g++ 'unfinished"));
     expect(!flow::format::split_command(R"(g++ \)"));
   };
+
   "normalize compile command and reject unsafe arguments"_test = [&] {
     auto const source = fixture / "compile-source";
     auto const destination = fixture / "compile-copy";
@@ -291,6 +312,7 @@ int main(int argc, char **argv) try {
     entry.arguments[2] = "redirect/../include";
     expect(!flow::format::normalize_compile_entry(entry, snapshot, *manifest));
   };
+
   "database loader selects unique commands and rejects ambiguity"_test = [&] {
     auto const source = fixture / "database-source";
     auto const destination = fixture / "database-copy";
@@ -338,6 +360,7 @@ int main(int argc, char **argv) try {
           << ",\"file\":\"unit.cpp\",\"arguments\":[\"g++\",\"-c\",\"unit."
              "cpp\"]}]";
     }
+
     auto const destination3 = fixture / "database-copy3";
     fs::remove_all(destination3);
     fs::create_directories(destination3);
@@ -349,6 +372,7 @@ int main(int argc, char **argv) try {
       expect(reversed.error().find("ambiguous compile command") !=
              std::string::npos);
   };
+
   "context selection chooses strict translation-unit and language modes"_test =
       [&] {
         std::set<std::string> const known{"/src/tests/execution/execution.cpp",
@@ -393,6 +417,7 @@ int main(int argc, char **argv) try {
           {"benchmarks/cpu-workloads/scheduler_reference.cpp",
            "-DSCHED_FLOW_REFERENCE_VERSION=\"installed-package\""}}) {
       auto context = flow::format::select_context(path, known, {}, {});
+
       expect(context.has_value()) << path;
       if (context && context->flags)
         expect(std::ranges::find(*context->flags, flag) !=
@@ -401,6 +426,7 @@ int main(int argc, char **argv) try {
       else
         expect(false) << path;
     }
+
     auto legacy = flow::format::select_context(
         "include/flow/detail/native-execution.hpp", known, {}, {});
     expect(legacy.has_value());
@@ -416,10 +442,12 @@ int main(int argc, char **argv) try {
       expect(eq(mapped->options.at(1), std::string{"/src/private/api.cpp"}));
     expect(!flow::format::select_context("private/api.hpp", {}, {}, mapping));
   };
+
   "perf fixture header uses its compile context"_test = [] {
     std::string const tu = "/src/benchmarks/perf-obs-02/affine_fixture.cpp";
     auto const path = "benchmarks/perf-obs-02/affine_fixture.hpp";
     auto const context = flow::format::select_context(path, {tu}, {}, {});
+
     expect(context.has_value());
     if (context) {
       expect(!context->flags.has_value());
@@ -427,6 +455,7 @@ int main(int argc, char **argv) try {
     }
     expect(!flow::format::select_context(path, {}, {}, {}));
   };
+
   "new benchmark headers use their compile contexts"_test = [] {
     for (auto const &[path, tu] :
          {std::pair{"benchmarks/support/cli/measure.hpp",
@@ -438,12 +467,14 @@ int main(int argc, char **argv) try {
           {"benchmarks/support/engines/include/flow_bench/engines.hpp",
            "/src/benchmarks/support/engines/engines.cpp"}}) {
       auto const context = flow::format::select_context(path, {tu}, {}, {});
+
       expect(context.has_value()) << path;
       if (context)
         expect(eq(context->options.at(1), std::string{tu}));
       expect(!flow::format::select_context(path, {}, {}, {}));
     }
   };
+
   "reject foreign compile inputs and response files"_test = [&] {
     auto const source = fixture / "foreign-input-source";
     auto const destination = fixture / "foreign-input-copy";
@@ -482,6 +513,7 @@ int main(int argc, char **argv) try {
                  "unsupported compilation argument: @build/args.rsp") !=
              std::string::npos);
   };
+
   "compilation databases select canonical output and order deterministically"_test =
       [&] {
         auto const source = fixture / "ordered-database-source";
@@ -548,6 +580,7 @@ int main(int argc, char **argv) try {
               expect(first->at(i).arguments == second->at(i).arguments);
             }
           }
+
           for (auto const &entry : *first)
             if (entry.file == "/src/tests/stop/constant-queries.cpp") {
               expect(std::ranges::find(entry.arguments, "-std=c++23") !=
@@ -574,11 +607,13 @@ int main(int argc, char **argv) try {
     expect(normalized.has_value());
     std::ofstream{source / "build/generated.hpp"} << "#define VALUE 2\n";
     auto captured = snapshot.content("build/generated.hpp");
+
     expect(captured.has_value());
     if (captured)
       expect(eq(*captured, std::string_view{"#define VALUE 1\n"}));
     expect(!snapshot.verify());
   };
+
   "check stops before formatting on Git or target failures"_test = [&] {
     flow::format::check_options options{fixture,
                                         fixture,
@@ -596,6 +631,7 @@ int main(int argc, char **argv) try {
         [&](auto,
             auto) -> std::expected<flow::format::process_output, std::string> {
       ++runs;
+
       return flow::format::process_output{};
     };
     flow::format::git_runner broken =
@@ -610,6 +646,7 @@ int main(int argc, char **argv) try {
     expect(!flow::format::check_sources(options, listing, formatter));
     expect(eq(runs, 0));
   };
+
   "hook context accepts only nonempty JSON strings"_test = [] {
     auto parsed =
         flow::format::parse_hook_context(R"(["build one","build two"])");
@@ -629,10 +666,12 @@ int main(int argc, char **argv) try {
     std::ofstream{base / "source/include/b.cpp"} << "old-b";
     flow::format::source_snapshot snapshot{base / "source", base / "copy"};
     expect(snapshot.tree("include").has_value());
+
     test(base, snapshot);
   };
   auto read = [](fs::path const &path) {
     std::ifstream input(path, std::ios::binary);
+
     return std::string{std::istreambuf_iterator<char>{input},
                        std::istreambuf_iterator<char>{}};
   };
@@ -653,6 +692,7 @@ int main(int argc, char **argv) try {
       expect(!fs::exists(base / "journal"));
     });
   };
+
   "publish rolls back a failed replacement"_test = [&] {
     publication_fixture("publish-rollback", [&](auto const &base,
                                                 auto const &snapshot) {
@@ -669,11 +709,13 @@ int main(int argc, char **argv) try {
       expect(eq(read(base / "source/include/a.cpp"), std::string{"old-a"}));
       expect(eq(read(base / "source/include/b.cpp"), std::string{"old-b"}));
       expect(!fs::exists(base / "journal"));
+
       for (auto const &entry : fs::directory_iterator(base / "source/include"))
         expect(!entry.path().filename().string().starts_with(
             ".sched-flow-format-"));
     });
   };
+
   "publish retains recovery journal after rollback failure"_test = [&] {
     publication_fixture("publish-recovery", [&](auto const &base,
                                                 auto const &snapshot) {
@@ -694,6 +736,7 @@ int main(int argc, char **argv) try {
       expect(eq(read(base / "source/include/a.cpp"), std::string{"new-a"}));
     });
   };
+
   "publish rejects changed sources and existing journals"_test = [&] {
     publication_fixture("publish-changed", [&](auto const &base,
                                                auto const &snapshot) {
@@ -713,6 +756,7 @@ int main(int argc, char **argv) try {
       expect(eq(read(base / "source/include/a.cpp"), std::string{"old-a"}));
     });
   };
+
   "publish rolls back on interruption"_test = [&] {
     publication_fixture(
         "publish-interrupted", [&](auto const &base, auto const &snapshot) {
@@ -724,6 +768,7 @@ int main(int argc, char **argv) try {
           expect(!fs::exists(base / "journal"));
         });
   };
+
   "publish rolls back an interruption after the last replacement"_test = [&] {
     publication_fixture("publish-late-interruption", [&](auto const &base,
                                                          auto const &snapshot) {
@@ -744,6 +789,7 @@ int main(int argc, char **argv) try {
       expect(!fs::exists(base / "journal"));
     });
   };
+
   "publish checks target again immediately before replacement"_test = [&] {
     publication_fixture("publish-race", [&](auto const &base,
                                             auto const &snapshot) {
@@ -751,6 +797,7 @@ int main(int argc, char **argv) try {
       hooks.before_move = [&](auto const &,
                               bool) -> std::expected<void, std::string> {
         std::ofstream{base / "source/include/a.cpp"} << "external";
+
         return {};
       };
       expect(!flow::format::publish_sources(snapshot, publication_results,
@@ -761,5 +808,6 @@ int main(int argc, char **argv) try {
   };
 } catch (std::exception const &error) {
   std::cerr << error.what() << '\n';
+
   return 1;
 }
