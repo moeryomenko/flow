@@ -121,6 +121,12 @@ int main(int argc, char **argv) {
     expect(text.find("SONAME") != std::string::npos);
     expect(text.find("[" + soname + "]") != std::string::npos);
     expect(text.find("NODELETE") != std::string::npos);
+
+    const auto symbols = run({reader, "--dyn-syms", "-W", registry.string()});
+    expect(WIFEXITED(symbols.status) && WEXITSTATUS(symbols.status) == 0);
+    const std::string registration = "flow_execution_register_profile";
+    expect(symbols.output.find(" " + registration + "\n") != std::string::npos);
+    expect(symbols.output.find("sched_" + registration) == std::string::npos);
   };
 
   "relocated executable and plugin have expected dynamic tags"_test = [&] {
@@ -185,7 +191,11 @@ int main(int argc, char **argv) {
           expect(
               read("/proc/self/maps").find(fs::canonical(library).string()) !=
               std::string::npos);
-          dlclose(handle);
+          expect(dlclose(handle) == 0);
+          void *retained = dlopen(plugin.c_str(), RTLD_NOW | RTLD_NOLOAD);
+          expect(retained == nullptr);
+          if (retained)
+            dlclose(retained);
         }
       };
   return cfg<override>.run();

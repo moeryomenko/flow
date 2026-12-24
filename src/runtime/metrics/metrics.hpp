@@ -5,7 +5,7 @@
 
 #include <flow/runtime.hpp>
 
-namespace sched_flow::runtime_detail {
+namespace flow::runtime_detail {
 
 using metrics_clock = std::chrono::steady_clock;
 using metrics_time = metrics_clock::time_point;
@@ -27,9 +27,9 @@ struct metrics_engine {
     count,
   };
 
-  auto accept(offer_stamp, flow::flow_handle) noexcept -> metrics_time;
+  auto accept(offer_stamp, ::flow::graph::flow_handle) noexcept -> metrics_time;
   void expire(offer_stamp, metrics_time) noexcept;
-  auto deliver(offer_stamp, flow::flow_handle, metrics_time) noexcept
+  auto deliver(offer_stamp, ::flow::graph::flow_handle, metrics_time) noexcept
       -> metrics_time;
   void complete() noexcept;
   void record(runtime_trace_lane, runtime_trace_event) noexcept;
@@ -96,20 +96,21 @@ struct flow_observation {
   explicit flow_observation(std::span<node_observation> backing) noexcept
       : nodes(backing) {}
 
-  void begin(metrics_engine &, offer_stamp, flow::flow_handle,
-             std::span<flow::node const>, std::span<flow::edge const>) noexcept;
-  void terminal(flow::node_id, flow::outcome, bool skipped = false,
-                io::io_error const * = nullptr) noexcept;
+  void begin(metrics_engine &, offer_stamp, ::flow::graph::flow_handle,
+             std::span<::flow::graph::node const>,
+             std::span<::flow::graph::edge const>) noexcept;
+  void terminal(::flow::graph::node_id, ::flow::graph::outcome,
+                bool skipped = false, io::io_error const * = nullptr) noexcept;
   void memory_released() const noexcept;
   auto deliver() const noexcept -> metrics_time;
 
   metrics_engine *metrics{};
   offer_stamp offer{};
-  flow::flow_handle identity;
-  std::span<flow::edge const> edges;
+  ::flow::graph::flow_handle identity;
+  std::span<::flow::graph::edge const> edges;
   metrics_time accepted_at{};
   metrics_time last_terminal{};
   bool expired{};
   std::span<node_observation> nodes;
 };
-} // namespace sched_flow::runtime_detail
+} // namespace flow::runtime_detail

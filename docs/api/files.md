@@ -2,7 +2,7 @@
 
 The installed Linux provider supplies `<flow/linux_uring.hpp>` and
 `<flow/files.hpp>`. Enable it when building the package with
-`-DSCHED_FLOW_BUILD_URING=ON` and set `SCHED_FLOW_LIBURING_VERSION` to the
+`-DFLOW_BUILD_URING=ON` and set `FLOW_LIBURING_VERSION` to the
 exact installed liburing `major.minor`. The consumer's configuration
 locates the same pin through pkg-config. Consumer C++ sources need only
 flow headers for the provider. The portable `flow::io` target
@@ -15,7 +15,7 @@ target_link_libraries(app PRIVATE flow::linux_uring)
 
 ## Starting and driving the provider
 
-`sched_flow::io::linux_uring::file_context::start()` checks the compile-time
+`flow::io::linux_uring::file_context::start()` checks the compile-time
 and linked liburing versions, the active ring's required features and opcodes,
 and wakeup progress before returning a context. The overload
 `start(release, build)` additionally requires exact matches to the running
@@ -249,7 +249,7 @@ other processes require application coordination.
   private mappings.
 
 `make_error_code(file_errc)` maps the three FILE-specific conditions to
-the `sched_flow.file` category without allocating. The category's
+the `flow.file` category without allocating. The category's
 `message()` follows the standard library's string allocation behavior.
 
 ## Fixed registrations

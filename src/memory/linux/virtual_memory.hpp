@@ -5,7 +5,7 @@
 #include <expected>
 #include <span>
 
-namespace sched_flow::memory::linux_vm {
+namespace flow::memory::linux_vm {
 
 enum class advice : std::uint8_t {
   populate_write,
@@ -51,4 +51,4 @@ private:
   auto valid(std::size_t offset, std::size_t bytes) const noexcept -> bool;
 };
 
-} // namespace sched_flow::memory::linux_vm
+} // namespace flow::memory::linux_vm

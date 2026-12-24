@@ -5,12 +5,12 @@ exception-enabled hosted facility implements the strong handoff in
 [revision 1.1 §30.2](../../specs/flow.spec.md). For example:
 
 ```cpp
-auto delivery = sched_flow::ext::deliver_on_preserving(
+auto delivery = flow::ext::deliver_on_preserving(
     std::move(source), target_scheduler);
 ```
 
 `deliver_on_preserving` is a sender adaptor object of type
-`sched_flow::ext::deliver_on_preserving_t`. It stores the source and scheduler
+`flow::ext::deliver_on_preserving_t`. It stores the source and scheduler
 by value. Connecting the resulting sender reserves owned packet and cause
 storage and connects the target's `schedule` sender before connecting the
 source. Allocation and child connection can throw from `connect`; the source

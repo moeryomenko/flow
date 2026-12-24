@@ -1,13 +1,13 @@
 #pragma once
 
-#include <flow/flow.hpp>
+#include <flow/graph.hpp>
 #include <flow/provider.h>
 
 #include <atomic>
 #include <cstdint>
 #include <expected>
 
-namespace sched_flow {
+namespace flow {
 
 enum class provider_error : std::uint8_t {
   invalid_manifest,
@@ -42,7 +42,8 @@ private:
   explicit provider_task(provider_control &control, void *context) noexcept
       : control_(&control), context_(context) {}
   auto retain() const noexcept -> std::expected<provider_task, provider_error>;
-  auto run(flow::node_id node) const noexcept -> flow::outcome;
+  auto run(::flow::graph::node_id node) const noexcept
+      -> ::flow::graph::outcome;
 
   provider_control *control_;
   void *context_;
@@ -58,7 +59,7 @@ public:
   ~provider_control();
 
   [[nodiscard]] auto
-  register_task(sched_flow_task_provider_query_v1_fn query) noexcept
+  register_task(flow_task_provider_query_v1_fn query) noexcept
       -> std::expected<void, provider_error>;
   [[nodiscard]] auto acquire(void *application_context = nullptr) noexcept
       -> std::expected<provider_task, provider_error>;
@@ -74,7 +75,7 @@ private:
   static_assert(std::atomic<std::uint32_t>::is_always_lock_free);
 
   std::atomic<std::uint32_t> state_{empty};
-  sched_flow_task_provider_run_v1 run_{};
+  flow_task_provider_run_v1 run_{};
 };
 
-} // namespace sched_flow
+} // namespace flow

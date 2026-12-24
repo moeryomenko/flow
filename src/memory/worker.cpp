@@ -6,16 +6,16 @@
 #include <flow/memory/cache_budget.hpp>
 #include <flow/memory/worker.hpp>
 #include <stdexcept>
-#if defined(SCHED_FLOW_MEMORY_LINUX_VM)
+#if defined(FLOW_MEMORY_LINUX_VM)
 #include "worker_heap.hpp"
 #include <array>
 #include <optional>
 #endif
 
-namespace sched_flow::memory {
+namespace flow::memory {
 thread_local worker_resource *bound_worker = nullptr;
 worker_resource *current_worker_resource() noexcept { return bound_worker; }
-#if defined(SCHED_FLOW_MEMORY_LINUX_VM)
+#if defined(FLOW_MEMORY_LINUX_VM)
 struct worker_resource::implementation {
   static constexpr std::size_t window = 16 * 1024 * 1024;
   // The slot remains claimed until all slab backing has been destroyed.
@@ -192,7 +192,7 @@ void worker_resource::deallocate(void *, std::size_t, std::size_t) noexcept {}
 std::optional<detail::credit_owner_id> detail::adaptive_resource_access::enable(
     worker_resource &resource, std::shared_ptr<adaptive_credit_domain> domain,
     std::size_t slot, adaptive_statistics statistics) noexcept {
-#if defined(SCHED_FLOW_MEMORY_LINUX_VM)
+#if defined(FLOW_MEMORY_LINUX_VM)
   if (domain && resource.impl_ && !resource.impl_->heap &&
       !resource.impl_->reservation.range().empty() &&
       resource.impl_->control.can_enable_adaptive()) {
@@ -214,7 +214,7 @@ std::optional<detail::credit_owner_id> detail::adaptive_resource_access::enable(
 
 std::size_t detail::adaptive_resource_access::maintain(
     worker_resource &resource, std::size_t blocks, std::size_t slabs) noexcept {
-#if defined(SCHED_FLOW_MEMORY_LINUX_VM)
+#if defined(FLOW_MEMORY_LINUX_VM)
   if (bound_worker == &resource)
     return resource.collect(blocks, slabs);
 
@@ -245,7 +245,7 @@ std::size_t detail::adaptive_resource_access::maintain(
 
 detail::adaptive_remote_snapshot detail::adaptive_resource_access::pending(
     worker_resource const &resource) noexcept {
-#if defined(SCHED_FLOW_MEMORY_LINUX_VM)
+#if defined(FLOW_MEMORY_LINUX_VM)
   if (resource.impl_ && resource.impl_->control.adaptive())
     return resource.impl_->control.pending();
 #else
@@ -257,7 +257,7 @@ detail::adaptive_remote_snapshot detail::adaptive_resource_access::pending(
 std::optional<detail::adaptive_counters>
 detail::adaptive_resource_access::counters(
     worker_resource const &resource) noexcept {
-#if defined(SCHED_FLOW_MEMORY_LINUX_VM)
+#if defined(FLOW_MEMORY_LINUX_VM)
   if (resource.impl_ && resource.impl_->control.adaptive())
     return resource.impl_->control.counter_sample();
 #else
@@ -268,7 +268,7 @@ detail::adaptive_resource_access::counters(
 
 void detail::adaptive_resource_access::service(
     worker_resource const &resource) noexcept {
-#if defined(SCHED_FLOW_MEMORY_LINUX_VM)
+#if defined(FLOW_MEMORY_LINUX_VM)
   if (resource.impl_)
     resource.impl_->control.service();
 #else
@@ -278,7 +278,7 @@ void detail::adaptive_resource_access::service(
 
 bool detail::adaptive_resource_access::enabled(
     worker_resource const &resource) noexcept {
-#if defined(SCHED_FLOW_MEMORY_LINUX_VM)
+#if defined(FLOW_MEMORY_LINUX_VM)
   return resource.impl_ && resource.impl_->control.adaptive();
 #else
   (void)resource;
@@ -288,7 +288,7 @@ bool detail::adaptive_resource_access::enabled(
 
 adaptive_cache_metrics detail::adaptive_resource_access::metrics(
     worker_resource const &resource) noexcept {
-#if defined(SCHED_FLOW_MEMORY_LINUX_VM)
+#if defined(FLOW_MEMORY_LINUX_VM)
   if (resource.impl_ && resource.impl_->control.adaptive())
     return resource.impl_->control.metrics_sample();
 #else
@@ -300,7 +300,7 @@ adaptive_cache_metrics detail::adaptive_resource_access::metrics(
 void detail::adaptive_resource_access::observe_core(
     worker_resource const &resource,
     std::optional<std::uint64_t> core) noexcept {
-#if defined(SCHED_FLOW_MEMORY_LINUX_VM)
+#if defined(FLOW_MEMORY_LINUX_VM)
   if (resource.impl_)
     resource.impl_->control.observe_core(core);
 #else
@@ -312,4 +312,4 @@ void detail::adaptive_resource_access::observe_core(
 bool worker_resource::is_equal(memory_resource const &other) const noexcept {
   return this == &other;
 }
-} // namespace sched_flow::memory
+} // namespace flow::memory

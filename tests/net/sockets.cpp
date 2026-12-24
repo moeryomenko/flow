@@ -122,9 +122,9 @@ __wrap_io_uring_peek_batch_cqe(io_uring *ring, io_uring_cqe **entries,
 
 namespace {
 
-using namespace sched_flow;
-using namespace sched_flow::net;
-using namespace sched_flow::net::linux_native;
+using namespace flow;
+using namespace flow::net;
+using namespace flow::net::linux_native;
 using namespace std::chrono_literals;
 
 constexpr auto loopback = ipv4_address{{127, 0, 0, 1}};

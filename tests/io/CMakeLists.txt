@@ -55,7 +55,7 @@ if(TARGET flow-linux-uring)
     20
   )
   list(APPEND io_test_targets flow-uring-bundle-test)
-  if(SCHED_FLOW_TEST_NAMED_URING)
+  if(FLOW_TEST_NAMED_URING)
     add_executable(flow-uring-bundle-native-test uring_bundle_native.cpp)
     target_include_directories(
       flow-uring-bundle-native-test
@@ -87,7 +87,7 @@ if(TARGET flow-linux-uring)
   endif()
   add_executable(flow-uring-nic-support-test consumer/uring_nic.cpp)
   target_link_libraries(flow-uring-nic-support-test PRIVATE flow-linux-uring)
-  get_target_property(zcrx_interface flow-linux-uring SCHED_FLOW_URING_HAS_ZCRX)
+  get_target_property(zcrx_interface flow-linux-uring FLOW_URING_HAS_ZCRX)
   add_test(
     NAME flow.uring-nic-support
     COMMAND flow-uring-nic-support-test "$<IF:$<BOOL:${zcrx_interface}>,ON,OFF>"
@@ -141,7 +141,7 @@ if(TARGET flow-linux-uring)
   add_test(NAME flow.uring-device COMMAND flow-uring-device-test)
   set_tests_properties(flow.uring-device PROPERTIES LABELS unit TIMEOUT 20)
   list(APPEND io_test_targets flow-uring-device-test)
-  if(SCHED_FLOW_LIBURING_VERSION STREQUAL uring_baseline_liburing)
+  if(FLOW_LIBURING_VERSION STREQUAL uring_baseline_liburing)
     # Built here; run only inside the private guest with its disposable disk.
     add_executable(flow-uring-device-guest iopoll-vm/device.cpp)
     target_include_directories(
@@ -229,7 +229,7 @@ if(TARGET flow-linux-uring)
     TIMEOUT
     20
   )
-  if(SCHED_FLOW_TEST_NAMED_URING)
+  if(FLOW_TEST_NAMED_URING)
     add_executable(flow-uring-clone-test consumer/files.cpp)
     target_link_libraries(
       flow-uring-clone-test
@@ -325,7 +325,7 @@ if(TARGET flow-linux-uring)
     20
   )
   list(APPEND io_test_targets flow-file-delivery-test)
-  if(SCHED_FLOW_TEST_NAMED_URING)
+  if(FLOW_TEST_NAMED_URING)
     add_executable(flow-uring-batch-test uring_batch.cpp)
     target_include_directories(
       flow-uring-batch-test
@@ -342,9 +342,9 @@ if(TARGET flow-linux-uring)
     target_compile_definitions(
       flow-uring-batch-test
       PRIVATE
-      SCHED_FLOW_TEST_BATCH_SELECTION
-      "SCHED_FLOW_URING_MAJOR=${uring_baseline_major}"
-      "SCHED_FLOW_URING_MINOR=${uring_baseline_minor}"
+      FLOW_TEST_BATCH_SELECTION
+      "FLOW_URING_MAJOR=${uring_baseline_major}"
+      "FLOW_URING_MINOR=${uring_baseline_minor}"
     )
     target_include_directories(
       flow-uring-batch-test
@@ -492,8 +492,8 @@ add_test(
   "-Devidence_runner=$<TARGET_FILE:flow-ctest-evidence>"
   "-Dproducer_build=${PROJECT_BINARY_DIR}"
   "-Dproducer_libdir=${CMAKE_INSTALL_LIBDIR}"
-  "-Dexpect_linux_uring=${SCHED_FLOW_BUILD_URING}"
-  "-Dconsumer_named_uring=${SCHED_FLOW_TEST_NAMED_URING}"
+  "-Dexpect_linux_uring=${FLOW_BUILD_URING}"
+  "-Dconsumer_named_uring=${FLOW_TEST_NAMED_URING}"
   -Dconsumer_parallel=2
   "-Dconsumer_source=${CMAKE_CURRENT_SOURCE_DIR}/consumer"
   "-Dtest_root=${CMAKE_CURRENT_BINARY_DIR}"
@@ -514,7 +514,7 @@ set_tests_properties(
   TIMEOUT
   180
 )
-if(SCHED_FLOW_TEST_NAMED_URING)
+if(FLOW_TEST_NAMED_URING)
   set_property(
     TEST flow.io-installed-consumer
     APPEND

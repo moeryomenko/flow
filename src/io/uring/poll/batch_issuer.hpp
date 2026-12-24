@@ -6,7 +6,7 @@
 #include <atomic>
 #include <thread>
 
-namespace sched_flow::io::uring::poll {
+namespace flow::io::uring::poll {
 
 // Each bridge slot has one writer and is reused only after the opposing
 // owner publishes its read position. All resources are fixed at startup.
@@ -111,4 +111,4 @@ private:
   std::atomic<clock::time_point> cutoff_{};
 };
 
-} // namespace sched_flow::io::uring::poll
+} // namespace flow::io::uring::poll

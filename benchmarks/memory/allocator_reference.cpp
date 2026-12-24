@@ -18,9 +18,9 @@
 #include <unistd.h>
 #include <vector>
 
-#if defined(SCHED_FLOW_COMPARE_JEMALLOC)
+#if defined(FLOW_COMPARE_JEMALLOC)
 #include <jemalloc/jemalloc.h>
-#elif defined(SCHED_FLOW_COMPARE_TCMALLOC)
+#elif defined(FLOW_COMPARE_TCMALLOC)
 #include <gperftools/tcmalloc.h>
 #else
 #include <flow/memory/resource.hpp>
@@ -33,21 +33,21 @@ constexpr unsigned max_rounds = 2'000'000;
 constexpr std::uint64_t latency_sample_interval = 1024;
 
 struct allocator {
-#if defined(SCHED_FLOW_COMPARE_JEMALLOC)
+#if defined(FLOW_COMPARE_JEMALLOC)
   static constexpr std::string_view name = "jemalloc";
   static void *allocate(std::size_t bytes) {
     return mallocx(bytes, MALLOCX_ALIGN(alignof(std::max_align_t)));
   }
   static void release(void *pointer, std::size_t) { dallocx(pointer, 0); }
   static auto symbol() { return &mallocx; }
-#elif defined(SCHED_FLOW_COMPARE_TCMALLOC)
+#elif defined(FLOW_COMPARE_TCMALLOC)
   static constexpr std::string_view name = "tcmalloc";
   static void *allocate(std::size_t bytes) { return tc_malloc(bytes); }
   static void release(void *pointer, std::size_t) { tc_free(pointer); }
   static auto symbol() { return &tc_malloc; }
 #else
   static constexpr std::string_view name = "flow";
-  sched_flow::memory::scheduler_resource resource;
+  flow::memory::scheduler_resource resource;
   void *allocate(std::size_t bytes) {
     return resource.try_allocate(bytes, alignof(std::max_align_t));
   }
@@ -57,7 +57,7 @@ struct allocator {
 #endif
 
   static void write_library() {
-#if defined(SCHED_FLOW_COMPARE_JEMALLOC) || defined(SCHED_FLOW_COMPARE_TCMALLOC)
+#if defined(FLOW_COMPARE_JEMALLOC) || defined(FLOW_COMPARE_TCMALLOC)
     Dl_info info{};
     if (dladdr(reinterpret_cast<const void *>(symbol()), &info) == 0 ||
         !info.dli_fname)
@@ -293,7 +293,7 @@ void run(unsigned rounds, unsigned seed, std::span<const int> placement,
   auto const deallocation_p99_ns = nearest_rank_99(deallocation_latency_ns);
 
   std::cout << "{\"schema_version\":1,\"allocator\":\"" << allocator::name
-            << "\",\"allocator_version\":\"" << SCHED_FLOW_REFERENCE_VERSION
+            << "\",\"allocator_version\":\"" << FLOW_REFERENCE_VERSION
             << "\",\"rounds\":" << rounds << ",\"seed\":" << seed
             << ",\"free_mode\":\"" << (ring_frees ? "ring" : "local") << '"'
             << ",\"wall_ns\":" << elapsed.wall.count()

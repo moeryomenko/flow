@@ -13,7 +13,7 @@
 
 namespace {
 namespace cf = contention_fixture;
-namespace mem = sched_flow::memory;
+namespace mem = flow::memory;
 constexpr std::size_t object_bytes = 64;
 constexpr auto alignment = alignof(std::max_align_t);
 

@@ -159,11 +159,11 @@ auto select_context(fs::path const &path, std::set<std::string> const &known,
       text == "benchmarks/perf-obs-02/observer_test.cpp")
     flags.emplace_back("-DPERF_OBS_02_RUNTIME_COUNTERS");
   if (text == "benchmarks/cpu-workloads/scheduler_reference.cpp")
-    flags.emplace_back("-DSCHED_FLOW_REFERENCE_VERSION=\"installed-package\"");
+    flags.emplace_back("-DFLOW_REFERENCE_VERSION=\"installed-package\"");
   if (text.starts_with("tests/static/") ||
       text == "tests/consumer/static-child-operations.cpp" ||
       text == "tests/consumer/static-queue.cpp" ||
-      text == "tests/flow/consumer/main.cpp")
+      text == "tests/graph/consumer/main.cpp")
     flags.emplace_back("-fno-exceptions");
   if (text == "tests/compiler/consumer/main.cpp") {
     if (!recipe)

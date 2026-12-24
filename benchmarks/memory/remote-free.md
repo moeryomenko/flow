@@ -4,7 +4,7 @@
 > longer current procedures. See the [benchmark guide](../README.md) for current use.
 
 Build the installed-package memory fixtures with
-`SCHED_FLOW_MEMORY_SCHEDULER_BENCH=ON`, then build the
+`FLOW_MEMORY_SCHEDULER_BENCH=ON`, then build the
 `flow-memory-remote-free` target. Use logical CPUs from the
 effective affinity mask.
 

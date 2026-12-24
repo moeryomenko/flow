@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 4.4)
 project(flow-compiled-recipe LANGUAGES CXX)
 
-find_package(flow CONFIG REQUIRED COMPONENTS flow hosted
+find_package(flow CONFIG REQUIRED COMPONENTS graph hosted
   PATHS "${CMAKE_PREFIX_PATH}" PATH_SUFFIXES "${libdir}/cmake/flow"
   NO_DEFAULT_PATH)
 
@@ -32,7 +32,7 @@ add_dependencies(recipe-body checked-recipe checked-ranges)
 add_dependencies(compiler-recipe checked-recipe checked-ranges)
 target_include_directories(compiler-recipe PRIVATE "${generated}")
 target_link_libraries(compiler-recipe PRIVATE
-  recipe-body flow::flow flow::hosted)
+  recipe-body flow::graph flow::hosted)
 
 enable_testing()
 add_test(NAME consumer.generated-flow COMMAND compiler-recipe)

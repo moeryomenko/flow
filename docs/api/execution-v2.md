@@ -1,6 +1,6 @@
 # First-party execution
 
-Enable the component with `-DSCHED_FLOW_ENABLE_EXECUTION=ON`, then install
+Enable the component with `-DFLOW_ENABLE_EXECUTION=ON`, then install
 the package. The default portable profile requires C++23 and exports
 `cxx_std_23`. It uses the same discovery and tag rules for every translation
 unit, including consumers compiled as C++26. Runtime exceptions and RTTI
@@ -14,7 +14,7 @@ and lacks `__builtin_structured_binding_size`; it is not supported by this
 configuration. These are compiler capabilities, separate from the C++23
 language requirement. The C++26 execution-clause inventory remains partial.
 
-Select `-DSCHED_FLOW_EXECUTION_PROFILE=strict` for the C++26 profile with
+Select `-DFLOW_EXECUTION_PROFILE=strict` for the C++26 profile with
 constant-evaluated exception handling, structured binding packs and pack
 indexing. The configure probe tests those expressions on the selected
 compiler and standard library. Select `clang-compat` for the existing C++26
@@ -48,7 +48,10 @@ loading a conflicting plugin aborts the process with
 loads. There is no recoverable negotiation or guarantee that the check runs
 before arbitrary user initializers.
 
-A successful `dlclose` does not prove that an image was unloaded. Before
+On Linux, `flow::execution` passes `-fno-gnu-unique` to GCC for the library
+and its consumers. This keeps the inline wait-assist TLS from pinning
+the plugin on glibc. A successful `dlclose` does not prove that an image
+was unloaded. Before
 closing a plugin, join its threads and destroy operations, senders, receivers,
 callbacks and other references to its code. Registry retention does not keep
 plugin code alive. On other platforms the guarantee lasts only while the
@@ -110,15 +113,15 @@ and every consumer of the installation.
 ```sh
 cmake --preset clang -B build/clang-execution \
   -DCMAKE_CXX_FLAGS=-stdlib=libc++ \
-  -DSCHED_FLOW_ENABLE_EXECUTION=ON \
-  -DSCHED_FLOW_ENABLE_CLANG_EXECUTION_COMPAT=ON \
-  -DSCHED_FLOW_EXECUTION_PROFILE=clang-compat
+  -DFLOW_ENABLE_EXECUTION=ON \
+  -DFLOW_ENABLE_CLANG_EXECUTION_COMPAT=ON \
+  -DFLOW_EXECUTION_PROFILE=clang-compat
 cmake --build build/clang-execution
 ```
 
-`SCHED_FLOW_ENABLE_CLANG_EXECUTION_COMPAT=ON` retains the historical
+`FLOW_ENABLE_CLANG_EXECUTION_COMPAT=ON` retains the historical
 `clang-compat` default on a fresh configuration. An explicit
-`SCHED_FLOW_EXECUTION_PROFILE` overrides that default. With libc++, policy
+`FLOW_EXECUTION_PROFILE` overrides that default. With libc++, policy
 support is selected independently from discovery and its compile and link
 options are carried by the exported target.
 The feature manifest identifies this profile as `clang-compat` under
@@ -640,7 +643,7 @@ native pool's result types and placement.
 
 The existing file and socket factories return dependent senders.
 Include the respective resource headers and use the execution umbrella.
-For example, pass `sched_flow::io::read_some_at(file, buffer, 0)` directly
+For example, pass `flow::io::read_some_at(file, buffer, 0)` directly
 to `then`. Consume the sender at connection and keep buffers valid through
 retirement. The file and NET completion types and cancellation race rules
 remain those of their resources. `transform_file(runtime, request)` consumes
@@ -648,7 +651,7 @@ the request and shares the managed stop-source adapter. `when_quiescent(runtime)
 observes runtime retirement without joining a thread. Both runtime member
 forms also compose directly.
 
-An I/O enqueue delivers empty success, `sched_flow::runtime_error`, or
+An I/O enqueue delivers empty success, `flow::runtime_error`, or
 stopped. Success and queued stop run on the I/O owner. An invalid shard,
 busy or full publication, pre-stop, and closure can complete inline.
 The native I/O operation validates the shard before sampling pre-stop.
@@ -656,8 +659,8 @@ Each start makes one native publication attempt. The scheduler binding
 advertises only the successful completion resource. Keep the driver available until accepted work retires.
 
 `submit_flow(runtime, view)` returns a sender that connects as an rvalue.
-Its terminal alternatives are an owning `sched_flow::runtime_flow_report`,
-`sched_flow::flow::flow_error`, `sched_flow::runtime_flow_failure`, and
+Its terminal alternatives are an owning `flow::runtime_flow_report`,
+`flow::graph::flow_error`, `flow::runtime_flow_failure`, and
 stopped. Admission rejection returns the original `flow_error` inline.
 Pre-stop delivers stopped inline. An accepted flow reports on the I/O
 owner. Cancellation after admission uses a `runtime_flow_failure` of kind

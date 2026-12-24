@@ -14,7 +14,7 @@
 #include <tuple>
 #include <variant>
 
-namespace sched_flow::ext {
+namespace flow::ext {
 
 enum class scope_join_error : std::uint8_t { delivery_failed };
 enum class scope_join_prepare_error : std::uint8_t { self_dependency };
@@ -647,9 +647,9 @@ auto nest(S &&source, const Token &token) noexcept(
   return token.nest(std::forward<S>(source));
 }
 
-} // namespace sched_flow::ext
+} // namespace flow::ext
 
-namespace sched_flow::native_detail::detail {
+namespace flow::native_detail::detail {
 
 template <bool Counting, class Env, bool InheritDependencies>
 struct stable_scope_plan<
@@ -676,6 +676,6 @@ struct operation_storage<ext::scope_detail::join_operation<R>> {
       ext::scope_detail::join_operation<R>::nested_storage;
 };
 
-} // namespace sched_flow::native_detail::detail
+} // namespace flow::native_detail::detail
 
 #include <flow/detail/scope-spawn.hpp>

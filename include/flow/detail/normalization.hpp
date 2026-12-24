@@ -5,7 +5,7 @@
 
 #include <optional>
 
-namespace sched_flow::native_detail {
+namespace flow::native_detail {
 
 namespace detail {
 
@@ -385,4 +385,4 @@ struct bulk_t : detail::normalization_adaptor<bulk_t> {
 
 inline constexpr bulk_t bulk{};
 
-} // namespace sched_flow::native_detail
+} // namespace flow::native_detail

@@ -1,7 +1,7 @@
 # Explicit erasure
 
 Include `<flow/ext/erased.hpp>` and link `flow::core`. The types
-below are in `sched_flow::ext`. The optional ERASED boundary follows
+below are in `flow::ext`. The optional ERASED boundary follows
 [design §12.3](../../specs/flow.spec.md). The installed manifest lists
 the implemented forms under `partial_modules.ERASED`.
 

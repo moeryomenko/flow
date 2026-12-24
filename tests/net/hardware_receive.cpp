@@ -28,10 +28,10 @@
 
 namespace {
 
-using sched_flow::io::linux_uring::hardware_receive_config;
-using sched_flow::net::hardware_receive_deployment;
-using sched_flow::net::hardware_receive_identity;
-using sched_flow::net::hardware_receive_service;
+using flow::io::linux_uring::hardware_receive_config;
+using flow::net::hardware_receive_deployment;
+using flow::net::hardware_receive_identity;
+using flow::net::hardware_receive_service;
 
 constexpr auto token = std::uint64_t{1} << IORING_ZCRX_AREA_SHIFT;
 constexpr auto budget = 1024;

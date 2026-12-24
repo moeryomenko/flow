@@ -2,10 +2,11 @@
 
 #include <algorithm>
 
-namespace sched_flow::runtime_detail {
+namespace flow::runtime_detail {
 namespace {
 using enum runtime_transition;
-constexpr auto flow_route = flow::route{flow::domain::control, 0, 0};
+constexpr auto flow_route =
+    ::flow::graph::route{::flow::graph::domain::control, 0, 0};
 
 auto latency_bucket(metrics_clock::duration duration) noexcept -> std::size_t {
   const auto bucket =
@@ -59,7 +60,7 @@ auto offer_observer::offer() noexcept -> offer_stamp {
 }
 
 void offer_observer::reject(offer_stamp offer,
-                            flow::flow_error error) noexcept {
+                            ::flow::graph::flow_error error) noexcept {
   reject(offer, runtime_trace_event{.rejection = error});
 }
 
@@ -118,7 +119,8 @@ auto offer_observer::losses() const noexcept -> std::uint64_t {
 }
 
 auto metrics_engine::accept(offer_stamp offer,
-                            flow::flow_handle handle) noexcept -> metrics_time {
+                            ::flow::graph::flow_handle handle) noexcept
+    -> metrics_time {
   const auto now = metrics_clock::now();
 
   unfinished_since_.store(offer.time.time_since_epoch().count());
@@ -139,7 +141,8 @@ void metrics_engine::expire(offer_stamp offer, metrics_time now) noexcept {
   expired_.fetch_add(1, std::memory_order_relaxed);
 }
 
-auto metrics_engine::deliver(offer_stamp offer, flow::flow_handle handle,
+auto metrics_engine::deliver(offer_stamp offer,
+                             ::flow::graph::flow_handle handle,
                              metrics_time last_terminal) noexcept
     -> metrics_time {
   const auto now = metrics_clock::now();
@@ -394,9 +397,10 @@ auto node_observation::file_observer() noexcept
 }
 
 void flow_observation::begin(
-    metrics_engine &engine, offer_stamp stamp, flow::flow_handle handle,
-    std::span<flow::node const> plan,
-    std::span<flow::edge const> dependencies) noexcept {
+    metrics_engine &engine, offer_stamp stamp,
+    ::flow::graph::flow_handle handle,
+    std::span<::flow::graph::node const> plan,
+    std::span<::flow::graph::edge const> dependencies) noexcept {
   metrics = &engine;
   offer = stamp;
   identity = handle;
@@ -430,7 +434,8 @@ void flow_observation::begin(
   }
 }
 
-void flow_observation::terminal(flow::node_id index, flow::outcome outcome,
+void flow_observation::terminal(::flow::graph::node_id index,
+                                ::flow::graph::outcome outcome,
                                 bool was_skipped,
                                 io::io_error const *error) noexcept {
   const auto now = metrics_clock::now();
@@ -454,7 +459,7 @@ void flow_observation::terminal(flow::node_id index, flow::outcome outcome,
   metrics->record(runtime_trace_lane::io, event);
 
   if (!expired && event.stop == io::stop_reason::deadline &&
-      outcome != flow::outcome::success) {
+      outcome != ::flow::graph::outcome::success) {
     expired = true;
 
     metrics->expire(offer, now);
@@ -465,8 +470,8 @@ void flow_observation::terminal(flow::node_id index, flow::outcome outcome,
       continue;
 
     auto &next = nodes[edge.successor];
-    next.blocked |= edge.policy == flow::dependency::require_success &&
-                    outcome != flow::outcome::success;
+    next.blocked |= edge.policy == ::flow::graph::dependency::require_success &&
+                    outcome != ::flow::graph::outcome::success;
 
     if (!--next.prerequisites && !next.blocked) {
       auto ready = next.identity;
@@ -494,9 +499,9 @@ void flow_observation::memory_released() const noexcept {
 auto flow_observation::deliver() const noexcept -> metrics_time {
   return metrics->deliver(offer, identity, last_terminal);
 }
-} // namespace sched_flow::runtime_detail
+} // namespace flow::runtime_detail
 
-namespace sched_flow {
+namespace flow {
 auto runtime::metrics() const noexcept -> runtime_metrics {
   auto &owner = *ref_.control_->state_;
 
@@ -536,4 +541,4 @@ auto runtime::drain_trace(runtime_trace_lane lane,
     -> std::size_t {
   return ref_.control_->state_->observation.drain(lane, output);
 }
-} // namespace sched_flow
+} // namespace flow

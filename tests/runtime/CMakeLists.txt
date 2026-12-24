@@ -231,11 +231,11 @@ set_tests_properties(
 )
 
 option(
-  SCHED_FLOW_BUILD_SATURATED_SMT
+  FLOW_BUILD_SATURATED_SMT
   "Build the development-only saturated SMT runner"
   OFF
 )
-if(SCHED_FLOW_BUILD_SATURATED_SMT)
+if(FLOW_BUILD_SATURATED_SMT)
   add_executable(
     flow-saturated-smt
     "${PROJECT_SOURCE_DIR}/benchmarks/cpu-workloads/saturated_smt.cpp"

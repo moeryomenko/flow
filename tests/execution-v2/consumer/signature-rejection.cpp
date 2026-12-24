@@ -18,7 +18,7 @@ constexpr auto rejected = local_relay<dep>();
 #else
 static_assert(exact_int<relay<dep>, E> && ex::dependent_sender<relay<dep>>);
 static_assert(constant_query<leaf<>>);
-#if defined(SCHED_FLOW_EXECUTION_CXX26_PACKS)
+#if defined(FLOW_EXECUTION_CXX26_PACKS)
 static_assert(!constant_query<bad>);
 #endif
 #endif

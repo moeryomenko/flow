@@ -6,7 +6,7 @@
 #include <cerrno>
 #include <optional>
 
-namespace sched_flow::io::uring::direct_accept {
+namespace flow::io::uring::direct_accept {
 
 inline constexpr unsigned slots = 2;
 
@@ -106,4 +106,4 @@ inline void prepare(io_uring_sqe &sqe, int listener) noexcept {
 
 [[nodiscard]] bool probe(io_uring &ring) noexcept;
 
-} // namespace sched_flow::io::uring::direct_accept
+} // namespace flow::io::uring::direct_accept

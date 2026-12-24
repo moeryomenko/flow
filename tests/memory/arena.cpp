@@ -12,7 +12,7 @@
 #include <thread>
 
 namespace {
-namespace mem = sched_flow::memory;
+namespace mem = flow::memory;
 using namespace std::chrono_literals;
 
 template <class T>

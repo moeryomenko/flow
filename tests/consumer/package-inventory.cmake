@@ -19,7 +19,7 @@ function(require_same_names category actual expected)
   endif()
 endfunction()
 
-set(expected_targets flow::core flow::memory flow::flow
+set(expected_targets flow::core flow::memory flow::graph
   flow::io flow::hosted flow::cpu flow::extensions)
 foreach(component IN ITEMS try_schedule linux_uring runtime transport execution)
   if(expect_${component})

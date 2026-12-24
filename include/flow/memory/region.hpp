@@ -6,7 +6,7 @@
 #include <flow/memory/resource.hpp>
 #include <span>
 
-namespace sched_flow::memory {
+namespace flow::memory {
 
 // Single-threaded bounded region. Backing storage and this handle must outlive
 // every allocation and dependency. Destroy objects before deallocation.
@@ -79,4 +79,4 @@ protected:
 private:
   std::atomic<std::size_t> dependencies_{};
 };
-} // namespace sched_flow::memory
+} // namespace flow::memory

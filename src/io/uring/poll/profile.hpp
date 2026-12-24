@@ -4,7 +4,7 @@
 
 #include <liburing.h>
 
-namespace sched_flow::io::uring::poll {
+namespace flow::io::uring::poll {
 
 bool valid(linux_uring::polling_options const &, unsigned cq_entries) noexcept;
 bool enabled(linux_uring::polling_options const &) noexcept;
@@ -17,4 +17,4 @@ int wait(io_uring &, unsigned completions, unsigned microseconds,
 int configure_workers(io_uring &, linux_uring::io_worker_limits requested,
                       linux_uring::io_worker_limits &effective) noexcept;
 
-} // namespace sched_flow::io::uring::poll
+} // namespace flow::io::uring::poll

@@ -16,8 +16,8 @@
 #include <thread>
 
 namespace {
-namespace sf = sched_flow;
-namespace fl = sf::flow;
+namespace sf = flow;
+namespace fl = sf::graph;
 namespace mem = sf::memory;
 using namespace cpu_fixture;
 using namespace std::chrono_literals;

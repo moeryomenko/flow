@@ -1,4 +1,4 @@
-#include <flow/flow.hpp>
+#include <flow/graph.hpp>
 
 #include <array>
 #include <cstdlib>
@@ -8,24 +8,24 @@
 #endif
 
 int main() {
-  namespace flow = sched_flow::flow;
+  namespace graph = ::flow::graph;
 
-  namespace memory = sched_flow::memory;
+  namespace memory = ::flow::memory;
 
   memory::root_account root;
   if (!root.configure(8, 1, 1)) {
     return 1;
   }
 
-  auto const routes = std::array{flow::route{flow::domain::cpu, 1, 1},
-                                 flow::route{flow::domain::io, 1, 2}};
-  flow::root_gate gate{root, routes, {1, 2, 1, 2, 1}};
+  auto const routes = std::array{graph::route{graph::domain::cpu, 1, 1},
+                                 graph::route{graph::domain::io, 1, 2}};
+  graph::root_gate gate{root, routes, {1, 2, 1, 2, 1}};
 
-  std::array<flow::node_slot, 2> node_slots{};
+  std::array<graph::node_slot, 2> node_slots{};
 
-  std::array<flow::access_slot, 2> access_slots{};
+  std::array<graph::access_slot, 2> access_slots{};
 
-  std::array<flow::edge, 1> edge_slots{};
+  std::array<graph::edge, 1> edge_slots{};
 
   std::array<memory::lease, 1> leases{};
 
@@ -33,7 +33,7 @@ int main() {
 
   std::array<std::uint8_t, 4> scratch{};
 
-  flow::flow_slot slot{
+  graph::flow_slot slot{
       gate, {node_slots, access_slots, edge_slots, leases, promises}};
 
   std::array<std::byte, 8> bytes{};
@@ -42,13 +42,13 @@ int main() {
   auto const future =
       std::array{memory::reserve_request{&unit, bytes, bytes.size()}};
   auto const write = std::array{
-      flow::access{0, 0, bytes.size(), memory::access_mode::read_write}};
+      graph::access{0, 0, bytes.size(), memory::access_mode::read_write}};
   auto const read = std::array{
-      flow::access{0, 0, bytes.size(), memory::access_mode::read_only}};
+      graph::access{0, 0, bytes.size(), memory::access_mode::read_only}};
   auto const nodes =
-      std::array{flow::node{routes[0], write}, flow::node{routes[1], read}};
+      std::array{graph::node{routes[0], write}, graph::node{routes[1], read}};
 
-  auto const edges = std::array{flow::edge{0, 1}};
+  auto const edges = std::array{graph::edge{0, 1}};
 
   auto active = gate.try_accept(slot, {nodes, edges, {}, future}, scratch);
   if (!active) {
@@ -63,14 +63,14 @@ int main() {
   }
 
   producer->writable_bytes(0)->front() = std::byte{1};
-  producer->finish(flow::outcome::success);
+  producer->finish(graph::outcome::success);
 
   auto consumer = gate.try_start(*active, 1);
   if (!consumer || consumer->bytes(0)->front() != std::byte{1}) {
     std::abort();
   }
 
-  consumer->finish(flow::outcome::success);
+  consumer->finish(graph::outcome::success);
 
   return gate.try_retire(*active) && unit.idle() ? 0 : 3;
 }

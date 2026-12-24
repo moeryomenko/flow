@@ -10,7 +10,7 @@
 #include <limits>
 #include <thread>
 
-namespace sched_flow::net {
+namespace flow::net {
 namespace native = linux_native;
 namespace ring = io::uring;
 
@@ -990,4 +990,4 @@ auto close(accept_stream const &stream) noexcept
       stream, {.action = detail::socket_action::close});
 }
 
-} // namespace sched_flow::net
+} // namespace flow::net

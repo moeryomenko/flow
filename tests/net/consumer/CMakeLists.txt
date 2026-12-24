@@ -62,7 +62,7 @@ set_target_properties(net-hardware-receive-consumer PROPERTIES CXX_EXTENSIONS OF
 add_test(NAME consumer.net-hardware-receive COMMAND net-hardware-receive-consumer "${zcrx_interface}")
 set_tests_properties(consumer.net-hardware-receive PROPERTIES TIMEOUT 20)
 if(named_uring)
-  target_compile_definitions(net-consumer PRIVATE SCHED_FLOW_TEST_BUNDLE_EVENTS)
+  target_compile_definitions(net-consumer PRIVATE FLOW_TEST_BUNDLE_EVENTS)
   target_link_options(net-consumer PRIVATE
     "LINKER:--wrap=io_uring_submit" "LINKER:--wrap=io_uring_peek_batch_cqe"
     "LINKER:--wrap=io_uring_free_buf_ring")

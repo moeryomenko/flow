@@ -19,7 +19,7 @@ The header specifies the window in nanoseconds, seed, element count, chain
 count, hops, offer count, hold count and producer pause in nanoseconds.
 Each offer specifies a sequential ID, scheduled offset in nanoseconds,
 operation and one starting position per chain. The JSON result goes to
-standard output. Set `SCHED_FLOW_PRODUCER_DIAG=1` to collect producer
+standard output. Set `FLOW_PRODUCER_DIAG=1` to collect producer
 timing records on standard error.
 
 See the [scheduler latency](scheduler-latency.md) and

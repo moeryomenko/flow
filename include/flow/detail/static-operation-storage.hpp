@@ -9,7 +9,7 @@
 #include <new>
 #include <span>
 
-namespace sched_flow::native_detail {
+namespace flow::native_detail {
 
 struct static_storage_requirements {
   std::size_t bytes;
@@ -112,8 +112,8 @@ template <class Local, class Parent>
 bool plan_contains_scope(const joined_env<Local, Parent> &env,
                          const void *scope) noexcept {
   // A later holder sees the same overlay precedence as the retirement query.
-  if constexpr (sched_flow::detail::has_query<scoped_child_retirement_query,
-                                              std::remove_reference_t<Local>>) {
+  if constexpr (flow::detail::has_query<scoped_child_retirement_query,
+                                        std::remove_reference_t<Local>>) {
     return plan_contains_scope(std::as_const(env.local), scope);
   } else {
     return plan_contains_scope(std::as_const(env.parent), scope);
@@ -142,8 +142,8 @@ template <class Env> struct held_scope_environment {
 
   template <class Query, class... Args>
     requires(!std::same_as<Query, enclosing_scope_query>) &&
-            sched_flow::detail::has_query<Query, std::remove_reference_t<Env>,
-                                          Args...>
+            flow::detail::has_query<Query, std::remove_reference_t<Env>,
+                                    Args...>
   decltype(auto) query(const Query &key, Args &&...args) const noexcept(
       noexcept(std::as_const(env).query(key, std::forward<Args>(args)...))) {
     return std::as_const(env).query(key, std::forward<Args>(args)...);
@@ -450,4 +450,4 @@ template <class State> struct operation_storage<static_state_operation<State>> {
 };
 
 } // namespace detail
-} // namespace sched_flow::native_detail
+} // namespace flow::native_detail

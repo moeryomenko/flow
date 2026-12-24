@@ -14,10 +14,10 @@ target_sources(flow-extensions
       "${PROJECT_SOURCE_DIR}/include/flow/ext/time.hpp"
       "${PROJECT_SOURCE_DIR}/include/flow/ext/handoff.hpp"
 )
-if(SCHED_FLOW_ENABLE_BULK)
+if(FLOW_ENABLE_BULK)
   if(CMAKE_CXX_COMPILER_ID STREQUAL "Clang"
      AND CMAKE_CXX_COMPILER_FRONTEND_VARIANT STREQUAL "GNU"
-     AND SCHED_FLOW_STANDARD_LIBRARY STREQUAL "libc++")
+     AND FLOW_STANDARD_LIBRARY STREQUAL "libc++")
     target_compile_options(flow-extensions INTERFACE
       "$<$<COMPILE_LANGUAGE:CXX>:-fexperimental-library>")
     target_link_options(flow-extensions INTERFACE

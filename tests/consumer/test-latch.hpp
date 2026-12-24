@@ -4,7 +4,7 @@
 #include <cstddef>
 #include <mutex>
 
-namespace sched_flow_test {
+namespace flow_test {
 
 // Keep the fixture handoff visible to TSan on standard libraries whose latch
 // wait path does not expose the acquire to the sanitizer.
@@ -40,4 +40,4 @@ private:
   std::size_t remaining_;
 };
 
-} // namespace sched_flow_test
+} // namespace flow_test

@@ -4,7 +4,7 @@
 
 #include <flow/memory.hpp>
 
-namespace sched_flow::io::uring {
+namespace flow::io::uring {
 
 // Keep only the unsent part of the partial entry and the untouched leases.
 // The provider calls this on its private frozen inputs, never a new ring
@@ -39,4 +39,4 @@ retain_send_suffix(std::span<memory::const_buffer_lease const> inputs,
   return count;
 }
 
-} // namespace sched_flow::io::uring
+} // namespace flow::io::uring

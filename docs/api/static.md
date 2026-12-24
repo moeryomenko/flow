@@ -183,8 +183,11 @@ receiver state.
 
 ### Checked core connection
 
-Include `<flow/static-connect.hpp>` and link `flow::core`.
-The following APIs are in `sched_flow::execution`:
+Configure with `FLOW_ENABLE_EXECUTION=ON`, include
+`<flow/execution/extensions.hpp>` and link `flow::execution_hosted` and
+`flow::extensions`. The checked connection API uses `flow::execution`.
+For native senders with execution disabled, `<flow/static-connect.hpp>`
+and `flow::core` provide the implementation in `flow::native_detail`.
 
 | API | Contract |
 |---|---|
@@ -197,7 +200,7 @@ The following APIs are in `sched_flow::execution`:
 For example, given a nonthrowing receiver type `receiver` and its result storage:
 
 ```cpp
-namespace ex = sched_flow::execution;
+namespace ex = ::flow::execution;
 auto work = ex::just(7) | ex::let_value([](int& n) noexcept {
   return ex::just(n + 1);
 });
@@ -441,7 +444,7 @@ allocations inside the OS.
 The installed tests exercise capability-only and explicit development
 startup with the configured liburing version. For named cases, use
 x86-64 Linux 7.3 with liburing 2.15, configure with
-`-DSCHED_FLOW_TEST_NAMED_URING=ON`, and run
+`-DFLOW_TEST_NAMED_URING=ON`, and run
 `ctest --preset gcc -L '^named-uring$' -V`. Test provisioning records the
 running kernel identity and supplies it to the caller-driven and runtime-owned cases. Both
 complete the same audited workloads without the development override.

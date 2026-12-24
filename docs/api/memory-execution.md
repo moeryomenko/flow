@@ -16,7 +16,7 @@ allocator retains a shared reference to the selected resource.
 
 
 `<flow/memory/execution.hpp>` provides optional resource properties in
-`sched_flow::memory`. `resource_environment` owns a shared resource handle and
+`flow::memory`. `resource_environment` owns a shared resource handle and
 answers both `get_memory_resource` and `get_allocator` with a retaining
 allocator. A null handle selects the process-lifetime default system resource.
 The resource must keep its own backing state alive; its synchronization rules

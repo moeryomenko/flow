@@ -11,7 +11,7 @@
 #include <string_view>
 #include <utility>
 
-namespace sched_flow::transport {
+namespace flow::transport {
 namespace detail {
 namespace {
 
@@ -1039,4 +1039,4 @@ auto listener::accept(operation_options options) noexcept
   }
 }
 
-} // namespace sched_flow::transport
+} // namespace flow::transport

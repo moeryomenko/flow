@@ -170,7 +170,7 @@ int main(int argc, char **argv) try {
   };
 
   "CLI waits for the shared formatting lock"_test = [&] {
-    auto const lock_path = source / ".git/sched-flow-format.lock";
+    auto const lock_path = source / ".git/flow-format.lock";
     descriptor const fd{
         open(lock_path.c_str(), O_CREAT | O_RDWR | O_CLOEXEC, 0600)};
     expect(fd.value >= 0);
@@ -196,7 +196,7 @@ int main(int argc, char **argv) try {
   };
 
   "same worktree waits while another remains available"_test = [&] {
-    auto const lock_path = source / ".git/sched-flow-format.lock";
+    auto const lock_path = source / ".git/flow-format.lock";
     descriptor const fd{
         open(lock_path.c_str(), O_CREAT | O_RDWR | O_CLOEXEC, 0600)};
     expect(fd.value >= 0) << fatal;
@@ -236,7 +236,7 @@ int main(int argc, char **argv) try {
   };
 
   "CLI refuses an existing recovery journal"_test = [&] {
-    auto const journal = source / ".git/sched-flow-format.recovery.json";
+    auto const journal = source / ".git/flow-format.recovery.json";
     std::ofstream{journal} << "[]";
     std::array command{std::string{argv[2]},       std::string{"prepare"},
                        std::string{"--root"},      source.string(),

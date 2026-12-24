@@ -2,7 +2,7 @@
 
 #include <flow/cpu.hpp>
 #include <flow/detail/observation.hpp>
-#include <flow/flow.hpp>
+#include <flow/graph.hpp>
 #include <flow/io.hpp>
 #include <flow/memory/worker.hpp>
 #include <flow/runtime-provider.hpp>
@@ -23,7 +23,7 @@
 #include <utility>
 #include <variant>
 
-namespace sched_flow {
+namespace flow {
 
 enum class shutdown_mode : std::uint8_t { drain, cancel };
 enum class runtime_agent_mode : std::uint8_t {
@@ -172,14 +172,14 @@ struct runtime_trace_event {
   std::uint64_t owner_generation{};
   std::uint64_t offer{};
   std::uint64_t producer{}; // Nonzero for external submission producers.
-  flow::flow_handle flow{};
-  std::optional<flow::node_id> node{};
+  ::flow::graph::flow_handle flow{};
+  std::optional<::flow::graph::node_id> node{};
   std::optional<io::request_identity> request{};
   runtime_transition transition{};
-  flow::route route{};
-  std::optional<flow::flow_error> rejection{};
+  ::flow::graph::route route{};
+  std::optional<::flow::graph::flow_error> rejection{};
   std::optional<runtime_error> runtime_rejection{};
-  std::optional<flow::outcome> outcome{};
+  std::optional<::flow::graph::outcome> outcome{};
   io::stop_reason stop{};
   std::optional<int> native_result{};
   std::optional<std::error_code> file_error{};
@@ -338,7 +338,7 @@ struct runtime_layout {
   std::size_t cpu_application_slots{};
   std::size_t io_application_slots{};
   std::size_t quiescence_slots{};
-  flow::frontier_limits managed_frontier{};
+  ::flow::graph::frontier_limits managed_frontier{};
   // Discovery counts are populated for topology-based worker policies.
   std::size_t eligible_worker_cpus{};
   std::size_t worker_cache_groups{};
@@ -380,7 +380,7 @@ struct offer_stamp {
 // The control identity keeps their submission telemetry live.
 struct offer_observer {
   auto offer() noexcept -> offer_stamp;
-  void reject(offer_stamp, flow::flow_error) noexcept;
+  void reject(offer_stamp, ::flow::graph::flow_error) noexcept;
   void reject(offer_stamp, runtime_error) noexcept;
 
   void record(offer_stamp, runtime_trace_event) noexcept;
@@ -604,7 +604,7 @@ public:
   bool operator==(scheduler const &) const noexcept = default;
 
 private:
-  friend class sched_flow::runtime;
+  friend class flow::runtime;
   friend class detail::runtime_schedule_sender;
   scheduler(runtime_reference const &ref, shard_id id) noexcept
       : ref_(ref), id_(id) {}
@@ -692,11 +692,12 @@ private:
   unsigned access_{};
 };
 
-// Indexed by flow::node_id; graph edges, ranges and authorization come from
-// flow::description. A callback only borrows its stage for the invocation.
+// Index by ::flow::graph::node_id. The graph description supplies edges,
+// ranges and authorization. The callback borrows the stage for the call.
 struct runtime_task_stage {
   void *context{};
-  flow::outcome (*run)(void *, flow::node_id, flow::stage const &) noexcept {};
+  ::flow::graph::outcome (*run)(void *, ::flow::graph::node_id,
+                                ::flow::graph::stage const &) noexcept {};
 };
 
 struct runtime_vector_stage {
@@ -720,14 +721,14 @@ using runtime_stage =
     std::variant<runtime_task_stage, runtime_vector_stage, runtime_file_stage>;
 
 struct runtime_node_result {
-  flow::outcome outcome{};
+  ::flow::graph::outcome outcome{};
   std::variant<std::monostate, io::transfer_result, io::io_error,
                cpu::dispatch_error>
       detail{};
 };
 
 struct runtime_flow_result {
-  flow::flow_handle identity;
+  ::flow::graph::flow_handle identity;
   std::span<runtime_node_result const> nodes;
   std::span<memory::lease> future; // Move out owned leases during completion.
   std::span<std::optional<io::io_error> const> file_close_errors;
@@ -739,20 +740,21 @@ struct runtime_flow_completion {
 };
 
 struct runtime_flow_submission_view {
-  flow::description plan;
+  ::flow::graph::description plan;
   std::span<runtime_stage const> stages;
   std::span<runtime_file const> files{};
 };
 
 namespace runtime_detail {
 inline constexpr std::size_t managed_files = 2;
-inline constexpr flow::frontier_limits managed_limits{1, 16, 64, 64, 16};
+inline constexpr ::flow::graph::frontier_limits managed_limits{1, 16, 64, 64,
+                                                               16};
 } // namespace runtime_detail
 
 class runtime_flow_report {
 public:
   runtime_flow_report() noexcept = default;
-  flow::flow_handle identity{};
+  ::flow::graph::flow_handle identity{};
 
   auto nodes() const noexcept { return std::span{nodes_}.first(node_count_); }
   auto future() noexcept { return std::span{future_}.first(future_count_); }
@@ -788,10 +790,10 @@ classify_flow(std::span<runtime_node_result const> nodes,
   bool stopped = false;
 
   for (auto const &node : nodes) {
-    if (node.outcome == flow::outcome::failed)
+    if (node.outcome == ::flow::graph::outcome::failed)
       return runtime_flow_failure_kind::failed;
 
-    stopped |= node.outcome == flow::outcome::stopped;
+    stopped |= node.outcome == ::flow::graph::outcome::stopped;
   }
 
   for (auto const &error : errors)
@@ -812,14 +814,14 @@ struct managed_completion {
 class flow_sender {
   using signatures = native_detail::completion_signatures<
       native_detail::set_value_t(runtime_flow_report),
-      native_detail::set_error_t(flow::flow_error),
+      native_detail::set_error_t(::flow::graph::flow_error),
       native_detail::set_error_t(runtime_flow_failure),
       native_detail::set_stopped_t()>;
 
   static auto submit(runtime_reference ref, runtime_flow_submission_view view,
                      managed_completion completion,
                      inplace_stop_token token) noexcept
-      -> std::expected<flow::flow_handle, flow::flow_error>;
+      -> std::expected<::flow::graph::flow_handle, ::flow::graph::flow_error>;
 
   template <class Receiver> class operation {
   public:
@@ -897,7 +899,7 @@ private:
                                              std::forward<R>(receiver)};
   }
 
-  friend class sched_flow::runtime;
+  friend class flow::runtime;
   flow_sender(runtime_reference const &ref,
               runtime_flow_submission_view view) noexcept
       : ref_(ref), view_(view) {}
@@ -1005,7 +1007,7 @@ private:
                                              std::forward<R>(receiver)};
   }
 
-  friend class sched_flow::runtime;
+  friend class flow::runtime;
   transform_sender(runtime_reference const &ref,
                    file_transform_request request) noexcept
       : ref_(ref), request_(std::move(request)) {}
@@ -1084,18 +1086,18 @@ public:
     return runtime_detail::flow_sender{ref_, submission};
   }
 
-  [[nodiscard]] auto try_submit(flow::description const &plan,
+  [[nodiscard]] auto try_submit(::flow::graph::description const &plan,
                                 std::span<runtime_stage const> stages,
                                 std::span<runtime_file const> files,
                                 runtime_flow_completion completion,
                                 inplace_stop_token stop = {}) noexcept
-      -> std::expected<flow::flow_handle, flow::flow_error>;
+      -> std::expected<::flow::graph::flow_handle, ::flow::graph::flow_error>;
   // Submits one useful CPU node with no FLOW resources or edges. Acceptance
   // keeps an independent provider reference through completion return.
   [[nodiscard]] auto try_submit_provider_task(
-      flow::description const &plan, provider_task const &task,
+      ::flow::graph::description const &plan, provider_task const &task,
       runtime_flow_completion completion, inplace_stop_token stop = {}) noexcept
-      -> std::expected<flow::flow_handle, flow::flow_error>;
+      -> std::expected<::flow::graph::flow_handle, ::flow::graph::flow_error>;
   // Nonblocking samples of individual ledgers; not a cross-lane transaction.
   [[nodiscard]] auto metrics() const noexcept -> runtime_metrics;
   // Copy and remove up to output.size() events; zero on contention or empty.
@@ -1119,13 +1121,13 @@ private:
   explicit runtime(runtime_control &control) noexcept : ref_(control) {}
   friend class runtime_detail::flow_sender;
   static auto submit_managed(runtime_reference const &ref,
-                             flow::description const &plan,
+                             ::flow::graph::description const &plan,
                              std::span<runtime_stage const> stages,
                              std::span<runtime_file const> files,
                              runtime_detail::managed_completion completion,
                              inplace_stop_token stop,
                              provider_task const *provider) noexcept
-      -> std::expected<flow::flow_handle, flow::flow_error>;
+      -> std::expected<::flow::graph::flow_handle, ::flow::graph::flow_error>;
   runtime_reference ref_;
 };
 
@@ -1158,4 +1160,4 @@ runtime_requirements_fixed_cpu(runtime_config const &,
                                           runtime_fixed_cpu_profile) noexcept
     -> std::expected<runtime_owner, initialization_error>;
 
-} // namespace sched_flow
+} // namespace flow

@@ -6,7 +6,7 @@ The feature manifest lists `QUEUE` and its checked caller-backed forms.
 
 ## Construction and lifetime
 
-`sched_flow::bounded_queue<T>` is an immovable FIFO. `T` must be a
+`flow::bounded_queue<T>` is an immovable FIFO. `T` must be a
 non-cv object type constructible from `T&&` with a nonthrowing destructor.
 `value_type` is `T`; `capacity()` returns the immutable element capacity.
 

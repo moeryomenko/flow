@@ -6,7 +6,7 @@
 #include <optional>
 #include <span>
 
-namespace sched_flow::memory::detail {
+namespace flow::memory::detail {
 
 // Normalized signals are integers in [0, 1000]; larger inputs are clamped.
 struct capacity_sample {
@@ -103,4 +103,4 @@ bool propose_adaptive_capacities(std::span<adaptive_capacity_slot> slots,
                                  bool pressure,
                                  adaptive_capacity_scratch scratch) noexcept;
 
-} // namespace sched_flow::memory::detail
+} // namespace flow::memory::detail

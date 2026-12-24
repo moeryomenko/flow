@@ -24,9 +24,9 @@
 #endif
 
 namespace {
-namespace cpu = sched_flow::cpu;
-namespace ex = sched_flow::native_detail;
-namespace memory = sched_flow::memory;
+namespace cpu = flow::cpu;
+namespace ex = flow::native_detail;
+namespace memory = flow::memory;
 
 void check(bool value,
            std::source_location where = std::source_location::current()) {
@@ -77,7 +77,7 @@ enum class signal { none, value, stopped, other_error, busy };
 struct observation {
   std::binary_semaphore done{0};
   std::binary_semaphore *release{};
-  sched_flow_test::test_latch *left{};
+  flow_test::test_latch *left{};
   signal result{};
   cpu::dispatch_error error{};
   int cpu{-1};
@@ -87,17 +87,17 @@ struct observation {
 struct receiver {
   using receiver_concept = ex::receiver_t;
   observation *out;
-  sched_flow::inplace_stop_source *source{};
+  flow::inplace_stop_source *source{};
   unsigned *polls{};
   unsigned stop_at{};
 
   struct scripted_token {
-    sched_flow::inplace_stop_source *source;
+    flow::inplace_stop_source *source;
     unsigned *polls;
     unsigned stop_at;
 
     template <class Callback>
-    using callback_type = sched_flow::inplace_stop_callback<Callback>;
+    using callback_type = flow::inplace_stop_callback<Callback>;
 
     bool stop_possible() const noexcept { return source != nullptr; }
     bool stop_requested() const noexcept {
@@ -110,7 +110,7 @@ struct receiver {
 
   struct env {
     scripted_token token;
-    auto query(sched_flow::get_stop_token_t) const noexcept { return token; }
+    auto query(flow::get_stop_token_t) const noexcept { return token; }
   };
   auto get_env() const noexcept { return env{{source, polls, stop_at}}; }
 
@@ -184,8 +184,8 @@ memory::const_buffer_lease read_slice(memory::lease const &parent,
 void run(cpu::vector_scheduler scheduler, cpu::kernel_handle kernel,
          cpu::kernel_bindings const &bindings, observation &out,
          cpu::dispatch_options options = {},
-         sched_flow::inplace_stop_source *stop = nullptr,
-         unsigned *polls = nullptr, unsigned stop_at = 0) {
+         flow::inplace_stop_source *stop = nullptr, unsigned *polls = nullptr,
+         unsigned stop_at = 0) {
   do {
     auto sender = cpu::dispatch(scheduler, kernel, bindings, options);
     verify(ex::get_completion_scheduler<ex::set_value_t>(ex::get_env(sender)) ==
@@ -364,7 +364,7 @@ void probes(cpu::vector_scheduler scheduler) {
         auto const stop_at = 1 + 3 * finished + 2;
         observation result;
         output.fill(untouched);
-        sched_flow::inplace_stop_source source;
+        flow::inplace_stop_source source;
         unsigned polls{};
         run(scheduler, *kernel, bind(output.size()), result, {}, &source,
             &polls, stop_at);
@@ -417,7 +417,7 @@ void streaming(cpu::vector_scheduler scheduler, bool two_issuers) {
     verify(a.result == signal::other_error &&
            a.error == cpu::dispatch_error::invalid_bindings);
     std::binary_semaphore permit{0};
-    sched_flow_test::test_latch left{1};
+    flow_test::test_latch left{1};
     a.release = two_issuers ? &permit : nullptr;
     a.left = &left;
     output.fill(55.0F);

@@ -7,7 +7,7 @@
 #include <exception>
 #include <thread>
 
-namespace ex = sched_flow::native_detail;
+namespace ex = flow::native_detail;
 
 namespace erased_test {
 extern bool fail_ordinary_allocation;
@@ -67,7 +67,7 @@ struct user_error {
 struct deferred_result {
   void *state = nullptr;
   void (*notify)(void *, int) noexcept = nullptr;
-  sched_flow::inplace_stop_token token;
+  flow::inplace_stop_token token;
   int connections = 0;
   int starts = 0;
 
@@ -87,7 +87,7 @@ struct deferred_sender {
     deferred_result *result;
 
     void start() & noexcept {
-      result->token = sched_flow::get_stop_token(ex::get_env(receiver));
+      result->token = flow::get_stop_token(ex::get_env(receiver));
       ++result->starts;
       result->state = this;
       result->notify = [](void *state, int outcome) noexcept {
@@ -215,8 +215,8 @@ void inline_error_does_not_skip_start() {
 
 struct shared_query {
   auto operator()(const auto &env) const noexcept {
-    if constexpr (std::same_as<decltype(sched_flow::get_stop_token(env)),
-                               sched_flow::inplace_stop_token>) {
+    if constexpr (std::same_as<decltype(flow::get_stop_token(env)),
+                               flow::inplace_stop_token>) {
       return 42;
     } else {
       return 'x';
@@ -354,8 +354,8 @@ struct variant_sender {
 
 struct stoppable_receiver : shared_receiver {
   struct env {
-    sched_flow::inplace_stop_token token;
-    auto query(sched_flow::get_stop_token_t) const noexcept { return token; }
+    flow::inplace_stop_token token;
+    auto query(flow::get_stop_token_t) const noexcept { return token; }
   };
   env environment;
   env get_env() const noexcept { return environment; }
@@ -371,7 +371,7 @@ void shared_stop() {
 
   int observed = 0, peer = 0;
 
-  sched_flow::inplace_stop_source stop;
+  flow::inplace_stop_source stop;
   {
     auto shared = ex::try_prepare_static_split(cache, deferred_sender{&source});
     check(shared.has_value());

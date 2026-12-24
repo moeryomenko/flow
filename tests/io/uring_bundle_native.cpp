@@ -16,7 +16,7 @@
 #include <exception>
 
 namespace {
-namespace ring = sched_flow::io::uring;
+namespace ring = flow::io::uring;
 
 void check(bool valid, const char *message) {
   const int native_errno = errno;

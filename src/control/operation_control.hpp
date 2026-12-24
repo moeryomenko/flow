@@ -6,7 +6,7 @@
 #include <optional>
 #include <utility>
 
-namespace sched_flow::control {
+namespace flow::control {
 
 enum class admission : std::uint8_t { accepted, sealed, full, contended };
 enum class progress : std::uint8_t { drain, finalizer };
@@ -238,4 +238,4 @@ private:
   std::atomic<word> state_{};
 };
 
-} // namespace sched_flow::control
+} // namespace flow::control

@@ -9,7 +9,7 @@ installed oneTBB version.
 ```sh
 cmake -S benchmarks/cpu-workloads -B "$cpu_build" -G Ninja \
   -DCMAKE_PREFIX_PATH="$prefix" \
-  -DSCHED_FLOW_TBB_REFERENCE_VERSION="$(pkg-config --modversion tbb)"
+  -DFLOW_TBB_REFERENCE_VERSION="$(pkg-config --modversion tbb)"
 cmake --build "$cpu_build" --target \
   flow-scheduler-flow flow-scheduler-onetbb --parallel 2
 ```

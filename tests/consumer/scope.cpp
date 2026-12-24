@@ -10,8 +10,8 @@
 #include <memory>
 #include <thread>
 
-namespace ex = sched_flow::native_detail;
-namespace ext = sched_flow::ext;
+namespace ex = flow::native_detail;
+namespace ext = flow::ext;
 
 namespace erased_test {
 extern bool fail_ordinary_allocation;
@@ -31,15 +31,15 @@ template <class Scheduler = ex::inline_scheduler> struct join_receiver {
   bool *joined;
   bool *failed = nullptr;
   const bool *destroyed = nullptr;
-  sched_flow::inplace_stop_token stop{};
+  flow::inplace_stop_token stop{};
   const bool *fan_destroyed = nullptr;
 
   auto get_env() const noexcept {
-    using sched_flow::get_stop_token_t;
+    using flow::get_stop_token_t;
 
     struct env {
       Scheduler scheduler;
-      sched_flow::inplace_stop_token stop;
+      flow::inplace_stop_token stop;
       Scheduler query(ex::get_scheduler_t) const noexcept { return scheduler; }
       auto query(get_stop_token_t) const noexcept { return stop; }
     };
@@ -150,8 +150,8 @@ struct tail_receiver {
   using receiver_concept = ex::receiver_t;
   ex::static_operation *operation;
   bool *destroyed;
-  sched_flow_test::test_latch *entered;
-  sched_flow_test::test_latch *resume;
+  flow_test::test_latch *entered;
+  flow_test::test_latch *resume;
 
   void set_value(int &&value) && noexcept {
     auto *flag = destroyed;
@@ -205,9 +205,9 @@ void deferred_join_waits_for_destruction(bool fail_delivery) {
       *ex::static_connection_requirements<decltype(child), tail_receiver>();
   alignas(needs.alignment) std::array<std::byte, needs.bytes> bytes{};
   ex::static_operation_storage storage{bytes};
-  sched_flow_test::test_latch entered_tail(1);
+  flow_test::test_latch entered_tail(1);
 
-  sched_flow_test::test_latch resume_tail(1);
+  flow_test::test_latch resume_tail(1);
 
   alignas(ex::static_operation)
       std::array<std::byte, sizeof(ex::static_operation)>
@@ -224,7 +224,7 @@ void deferred_join_waits_for_destruction(bool fail_delivery) {
 
   bool failed = false;
 
-  sched_flow::inplace_stop_source external_stop;
+  flow::inplace_stop_source external_stop;
   external_stop.request_stop();
 
   if (fail_delivery) {
@@ -264,11 +264,11 @@ void deferred_join_waits_for_destruction(bool fail_delivery) {
 struct empty_receiver {
   using receiver_concept = ex::receiver_t;
   int *result;
-  sched_flow::inplace_stop_token stop{};
+  flow::inplace_stop_token stop{};
   auto get_env() const noexcept {
     struct env {
-      sched_flow::inplace_stop_token token;
-      auto query(sched_flow::get_stop_token_t) const noexcept { return token; }
+      flow::inplace_stop_token token;
+      auto query(flow::get_stop_token_t) const noexcept { return token; }
     };
 
     return env{stop};
@@ -400,7 +400,7 @@ void checked_join_snapshot_compatibility() {
 }
 
 struct overlay_property {
-  static constexpr bool query(const sched_flow::forwarding_query_t &) noexcept {
+  static constexpr bool query(const flow::forwarding_query_t &) noexcept {
     return true;
   }
 };
@@ -668,9 +668,9 @@ void checked_join_from_nested_work() {
 
   check(!checked);
   // Create the thread before disabling allocation in the checked paths.
-  sched_flow_test::test_latch ready(1);
+  flow_test::test_latch ready(1);
 
-  sched_flow_test::test_latch go(1);
+  flow_test::test_latch go(1);
   std::jthread worker([&] {
     ready.count_down();
 
@@ -773,7 +773,7 @@ void closed_nest_and_cancellation(bool use_scope_stop) {
 
   ex::manual_execution_context queue;
 
-  sched_flow::inplace_stop_source external;
+  flow::inplace_stop_source external;
 
   auto source = ex::schedule(queue.get_scheduler());
   auto accepted = scope.get_token().nest(source);
@@ -865,7 +865,7 @@ void checked_spawn_rejects_before_start() {
 
     int outcome = 0;
 
-    sched_flow::inplace_stop_source consumer_stop;
+    flow::inplace_stop_source consumer_stop;
     auto await =
         ex::connect(std::move(*accepted),
                     empty_receiver{&outcome, consumer_stop.get_token()});

@@ -7,7 +7,7 @@
 #include <type_traits>
 #include <utility>
 
-namespace sched_flow::memory {
+namespace flow::memory {
 
 enum class lifetime { task, batch, operation, flow, persistent, unspecified };
 enum class domain { general, task, vector, io, shared };
@@ -178,9 +178,9 @@ private:
 
 class pmr_resource final : public std::pmr::memory_resource {
 public:
-  explicit pmr_resource(sched_flow::memory::memory_resource &resource) noexcept
+  explicit pmr_resource(flow::memory::memory_resource &resource) noexcept
       : resource_(&resource) {}
-  sched_flow::memory::memory_resource &resource() const noexcept {
+  flow::memory::memory_resource &resource() const noexcept {
     return *resource_;
   }
 
@@ -190,7 +190,7 @@ private:
                      std::size_t alignment) override;
   bool
   do_is_equal(const std::pmr::memory_resource &other) const noexcept override;
-  sched_flow::memory::memory_resource *resource_;
+  flow::memory::memory_resource *resource_;
 };
 
-} // namespace sched_flow::memory
+} // namespace flow::memory

@@ -1,7 +1,7 @@
 # Hardware zero-copy TCP receive
 
 The optional installed `flow::linux_uring` target exposes a dedicated
-`sched_flow::net::hardware_receive_service` in
+`flow::net::hardware_receive_service` in
 `<flow/linux_uring/net.hpp>`. Construct a service, implement
 `hardware_receive_deployment` for the deployment, and call
 `service.attach(fd, config, deployment)`. This is a separate NET entry point
@@ -123,7 +123,7 @@ device teardown observable, including during process shutdown.
 
 ## Query build availability
 
-`sched_flow::io::linux_uring::hardware_receive_support(config)` in
+`flow::io::linux_uring::hardware_receive_support(config)` in
 `<flow/linux_uring.hpp>` is a synchronous, reentrant, nonblocking,
 nonthrowing query. It does not allocate, retain the input, inspect the host,
 open a device, or select a backend. Keep the borrowed config strings valid

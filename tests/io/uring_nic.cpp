@@ -22,10 +22,10 @@
 
 namespace {
 
-using sched_flow::io::uring::nic::receive_area;
-using sched_flow::io::uring::nic::receive_error;
-using sched_flow::io::uring::nic::receive_request;
-using sched_flow::io::uring::nic::register_receive_queue;
+using flow::io::uring::nic::receive_area;
+using flow::io::uring::nic::receive_error;
+using flow::io::uring::nic::receive_request;
+using flow::io::uring::nic::register_receive_queue;
 
 enum class register_reply : std::uint8_t {
   success,

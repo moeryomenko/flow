@@ -163,17 +163,17 @@ set_target_properties(
 target_compile_options(flow-integrated-dag PRIVATE -Wall -Wextra -Wpedantic)
 
 set(
-  SCHED_FLOW_TBB_REFERENCE_VERSION ""
+  FLOW_TBB_REFERENCE_VERSION ""
   CACHE
   STRING "Exact installed oneTBB version"
 )
 
-if(SCHED_FLOW_TBB_REFERENCE_VERSION AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
+if(FLOW_TBB_REFERENCE_VERSION AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
   find_package(PkgConfig REQUIRED)
   pkg_check_modules(
     OneTBB
     REQUIRED
-    IMPORTED_TARGET "tbb=${SCHED_FLOW_TBB_REFERENCE_VERSION}"
+    IMPORTED_TARGET "tbb=${FLOW_TBB_REFERENCE_VERSION}"
   )
 
   foreach(reference IN ITEMS flow onetbb)
@@ -197,13 +197,13 @@ if(SCHED_FLOW_TBB_REFERENCE_VERSION AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
   endforeach()
   target_compile_definitions(
     flow-scheduler-flow
-    PRIVATE SCHED_FLOW_REFERENCE_VERSION="installed-package"
+    PRIVATE FLOW_REFERENCE_VERSION="installed-package"
   )
   target_link_libraries(flow-scheduler-flow PRIVATE flow::runtime)
   target_compile_definitions(
     flow-scheduler-onetbb
     PRIVATE
-    SCHED_FLOW_COMPARE_TBB SCHED_FLOW_REFERENCE_VERSION="${OneTBB_VERSION}"
+    FLOW_COMPARE_TBB FLOW_REFERENCE_VERSION="${OneTBB_VERSION}"
   )
   target_link_libraries(
     flow-scheduler-onetbb
@@ -212,17 +212,17 @@ if(SCHED_FLOW_TBB_REFERENCE_VERSION AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
 endif()
 
 set(
-  SCHED_FLOW_HIGHWAY_REFERENCE_VERSION ""
+  FLOW_HIGHWAY_REFERENCE_VERSION ""
   CACHE
   STRING "Exact installed Highway version"
 )
 
-if(SCHED_FLOW_HIGHWAY_REFERENCE_VERSION AND CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|amd64|AMD64)$")
+if(FLOW_HIGHWAY_REFERENCE_VERSION AND CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|amd64|AMD64)$")
   find_package(PkgConfig REQUIRED)
   pkg_check_modules(
     Highway
     REQUIRED
-    IMPORTED_TARGET "libhwy=${SCHED_FLOW_HIGHWAY_REFERENCE_VERSION}"
+    IMPORTED_TARGET "libhwy=${FLOW_HIGHWAY_REFERENCE_VERSION}"
   )
 
   foreach(reference IN ITEMS flow highway)
@@ -246,7 +246,7 @@ if(SCHED_FLOW_HIGHWAY_REFERENCE_VERSION AND CMAKE_SYSTEM_NAME STREQUAL "Linux" A
   endforeach()
   target_compile_definitions(
     flow-vector-flow
-    PRIVATE SCHED_FLOW_REFERENCE_VERSION="installed-package"
+    PRIVATE FLOW_REFERENCE_VERSION="installed-package"
   )
   target_link_libraries(flow-vector-flow PRIVATE flow::runtime)
   target_sources(flow-vector-highway PRIVATE highway_affine.cpp)
@@ -257,7 +257,7 @@ if(SCHED_FLOW_HIGHWAY_REFERENCE_VERSION AND CMAKE_SYSTEM_NAME STREQUAL "Linux" A
   target_compile_definitions(
     flow-vector-highway
     PRIVATE
-    SCHED_FLOW_COMPARE_HIGHWAY SCHED_FLOW_REFERENCE_VERSION="${Highway_VERSION}"
+    FLOW_COMPARE_HIGHWAY FLOW_REFERENCE_VERSION="${Highway_VERSION}"
   )
   target_link_libraries(
     flow-vector-highway

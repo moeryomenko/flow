@@ -11,8 +11,8 @@
 #include <type_traits>
 #include <utility>
 
-namespace ex = sched_flow::native_detail;
-namespace ext = sched_flow::ext;
+namespace ex = flow::native_detail;
+namespace ext = flow::ext;
 
 namespace erased_test {
 extern bool fail_ordinary_allocation;
@@ -113,9 +113,9 @@ static_assert(!std::is_constructible_v<
 
 template <class... Entries>
 concept valid_queries = requires { typename ext::erased_queries<Entries...>; };
-static_assert(!valid_queries<int(sched_flow::get_stop_token_t)>);
+static_assert(!valid_queries<int(flow::get_stop_token_t)>);
 static_assert(!valid_queries<int(ex::get_scheduler_t)>);
-static_assert(!valid_queries<int(sched_flow::get_allocator_t)>);
+static_assert(!valid_queries<int(flow::get_allocator_t)>);
 static_assert(!valid_queries<int(offset_query), short(offset_query)>);
 
 constexpr auto last_byte = std::numeric_limits<std::size_t>::max();
@@ -216,13 +216,12 @@ struct payload {
 
 struct stopped_error_receiver {
   using receiver_concept = ex::receiver_t;
-  sched_flow::inplace_stop_token token;
+  flow::inplace_stop_token token;
   int *result;
 
   struct env {
-    sched_flow::inplace_stop_token token;
-    sched_flow::inplace_stop_token
-    query(sched_flow::get_stop_token_t) const noexcept {
+    flow::inplace_stop_token token;
+    flow::inplace_stop_token query(flow::get_stop_token_t) const noexcept {
       return token;
     }
   };
@@ -235,19 +234,18 @@ struct stopped_error_receiver {
 void check_stop_query_and_completions() {
   using view = ext::any_receiver<
       ex::completion_signatures<ex::set_error_t(payload), ex::set_stopped_t()>,
-      ext::erased_queries<sched_flow::inplace_stop_token(
-          sched_flow::get_stop_token_t)>>;
+      ext::erased_queries<flow::inplace_stop_token(flow::get_stop_token_t)>>;
 
   static_assert(
       ex::receiver_of<view, ex::completion_signatures<ex::set_error_t(payload),
                                                       ex::set_stopped_t()>>);
 
-  sched_flow::inplace_stop_source source;
+  flow::inplace_stop_source source;
 
   int result = 0;
   stopped_error_receiver target{source.get_token(), &result};
   view error{target};
-  check(!sched_flow::get_stop_token(ex::get_env(error)).stop_requested());
+  check(!flow::get_stop_token(ex::get_env(error)).stop_requested());
   ex::set_error(std::move(error), payload{});
 
   check(result == 1);
@@ -256,7 +254,7 @@ void check_stop_query_and_completions() {
 
   source.request_stop();
 
-  check(sched_flow::get_stop_token(ex::get_env(stopped)).stop_requested());
+  check(flow::get_stop_token(ex::get_env(stopped)).stop_requested());
   ex::set_stopped(std::move(stopped));
 
   check(result == 2);
@@ -295,8 +293,7 @@ void check_scheduler() {
 void check_deferred_scheduling() {
   using scheduler = ext::any_scheduler<
       ex::completion_signatures<ex::set_value_t(), ex::set_stopped_t()>,
-      ext::erased_queries<sched_flow::inplace_stop_token(
-          sched_flow::get_stop_token_t)>>;
+      ext::erased_queries<flow::inplace_stop_token(flow::get_stop_token_t)>>;
 
   ex::manual_execution_context context;
   auto underlying = context.get_scheduler();
@@ -306,7 +303,7 @@ void check_deferred_scheduling() {
   static_assert(!has_query<ex::env_of_t<decltype(work)>,
                            ex::get_completion_scheduler_t<ex::set_stopped_t>>);
 
-  sched_flow::inplace_stop_source source;
+  flow::inplace_stop_source source;
 
   int result = 0;
 

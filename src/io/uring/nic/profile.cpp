@@ -2,7 +2,7 @@
 
 #include <limits>
 
-namespace sched_flow::io::linux_uring {
+namespace flow::io::linux_uring {
 
 auto hardware_receive_support(hardware_receive_config const &config) noexcept
     -> hardware_receive_status {
@@ -17,11 +17,11 @@ auto hardware_receive_support(hardware_receive_config const &config) noexcept
     return hardware_receive_status::invalid_configuration;
 
   // Build availability says nothing about the live queue, DMA or release.
-#if SCHED_FLOW_URING_HAS_ZCRX
+#if FLOW_URING_HAS_ZCRX
   return hardware_receive_status::unqualified;
 #else
   return hardware_receive_status::interface_unavailable;
 #endif
 }
 
-} // namespace sched_flow::io::linux_uring
+} // namespace flow::io::linux_uring

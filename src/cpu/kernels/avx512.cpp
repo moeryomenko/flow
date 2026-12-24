@@ -1,6 +1,6 @@
 #include "affine.hpp"
 
-namespace sched_flow::cpu::kernels {
+namespace flow::cpu::kernels {
 
 void affine_avx512(std::span<std::byte const> input,
                    std::span<std::byte> output, dispatch_options params,
@@ -14,4 +14,4 @@ void affine_avx512(std::span<std::byte const> input,
       [](float *dst, __m512 x) noexcept { _mm512_stream_ps(dst, x); });
 }
 
-} // namespace sched_flow::cpu::kernels
+} // namespace flow::cpu::kernels

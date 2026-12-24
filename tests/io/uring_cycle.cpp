@@ -11,7 +11,7 @@
 
 namespace {
 
-using namespace sched_flow::io::uring;
+using namespace flow::io::uring;
 using namespace boost::ut;
 
 void record_value(void *context) noexcept {

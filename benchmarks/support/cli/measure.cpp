@@ -25,7 +25,7 @@
 namespace flow::bench::cli {
 namespace {
 
-namespace ex = sched_flow::native_detail;
+namespace ex = flow::native_detail;
 using namespace std::chrono_literals;
 
 std::string line(const std::filesystem::path &path) {
@@ -135,7 +135,7 @@ std::vector<case_result> run_case(std::string_view id, std::uint64_t seed) {
 
   if (id == queue_case) {
     struct queue_fixture {
-      sched_flow::bounded_queue<std::uint64_t> queue{2};
+      flow::bounded_queue<std::uint64_t> queue{2};
       ~queue_fixture() { queue.close(); }
     } fixture;
 
@@ -149,8 +149,8 @@ std::vector<case_result> run_case(std::string_view id, std::uint64_t seed) {
                [&] {
                  const auto pushed = queue.try_push(value);
                  const auto popped = queue.try_pop();
-                 valid &= pushed == sched_flow::queue_status::success &&
-                          popped == value;
+                 valid &=
+                     pushed == flow::queue_status::success && popped == value;
                  consume(popped);
 
                  ++value;
@@ -167,7 +167,7 @@ std::vector<case_result> run_case(std::string_view id, std::uint64_t seed) {
     return cases.run();
   }
   if (id == memory_case) {
-    namespace mem = sched_flow::memory;
+    namespace mem = flow::memory;
 
     mem::scheduler_resource resource;
 
@@ -235,8 +235,8 @@ std::vector<case_result> run_case(std::string_view id, std::uint64_t seed) {
                     for (auto step : iterations) {
                       consume(step.worker_index());
 
-                      auto result = sched_flow::wait_detail::sync_wait(
-                          ex::schedule(scheduler));
+                      auto result =
+                          flow::wait_detail::sync_wait(ex::schedule(scheduler));
                       valid &= result.has_value();
                       consume(result);
                     }

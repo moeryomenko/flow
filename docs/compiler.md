@@ -19,7 +19,7 @@ LLVM/Clang is distributed under the
 [Apache License 2.0 with LLVM exceptions](https://llvm.org/LICENSE.txt).
 
 ```sh
-cmake --preset clang -DSCHED_FLOW_ENABLE_COMPILER=ON \
+cmake --preset clang -DFLOW_ENABLE_COMPILER=ON \
   -DCMAKE_C_COMPILER=clang -DClang_DIR=/path/to/lib/cmake/clang
 cmake --build --preset clang
 ctest --preset clang -L compiler
@@ -43,14 +43,14 @@ consumer that will use that recipe; do not activate a stale artifact. The
 shows both the generation rule and the check.
 
 `plan.hpp` uses only ordinary package headers. Its
-`sched_flow_generated::recipe_NAME` namespace uses the declared flow name,
+`flow_generated::recipe_NAME` namespace uses the declared flow name,
 which must be unique among recipes used in the program. Call `describe(bindings,
-future)` to get a `flow::description` and pass it to `root_gate::try_accept`
+future)` to get a `::flow::graph::description` and pass it to `root_gate::try_accept`
 with ordinary caller backing. If the recipe has named range parameters, call
 `describe(storage, values, bindings, future)` instead. Supply generated
 `plan_storage` and `range_parameters` objects; set `value_NAME` for each
 named scalar. A name shared by tasks denotes the same value. This overload
-returns `std::expected<flow::description, flow::flow_error>` and validates
+returns `std::expected<::flow::graph::description, ::flow::graph::flow_error>` and validates
 all extents before changing `storage`. Keep its storage and the binding
 arrays alive and unmodified through `try_accept`.
 
@@ -73,8 +73,8 @@ registers a new kernel implementation.
 
 ## Annotation schema 2
 
-When migrating a recipe from Sched-Flow, use `flow-compiler` and replace
-the `sched-flow:` annotation prefix with `flow:` before regenerating its
+When migrating a recipe, use `flow-compiler` and update its
+annotations to the `flow:` prefix before regenerating its
 headers.
 
 Provide a standalone C++23 translation unit with no includes, macro

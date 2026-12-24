@@ -15,7 +15,7 @@ target_include_directories(flow-runtime PRIVATE
   . ../cpu/admission ../cpu/workers ../cpu/kernels ../io/uring ../io/files
 )
 target_link_libraries(flow-runtime
-  PUBLIC flow::hosted flow::linux_uring flow::flow
+  PUBLIC flow::hosted flow::linux_uring flow::graph
          flow::extensions
   PRIVATE PkgConfig::FlowLiburing
           "$<BUILD_LOCAL_INTERFACE:flow-operation-control>"

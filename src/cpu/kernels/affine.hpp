@@ -7,7 +7,7 @@
 #include <atomic>
 #include <cstring>
 
-namespace sched_flow::cpu::kernels {
+namespace flow::cpu::kernels {
 
 // Only ISA-specific objects include this header.
 template <class Splat, class Evaluate, class Stream>
@@ -60,4 +60,4 @@ void affine(std::span<std::byte const> input, std::span<std::byte> output,
   _mm_setcsr(previous);
 }
 
-} // namespace sched_flow::cpu::kernels
+} // namespace flow::cpu::kernels

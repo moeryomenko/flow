@@ -15,7 +15,7 @@
 #include <string_view>
 
 namespace {
-namespace receive = sched_flow::io::uring::receive;
+namespace receive = flow::io::uring::receive;
 
 constexpr unsigned buffer_flag = IORING_CQE_F_BUFFER;
 constexpr unsigned request_more = IORING_CQE_F_MORE;
@@ -270,7 +270,7 @@ int main(int argc, char **argv) try {
   hard_check(::uname(&identity) == 0, "cannot identify the native kernel");
 
   if (pinned) {
-    namespace uring = sched_flow::io::uring;
+    namespace uring = flow::io::uring;
 
     hard_check(
         uring::baseline_machine == identity.machine &&

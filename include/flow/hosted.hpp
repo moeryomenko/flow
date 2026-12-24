@@ -20,7 +20,7 @@
 #include <type_traits>
 #include <utility>
 
-namespace sched_flow::native_detail {
+namespace flow::native_detail {
 
 namespace detail {
 
@@ -551,9 +551,9 @@ enum class pool_publication : std::uint8_t { accepted, closed, full, busy };
 template <bool Vector> class pool_scheduler;
 } // namespace detail
 
-} // namespace sched_flow::native_detail
+} // namespace flow::native_detail
 
-namespace sched_flow::cpu {
+namespace flow::cpu {
 namespace workers {
 struct work;
 enum class publication : std::uint8_t;
@@ -566,9 +566,9 @@ struct kernel_access;
 }
 using task_scheduler = native_detail::detail::pool_scheduler<false>;
 using vector_scheduler = native_detail::detail::pool_scheduler<true>;
-} // namespace sched_flow::cpu
+} // namespace flow::cpu
 
-namespace sched_flow::native_detail {
+namespace flow::native_detail {
 
 namespace detail {
 // A borrowed hosted pool and a retained managed binding share scheduler types.
@@ -755,4 +755,4 @@ private:
 };
 } // namespace detail
 
-} // namespace sched_flow::native_detail
+} // namespace flow::native_detail

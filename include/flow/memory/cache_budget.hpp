@@ -4,7 +4,7 @@
 #include <memory>
 #include <span>
 
-namespace sched_flow::memory {
+namespace flow::memory {
 
 // Requested capacities in bytes. Both initial and minimum must be <= maximum.
 struct cache_budget_slot {
@@ -49,4 +49,4 @@ private:
   lease try_acquire(std::size_t index) const noexcept;
   std::shared_ptr<state> state_;
 };
-} // namespace sched_flow::memory
+} // namespace flow::memory

@@ -13,7 +13,7 @@
 #include <source_location>
 #include <type_traits>
 
-namespace sf = sched_flow;
+namespace sf = flow;
 namespace dev = sf::runtime_detail;
 
 namespace {
@@ -185,14 +185,15 @@ void runtime_contract() {
   const std::array<std::optional<sf::io::io_error>, 2> errors{
       std::nullopt, sf::io::io_error{}};
 
-  const std::array stopped{sf::runtime_node_result{sf::flow::outcome::stopped}};
+  const std::array stopped{
+      sf::runtime_node_result{sf::graph::outcome::stopped}};
   require(!(dev::classify_flow({}, errors) !=
                 sf::runtime_flow_failure_kind::failed ||
             dev::classify_flow(stopped, errors) !=
                 sf::runtime_flow_failure_kind::failed));
 
   static_assert(noexcept(std::declval<sf::runtime &>().try_submit(
-      sf::flow::description{}, {}, {}, {})));
+      sf::graph::description{}, {}, {}, {})));
 
   static_assert(noexcept(sf::make_runtime(sf::runtime_config{})));
 

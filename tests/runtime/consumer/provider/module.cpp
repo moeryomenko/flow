@@ -22,13 +22,12 @@ static uint32_t run(void *context, uint32_t node_id) noexcept {
 
   fixture.wait(fixture.gate);
   ++fixture.ran_after_wait;
-  return node_id == 0 ? SCHED_FLOW_TASK_PROVIDER_SUCCESS
-                      : SCHED_FLOW_TASK_PROVIDER_FAILED;
+  return node_id == 0 ? FLOW_TASK_PROVIDER_SUCCESS : FLOW_TASK_PROVIDER_FAILED;
 }
 }
 
-void const *sched_flow_task_provider_query_v1() noexcept {
-  static constexpr sched_flow_task_provider_manifest_v1 manifest{
-      SCHED_FLOW_TASK_PROVIDER_ABI_V1, sizeof(manifest), run};
+void const *flow_task_provider_query_v1() noexcept {
+  static constexpr flow_task_provider_manifest_v1 manifest{
+      FLOW_TASK_PROVIDER_ABI_V1, sizeof(manifest), run};
   return &manifest;
 }

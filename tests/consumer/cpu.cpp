@@ -4,8 +4,8 @@
 #include <cstdio>
 #include <optional>
 
-namespace cpu = sched_flow::cpu;
-namespace ex = sched_flow::native_detail;
+namespace cpu = flow::cpu;
+namespace ex = flow::native_detail;
 
 struct observation {
   unsigned deliveries{};

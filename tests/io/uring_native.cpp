@@ -122,7 +122,7 @@ __wrap_io_uring_submit(io_uring *ring) noexcept {
 
 namespace {
 
-using namespace sched_flow::io::uring;
+using namespace flow::io::uring;
 using namespace std::chrono_literals;
 
 void hard_check(bool value, const char *reason) {
@@ -169,7 +169,7 @@ public:
     return continuous || (adopted && *adopted != 0);
   }
 
-  std::optional<sched_flow::io::uring::clock::time_point>
+  std::optional<flow::io::uring::clock::time_point>
   deadline() noexcept override {
     return end;
   }
@@ -179,11 +179,11 @@ public:
   std::latch *posted = nullptr;
   bool rendezvous_done = false;
   unsigned *adopted = nullptr;
-  std::optional<sched_flow::io::uring::clock::time_point> end;
+  std::optional<flow::io::uring::clock::time_point> end;
 };
 
 void transfer_done(void *context,
-                   sched_flow::io::uring::transfer_outcome outcome) noexcept {
+                   flow::io::uring::transfer_outcome outcome) noexcept {
   auto &value = *static_cast<std::optional<transfer_outcome> *>(context);
 
   hard_check(!value, "native transfer delivered twice");
@@ -192,7 +192,7 @@ void transfer_done(void *context,
 }
 
 void close_done(void *context,
-                std::optional<sched_flow::io::io_error> error) noexcept {
+                std::optional<flow::io::io_error> error) noexcept {
   hard_check(!error, "ordinary native close failed");
 
   ++*static_cast<unsigned *>(context);
@@ -207,9 +207,9 @@ int owned_file() {
 }
 
 void live_fixed(ring_owner &ring, native_service &service) {
-  using namespace sched_flow::io;
+  using namespace flow::io;
 
-  using namespace sched_flow::memory;
+  using namespace flow::memory;
 
   const int a_fd = owned_file();
 
@@ -253,9 +253,9 @@ void live_fixed(ring_owner &ring, native_service &service) {
   work.continuous = true;
 
   auto drive = [&](auto settled) {
-    const auto limit = sched_flow::io::uring::clock::now() + 1s;
+    const auto limit = flow::io::uring::clock::now() + 1s;
 
-    while (!settled() && sched_flow::io::uring::clock::now() < limit)
+    while (!settled() && flow::io::uring::clock::now() < limit)
       static_cast<void>(ring.run_one(work));
 
     check(settled(), "live fixed operation did not settle");
@@ -373,7 +373,7 @@ void live_fixed(ring_owner &ring, native_service &service) {
 }
 
 void live_transfers(ring_owner &ring, native_service &service) {
-  using namespace sched_flow::io;
+  using namespace flow::io;
 
   const int fd = owned_file();
 
@@ -396,9 +396,9 @@ void live_transfers(ring_owner &ring, native_service &service) {
   work.continuous = true;
 
   auto drive = [&](auto settled) {
-    const auto limit = sched_flow::io::uring::clock::now() + 1s;
+    const auto limit = flow::io::uring::clock::now() + 1s;
 
-    while (!settled() && sched_flow::io::uring::clock::now() < limit)
+    while (!settled() && flow::io::uring::clock::now() < limit)
       static_cast<void>(ring.run_one(work));
 
     check(settled(), "live operation did not settle");
@@ -425,7 +425,7 @@ void live_transfers(ring_owner &ring, native_service &service) {
             target == std::array{first[0], first[1], second[0], second[1]},
         "private provider did not read expected bytes");
 
-  sched_flow::inplace_stop_source source;
+  flow::inplace_stop_source source;
   check(source.request_stop(), "could not request precommit stop");
 
   std::optional<transfer_outcome> stopped_read;
@@ -522,8 +522,8 @@ int native(std::optional<baseline_pin> pin, bool fixed = false) {
               unsupported.try_close() == close_result::closed,
           "fixed startup exposed a ring without resource tags");
   }
-  sched_flow::memory::root_account root;
-  sched_flow::memory::unit_slot resident{root};
+  flow::memory::root_account root;
+  flow::memory::unit_slot resident{root};
 
   std::array<std::byte, 8> resident_bytes{};
 
@@ -606,7 +606,7 @@ int native(std::optional<baseline_pin> pin, bool fixed = false) {
   work.enter_park = &enter_park;
   work.posted = &posted;
   work.adopted = &calls;
-  work.end = sched_flow::io::uring::clock::now() + 1s;
+  work.end = flow::io::uring::clock::now() + 1s;
 
   std::jthread producer{[&] {
     enter_park.wait();
@@ -641,7 +641,7 @@ int native(std::optional<baseline_pin> pin, bool fixed = false) {
 
   work.continuous = false;
   work.adopted = nullptr;
-  work.end = sched_flow::io::uring::clock::now() + 2ms;
+  work.end = flow::io::uring::clock::now() + 2ms;
 
   auto result = ring.run_one(work);
   if (result == turn_result::active) {
@@ -660,7 +660,7 @@ int native(std::optional<baseline_pin> pin, bool fixed = false) {
 
   rescan.enter_park = &notify_at_park;
   rescan.posted = &notification_posted;
-  rescan.end = sched_flow::io::uring::clock::now() + 1s;
+  rescan.end = flow::io::uring::clock::now() + 1s;
 
   std::jthread late_notifier{[&] {
     notify_at_park.wait();
@@ -676,7 +676,7 @@ int native(std::optional<baseline_pin> pin, bool fixed = false) {
 
   const auto wakes_before_rescan = ring.wake_events();
 
-  rescan.end = sched_flow::io::uring::clock::now();
+  rescan.end = flow::io::uring::clock::now();
 
   check(ring.run_one(rescan) == turn_result::active &&
             ring.wake_events() > wakes_before_rescan,
@@ -686,7 +686,7 @@ int native(std::optional<baseline_pin> pin, bool fixed = false) {
   if (fixed) {
     live_fixed(ring, service);
 
-    using namespace sched_flow::memory;
+    using namespace flow::memory;
 
     const std::array requests{
         reserve_request{&resident, resident_bytes, resident_bytes.size()}};

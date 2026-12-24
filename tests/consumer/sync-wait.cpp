@@ -11,8 +11,8 @@
 #include <utility>
 #include <variant>
 
-namespace ex = sched_flow::native_detail;
-namespace wait = sched_flow::wait_detail;
+namespace ex = flow::native_detail;
+namespace wait = flow::wait_detail;
 
 namespace {
 

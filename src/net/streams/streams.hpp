@@ -10,7 +10,7 @@
 #include <memory>
 #include <optional>
 
-namespace sched_flow::net::detail {
+namespace flow::net::detail {
 
 class provider_context;
 
@@ -137,4 +137,4 @@ private:
   std::size_t admission_cursor_{};
 };
 
-} // namespace sched_flow::net::detail
+} // namespace flow::net::detail

@@ -4,7 +4,7 @@
 #include <cstdint>
 #include <utility>
 
-namespace sched_flow::io::uring {
+namespace flow::io::uring {
 
 // An acquired count remains live until its caller or the owner retires it.
 class publication_gate {
@@ -183,4 +183,4 @@ void run_cycle(const phase_budgets &budgets, Service service_one) noexcept {
   serve(phase::delivery, budgets.delivery);
 }
 
-} // namespace sched_flow::io::uring
+} // namespace flow::io::uring

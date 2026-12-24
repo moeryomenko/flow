@@ -7,7 +7,7 @@
 #include <limits>
 #include <thread>
 
-namespace m = sched_flow::memory::detail;
+namespace m = flow::memory::detail;
 
 void check(bool value) {
   boost::ut::expect(value);

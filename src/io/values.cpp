@@ -3,13 +3,11 @@
 #include <string>
 #include <utility>
 
-namespace sched_flow::io {
+namespace flow::io {
 namespace {
 class file_error_category final : public std::error_category {
 public:
-  auto name() const noexcept -> char const * override {
-    return "sched_flow.file";
-  }
+  auto name() const noexcept -> char const * override { return "flow.file"; }
 
   auto message(int error) const -> std::string override {
     switch (static_cast<file_errc>(error)) {
@@ -66,4 +64,4 @@ auto owned_read_result::view() const & noexcept
   return view->bytes();
 }
 
-} // namespace sched_flow::io
+} // namespace flow::io

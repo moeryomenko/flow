@@ -6,7 +6,7 @@
 #include <system_error>
 #include <type_traits>
 
-namespace net = sched_flow::net;
+namespace net = flow::net;
 
 namespace {
 class unavailable_deployment final : public net::hardware_receive_deployment {
@@ -42,7 +42,7 @@ int main(int argc, char **argv) {
                 std::is_pointer_v<decltype(legacy_receive)> &&
                 std::is_pointer_v<decltype(legacy_stream)>);
 
-  sched_flow::io::linux_uring::hardware_receive_config config{};
+  flow::io::linux_uring::hardware_receive_config config{};
 
   net::hardware_receive_service disabled;
   if (!is_error(disabled.attach(-1, config, {}), EOPNOTSUPP) ||

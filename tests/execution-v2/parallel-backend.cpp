@@ -39,7 +39,7 @@ using namespace std::chrono_literals;
 namespace {
 
 std::shared_ptr<ex::detail::parallel_pool> resource;
-namespace native = sched_flow::native_detail;
+namespace native = flow::native_detail;
 using publication = native::detail::pool_publication;
 
 #if defined(TEST_PARALLEL_FAULTS)
@@ -1171,7 +1171,9 @@ void erased_scheduler() {
 } // namespace
 
 #if defined(TEST_PARALLEL_FAULTS)
-#define HOSTED_PUBLISH_SYMBOL "_ZN10sched_flow13native_detail22hosted_parallel_access7publishERNS0_17fixed_thread_poolERNS0_20hosted_parallel_workE"
+#define HOSTED_PUBLISH_SYMBOL                                                  \
+  "_ZN4flow13native_detail22hosted_parallel_access7publishERNS0_17fixed_"      \
+  "thread_poolERNS0_20hosted_parallel_workE"
 extern "C" auto real_publish(native::fixed_thread_pool &,
                              native::hosted_parallel_work &) noexcept
     -> publication asm("__real_" HOSTED_PUBLISH_SYMBOL);

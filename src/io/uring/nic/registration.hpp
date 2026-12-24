@@ -7,7 +7,7 @@
 #include <expected>
 #include <span>
 
-namespace sched_flow::io::uring::nic {
+namespace flow::io::uring::nic {
 
 struct registered_receive_queue {
   std::uint32_t id;
@@ -30,4 +30,4 @@ register_receive_queue(io_uring &ring, std::uint32_t interface_index,
                        std::uint32_t refill_entries) noexcept
     -> std::expected<registered_receive_queue, int>;
 
-} // namespace sched_flow::io::uring::nic
+} // namespace flow::io::uring::nic

@@ -19,8 +19,8 @@ using Read = decltype(ex::read_env(ex::get_stop_token));
 static_assert(ex::dependent_sender<Read>);
 static_assert(!ex::sender_in<Read>);
 static_assert(ex::sender_in<Read, ex::env<>>);
-static_assert(sched_flow::unstoppable_token<sched_flow::never_stop_token>);
-static_assert(!sched_flow::unstoppable_token<sched_flow::inplace_stop_token>);
+static_assert(flow::unstoppable_token<flow::never_stop_token>);
+static_assert(!flow::unstoppable_token<flow::inplace_stop_token>);
 static_assert(
     std::same_as<ex::completion_signatures_of_t<decltype(ex::just(7))>,
                  ex::completion_signatures<ex::set_value_t(int)>>);

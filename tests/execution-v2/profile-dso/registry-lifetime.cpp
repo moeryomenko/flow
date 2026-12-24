@@ -11,7 +11,7 @@ int check(const char *path, int profile, int expected) {
   using Register = int (*)(int) noexcept;
 
   const auto reg = reinterpret_cast<Register>(
-      dlsym(handle, "sched_flow_execution_register_profile"));
+      dlsym(handle, "flow_execution_register_profile"));
   const bool match = reg && reg(profile) == expected;
 
   const int closed = dlclose(handle);

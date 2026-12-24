@@ -12,7 +12,7 @@ namespace clang {
 class ASTContext;
 }
 
-namespace sched_flow::compiler {
+namespace flow::compiler {
 
 struct range_value {
   std::uint32_t literal{};
@@ -65,4 +65,4 @@ struct plan {
 std::optional<plan> analyze(clang::ASTContext &context,
                             llvm::json::Object const &runtime);
 
-} // namespace sched_flow::compiler
+} // namespace flow::compiler

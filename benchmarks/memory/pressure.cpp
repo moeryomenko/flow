@@ -23,7 +23,7 @@
 #include <unistd.h>
 #endif
 
-namespace mem = sched_flow::memory;
+namespace mem = flow::memory;
 
 namespace {
 using retired_blocks = std::array<std::uintptr_t, 4>;

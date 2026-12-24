@@ -7,14 +7,14 @@
 #include <type_traits>
 #include <utility>
 
-namespace sched_flow::memory {
+namespace flow::memory {
 
 struct get_memory_resource_t {
   static constexpr bool query(const forwarding_query_t &) noexcept {
     return true;
   }
   template <class Env>
-    requires sched_flow::detail::has_nothrow_query<get_memory_resource_t, Env>
+    requires flow::detail::has_nothrow_query<get_memory_resource_t, Env>
   auto operator()(const Env &env) const noexcept {
     return env.query(*this);
   }
@@ -89,4 +89,4 @@ auto schedule_with_resource(Scheduler &&scheduler,
                                            std::move(resource)};
 }
 
-} // namespace sched_flow::memory
+} // namespace flow::memory

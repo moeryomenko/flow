@@ -1274,7 +1274,7 @@ using mixed = decltype(ex::let_value(multi{}, nested_mixed{}));
 using reversed = decltype(ex::let_value(reverse_multi{}, nested_mixed{}));
 using invalid_callback =
     decltype(ex::let_value(multi{}, nested_invalid_callback{}));
-#if defined(SCHED_FLOW_EXECUTION_CXX26_PACKS)
+#if defined(FLOW_EXECUTION_CXX26_PACKS)
 static_assert(ex::dependent_sender<mixed>);
 #else
 static_assert(!ex::dependent_sender<mixed>);
@@ -1310,7 +1310,7 @@ using error_reverse =
     decltype(ex::let_error(reversed_errors{}, nested_mixed{}));
 using error_invalid =
     decltype(ex::let_error(errors{}, nested_invalid_callback{}));
-#if defined(SCHED_FLOW_EXECUTION_CXX26_PACKS)
+#if defined(FLOW_EXECUTION_CXX26_PACKS)
 static_assert(ex::dependent_sender<error_mix>);
 #else
 static_assert(!ex::dependent_sender<error_mix>);

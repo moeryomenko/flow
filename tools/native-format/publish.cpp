@@ -49,7 +49,7 @@ private:
 auto stage_file(fs::path const &target, std::string_view bytes,
                 fs::perms permissions, temporary_files &cleanup)
     -> std::expected<fs::path, std::string> {
-  auto pattern = (target.parent_path() / ".sched-flow-format-XXXXXX").string();
+  auto pattern = (target.parent_path() / ".flow-format-XXXXXX").string();
   std::vector<char> name(pattern.begin(), pattern.end());
   name.push_back('\0');
   file_descriptor fd{mkstemp(name.data())};

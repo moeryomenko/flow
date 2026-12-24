@@ -5,7 +5,7 @@
 #include <sys/socket.h>
 #include <unistd.h>
 
-#ifdef SCHED_FLOW_TEST_BUNDLE_EVENTS
+#ifdef FLOW_TEST_BUNDLE_EVENTS
 #include <liburing.h>
 #endif
 
@@ -27,7 +27,7 @@
 #include <thread>
 #include <utility>
 
-#ifdef SCHED_FLOW_TEST_BUNDLE_EVENTS
+#ifdef FLOW_TEST_BUNDLE_EVENTS
 #ifdef IORING_RECVSEND_BUNDLE
 namespace {
 bool trace_bundles{};
@@ -41,7 +41,7 @@ unsigned bundle_send_targets{};
 unsigned bundle_send_more{};
 unsigned bundle_send_final{};
 unsigned bundle_receive_scatter{};
-sched_flow::memory::unit_slot const *continuing_lease{};
+flow::memory::unit_slot const *continuing_lease{};
 struct send_group_trace {
   io_uring *owner{};
   unsigned group{};
@@ -166,8 +166,8 @@ __wrap_io_uring_free_buf_ring(io_uring *ring, io_uring_buf_ring *buffers,
 #endif
 
 namespace {
-using namespace sched_flow;
-using namespace sched_flow::net;
+using namespace flow;
+using namespace flow::net;
 using namespace std::chrono_literals;
 
 constexpr endpoint loopback{ipv4_address{{127, 0, 0, 1}}, 0};
@@ -1455,7 +1455,7 @@ int exercise_bundles(linux_uring_context &context) {
   return 0;
 }
 
-#if defined(SCHED_FLOW_TEST_BUNDLE_EVENTS) && defined(IORING_RECVSEND_BUNDLE)
+#if defined(FLOW_TEST_BUNDLE_EVENTS) && defined(IORING_RECVSEND_BUNDLE)
 void bundle_continuing_send(linux_uring_context &context) {
   auto listener = run<socket_handle>(context, context.listen(loopback, 4));
   auto [sender, peer] =
@@ -1714,7 +1714,7 @@ int main(int argc, char **argv) try {
                    context.error().message().c_str());
       return 1;
     }
-#if defined(SCHED_FLOW_TEST_BUNDLE_EVENTS) && defined(IORING_RECVSEND_BUNDLE)
+#if defined(FLOW_TEST_BUNDLE_EVENTS) && defined(IORING_RECVSEND_BUNDLE)
     trace_bundles = true;
 
     if (segmented) {
@@ -1723,7 +1723,7 @@ int main(int argc, char **argv) try {
     }
 #endif
     const auto result = exercise_bundles(**context);
-#if defined(SCHED_FLOW_TEST_BUNDLE_EVENTS) && defined(IORING_RECVSEND_BUNDLE)
+#if defined(FLOW_TEST_BUNDLE_EVENTS) && defined(IORING_RECVSEND_BUNDLE)
     if (result == 0) {
       const auto expected_targets = segmented ? 3U : 1U;
       check(bundle_send_targets == expected_targets &&

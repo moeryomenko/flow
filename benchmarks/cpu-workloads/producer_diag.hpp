@@ -94,8 +94,8 @@ struct row {
 };
 
 struct capture {
-  bool enabled = std::getenv("SCHED_FLOW_PRODUCER_DIAG") != nullptr;
-  bool cpu_sample = std::getenv("SCHED_FLOW_PRODUCER_CPU_SAMPLE") != nullptr;
+  bool enabled = std::getenv("FLOW_PRODUCER_DIAG") != nullptr;
+  bool cpu_sample = std::getenv("FLOW_PRODUCER_CPU_SAMPLE") != nullptr;
   std::vector<row> rows;
   std::size_t count{};
   long tid{-1};
@@ -108,7 +108,7 @@ struct capture {
   tick spin_window{};
 
   explicit capture(std::size_t count) : rows(enabled ? count : 0) {
-    if (const auto *arm = std::getenv("SCHED_FLOW_PRODUCER_PACING")) {
+    if (const auto *arm = std::getenv("FLOW_PRODUCER_PACING")) {
       pacing = arm;
 
       if (!enabled)
@@ -119,7 +119,7 @@ struct capture {
         throw std::invalid_argument("unknown producer pacing arm");
     }
     if (pacing == "hybrid") {
-      const auto *window = std::getenv("SCHED_FLOW_PRODUCER_SPIN_NS");
+      const auto *window = std::getenv("FLOW_PRODUCER_SPIN_NS");
       if (!window)
         throw std::invalid_argument("hybrid pacing requires spin window");
 

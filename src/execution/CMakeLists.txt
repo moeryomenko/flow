@@ -1,21 +1,21 @@
 set(execution_default_profile "portable")
-if(SCHED_FLOW_ENABLE_CLANG_EXECUTION_COMPAT)
+if(FLOW_ENABLE_CLANG_EXECUTION_COMPAT)
   set(execution_default_profile "clang-compat")
 endif()
-set(SCHED_FLOW_EXECUTION_PROFILE "${execution_default_profile}" CACHE STRING
+set(FLOW_EXECUTION_PROFILE "${execution_default_profile}" CACHE STRING
   "Execution semantics: portable, strict, or clang-compat")
-set_property(CACHE SCHED_FLOW_EXECUTION_PROFILE PROPERTY STRINGS portable strict clang-compat)
-if(NOT SCHED_FLOW_EXECUTION_PROFILE MATCHES "^(portable|strict|clang-compat)$")
-  message(FATAL_ERROR "Unknown SCHED_FLOW_EXECUTION_PROFILE: ${SCHED_FLOW_EXECUTION_PROFILE}")
+set_property(CACHE FLOW_EXECUTION_PROFILE PROPERTY STRINGS portable strict clang-compat)
+if(NOT FLOW_EXECUTION_PROFILE MATCHES "^(portable|strict|clang-compat)$")
+  message(FATAL_ERROR "Unknown FLOW_EXECUTION_PROFILE: ${FLOW_EXECUTION_PROFILE}")
 endif()
 set(execution_libcxx_policies OFF)
 if(CMAKE_CXX_COMPILER_ID STREQUAL "Clang" AND
    CMAKE_CXX_COMPILER_FRONTEND_VARIANT STREQUAL "GNU" AND
-   SCHED_FLOW_STANDARD_LIBRARY STREQUAL "libc++")
+   FLOW_STANDARD_LIBRARY STREQUAL "libc++")
   set(execution_libcxx_policies ON)
 endif()
-if((SCHED_FLOW_ENABLE_CLANG_EXECUTION_COMPAT OR
-    SCHED_FLOW_EXECUTION_PROFILE STREQUAL "clang-compat") AND
+if((FLOW_ENABLE_CLANG_EXECUTION_COMPAT OR
+    FLOW_EXECUTION_PROFILE STREQUAL "clang-compat") AND
    NOT execution_libcxx_policies)
   message(FATAL_ERROR "The Clang compatibility profile requires Clang with libc++.")
 endif()
@@ -42,18 +42,18 @@ endif()
 
 set(execution_standard 23)
 set(execution_profile_definitions)
-if(NOT SCHED_FLOW_EXECUTION_PROFILE STREQUAL "portable")
+if(NOT FLOW_EXECUTION_PROFILE STREQUAL "portable")
   if(NOT "cxx_std_26" IN_LIST CMAKE_CXX_COMPILE_FEATURES)
     message(FATAL_ERROR "The selected execution profile requires C++26 support.")
   endif()
   set(execution_standard 26)
-  list(APPEND execution_profile_definitions SCHED_FLOW_EXECUTION_CXX26_PACKS=1)
-  if(SCHED_FLOW_EXECUTION_PROFILE STREQUAL "strict")
-    list(APPEND execution_profile_definitions SCHED_FLOW_EXECUTION_STRICT_CXX26=1)
-    list(APPEND execution_probe_compile_options -DSCHED_FLOW_EXECUTION_STRICT_CXX26=1
-      -DSCHED_FLOW_CHECK_CONSTEXPR=1)
+  list(APPEND execution_profile_definitions FLOW_EXECUTION_CXX26_PACKS=1)
+  if(FLOW_EXECUTION_PROFILE STREQUAL "strict")
+    list(APPEND execution_profile_definitions FLOW_EXECUTION_STRICT_CXX26=1)
+    list(APPEND execution_probe_compile_options -DFLOW_EXECUTION_STRICT_CXX26=1
+      -DFLOW_CHECK_CONSTEXPR=1)
   endif()
-  list(APPEND execution_probe_compile_options -DSCHED_FLOW_EXECUTION_CXX26_PACKS=1)
+  list(APPEND execution_probe_compile_options -DFLOW_EXECUTION_CXX26_PACKS=1)
   try_compile(execution_extended_foundations
     SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/constexpr.cpp"
     COMPILE_DEFINITIONS ${execution_probe_compile_options}
@@ -92,7 +92,7 @@ target_compile_options(flow-execution-profile-registry PRIVATE
   "$<$<CXX_COMPILER_FRONTEND_VARIANT:GNU>:-Wall;-Wextra;-Wpedantic>"
   "$<$<CXX_COMPILER_FRONTEND_VARIANT:MSVC>:/W4>")
 generate_export_header(flow-execution-profile-registry
-  BASE_NAME SCHED_FLOW_EXECUTION_PROFILE_REGISTRY
+  BASE_NAME FLOW_EXECUTION_PROFILE_REGISTRY
   EXPORT_FILE_NAME "${CMAKE_CURRENT_BINARY_DIR}/execution-registry-export.hpp")
 target_include_directories(flow-execution-profile-registry PRIVATE
   "${CMAKE_CURRENT_BINARY_DIR}")
@@ -100,15 +100,21 @@ target_include_directories(flow-execution-profile-registry PRIVATE
 add_library(flow-execution STATIC parallel-scheduler.cpp parallel-pool.cpp profile-guard.cpp)
 add_library(flow::execution ALIAS flow-execution)
 set_property(TARGET flow-execution PROPERTY
-  INTERFACE_SCHED_FLOW_EXECUTION_PROFILE "${SCHED_FLOW_EXECUTION_PROFILE}")
+  INTERFACE_FLOW_EXECUTION_PROFILE "${FLOW_EXECUTION_PROFILE}")
 set_property(TARGET flow-execution APPEND PROPERTY
-  COMPATIBLE_INTERFACE_STRING SCHED_FLOW_EXECUTION_PROFILE)
+  COMPATIBLE_INTERFACE_STRING FLOW_EXECUTION_PROFILE)
 set_target_properties(flow-execution PROPERTIES
   EXPORT_NAME execution CXX_EXTENSIONS OFF CXX_SCAN_FOR_MODULES OFF
   COMPILE_WARNING_AS_ERROR ON POSITION_INDEPENDENT_CODE ON)
 target_include_directories(flow-execution PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
 target_compile_features(flow-execution
   PUBLIC cxx_std_23 PRIVATE cxx_std_${execution_standard})
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+  # GCC emits the inline wait-assist TLS as STB_GNU_UNIQUE. On glibc this
+  # can pin the consumer module after dlclose, even with -Bsymbolic.
+  target_compile_options(flow-execution PUBLIC
+    "$<$<COMPILE_LANG_AND_ID:CXX,GNU>:-fno-gnu-unique>")
+endif()
 if(execution_profile_definitions)
   target_compile_definitions(flow-execution PUBLIC ${execution_profile_definitions})
 endif()

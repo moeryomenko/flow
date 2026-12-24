@@ -10,9 +10,9 @@
 #include <utility>
 
 namespace {
-namespace ex = sched_flow::native_detail;
-using sched_flow::inplace_stop_source;
-using sched_flow::inplace_stop_token;
+namespace ex = flow::native_detail;
+using flow::inplace_stop_source;
+using flow::inplace_stop_token;
 
 void check(bool value) {
   if (!value)
@@ -35,7 +35,7 @@ struct receiver {
 
   struct env {
     inplace_stop_token token;
-    auto query(sched_flow::get_stop_token_t) const noexcept { return token; }
+    auto query(flow::get_stop_token_t) const noexcept { return token; }
   };
   auto get_env() const noexcept { return env{token}; }
   void set_value() && noexcept { std::move(*this).signal_event(signal::value); }

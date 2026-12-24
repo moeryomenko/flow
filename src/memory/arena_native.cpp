@@ -11,7 +11,7 @@
 #include <unistd.h>
 #endif
 
-namespace sched_flow::memory {
+namespace flow::memory {
 namespace {
 
 #if defined(__linux__)
@@ -131,4 +131,4 @@ auto reclamation_domain::join_native_service() noexcept -> int {
 #endif
 }
 
-} // namespace sched_flow::memory
+} // namespace flow::memory

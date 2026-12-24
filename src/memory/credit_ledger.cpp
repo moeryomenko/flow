@@ -3,7 +3,7 @@
 #include <limits>
 #include <utility>
 
-namespace sched_flow::memory::detail {
+namespace flow::memory::detail {
 
 credit_ledger::credit_ledger(std::span<credit_owner_storage> owners,
                              std::size_t budget) noexcept
@@ -221,4 +221,4 @@ bool credit_ledger::acknowledge_drained(credit_owner_id owner) noexcept {
   return slot && acknowledge({owner, slot->shrink_});
 }
 
-} // namespace sched_flow::memory::detail
+} // namespace flow::memory::detail

@@ -7,7 +7,7 @@
 #include <string_view>
 
 namespace {
-namespace detail = sched_flow::memory::detail;
+namespace detail = flow::memory::detail;
 
 void require(bool valid, const char *reason) {
   if (!valid)

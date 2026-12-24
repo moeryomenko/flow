@@ -25,8 +25,8 @@
 #error "The STATIC inventory must compile without exceptions"
 #endif
 
-namespace ex = sched_flow::native_detail;
-namespace ext = sched_flow::ext;
+namespace ex = flow::native_detail;
+namespace ext = flow::ext;
 using namespace std::chrono_literals;
 using static_test::check;
 
@@ -46,7 +46,7 @@ struct terminals {
 };
 
 struct read_number {
-  static constexpr bool query(const sched_flow::forwarding_query_t &) noexcept {
+  static constexpr bool query(const flow::forwarding_query_t &) noexcept {
     return true;
   }
   int operator()(const auto &env) const noexcept { return env.query(*this); }
@@ -56,14 +56,14 @@ template <class F, class Scheduler = ex::inline_scheduler> struct receiver {
   using receiver_concept = ex::receiver_t;
   F receive;
   Scheduler scheduler{};
-  sched_flow::inplace_stop_token stop{};
+  flow::inplace_stop_token stop{};
   terminals *delivery{};
 
   struct environment {
     Scheduler scheduler;
-    sched_flow::inplace_stop_token stop;
+    flow::inplace_stop_token stop;
     Scheduler query(ex::get_scheduler_t) const noexcept { return scheduler; }
-    auto query(sched_flow::get_stop_token_t) const noexcept { return stop; }
+    auto query(flow::get_stop_token_t) const noexcept { return stop; }
     int query(read_number) const noexcept { return 7; }
   };
   environment get_env() const noexcept { return {scheduler, stop}; }
@@ -278,7 +278,7 @@ void manual() {
 
   ex::run_loop loop;
   auto scheduler = loop.get_static_scheduler();
-  sched_flow::inplace_stop_source source;
+  flow::inplace_stop_source source;
   execute(
       ex::schedule(scheduler),
       receiver{[]() noexcept {}, ex::inline_scheduler{}, source.get_token()},
@@ -394,7 +394,7 @@ void structured() {
 }
 
 void arena() {
-  namespace mem = sched_flow::memory;
+  namespace mem = flow::memory;
   mem::root_account root;
   mem::reclamation_domain domain;
   mem::arena arena(root);

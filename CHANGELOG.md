@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- Complete the breaking Flow rename under a one-time exception to the
+  deprecation policy. Use `flow` for resources, `flow::graph` for managed
+  DAGs and `FLOW_*` for public macros, options and environment variables.
+  Request the `graph` component, include `<flow/graph.hpp>` and link
+  `flow::graph`. Regenerate recipes under `flow_generated`.
+- Rebuild all hosts and plugins together. The registry exports
+  `flow_execution_register_profile` and the guard defines
+  `flow_execution_profile_anchor`. Provider v1 retains its layout and
+  callbacks and now exports `flow_task_provider_query_v1`.
+
 - Rename Sched-Flow to Flow. Consumers now use `find_package(flow CONFIG
   REQUIRED)`, link `flow::` targets, and include headers under `<flow/...>`.
   Update package path overrides to `flow_DIR` and rebuild consumers and
@@ -49,7 +59,7 @@
   unconditional completion query may need a constrained call.
 
 - Breaking change. Rebuild all components and consumers in a clean prefix.
-  Use `<sched-flow/execution.hpp>` with `flow::execution` (C++26).
+  Use `<flow/execution.hpp>` with `flow::execution` (C++26).
   Replace both execution namespaces and both wait namespaces with
   `flow::execution`. Remove the `v2/` segment from hosted and runtime includes.
   Custom leaves must use `sender_tag`, `receiver_tag`, `operation_state_tag`
@@ -58,7 +68,7 @@
   guarantee. Native scheduler handles enter pipelines via `enqueue`.
   File and socket senders now compose directly with unified algorithms.
   Use the hosted binding for timed contexts and vector dispatch and
-  `<sched-flow/execution/extensions.hpp>` for cleanup, split, queue, time,
+  `<flow/execution/extensions.hpp>` for cleanup, split, queue, time,
   handoff, erasure and checked storage. Use `just()` for empty success
   instead of zero-child fan-in. Invalid wait results are hard errors.
   See [the migration guide](docs/api/execution.md).
@@ -122,10 +132,10 @@
   offer I/O scheduling and managed flow submission with owning reports. The
   opt-in profile also includes policy-taking bulk, counting scopes, coroutine
   interoperation, tasks and a replaceable parallel scheduler. Enable it with
-  `SCHED_FLOW_ENABLE_EXECUTION` and use the `execution`, `execution_hosted`
+  `FLOW_ENABLE_EXECUTION` and use the `execution`, `execution_hosted`
   and `execution_runtime` components. Its headers live under
-  `sched-flow/v2/` and its namespaces are `sched_flow::v2::execution`
-  and `sched_flow::v2::this_thread`.
+  `flow/v2/` and its namespaces are `flow::v2::execution`
+  and `flow::v2::this_thread`.
 
 - Discover tags on decomposable aggregate senders, dispatch bulk through
   `task_scheduler`, and support custom task stop sources with disengaged
@@ -188,7 +198,7 @@
   Report online eligibility and last-level cache groups, and accept optional
   I/O and callback-retirement CPU pins.
 
-- Export the `cpu` package component as `sched_flow::cpu`, sharing the
+- Export the `cpu` package component as `flow::cpu`, sharing the
   hosted CPU backend. List the supported STATIC profile and its revision
   in the installed feature manifest.
 
@@ -272,15 +282,15 @@
   Borrowed and owning senders complete only after payload retirement.
   `socket_options` has a new trailing preference field; structured bindings
   must account for the added member.
-- Dispatch caller-declared FLOW plans through `sched_flow::runtime` with
+- Dispatch caller-declared FLOW plans through `flow::runtime` with
   per-node CPU, registered vector, control, and native FILE bindings.
-- Add `sched_flow::runtime` for a caller-backed managed buffered FILE →
+- Add `flow::runtime` for a caller-backed managed buffered FILE →
   registered AVX2 affine → FILE pipeline, timed I/O-owner scheduling, and
   coordinated shutdown. Supports caller-driven and explicitly authorized
   runtime-owned agents; result leases can outlive joining and destruction.
 - Add [Linux receive and accept streams](docs/api/net.md) with cancellable
   `next` consumers, bounded one-shot prefetch, and retained receive chunks.
-- Add the optional `<sched-flow/ext/bulk.hpp>` policy-bearing sender
+- Add the optional `<flow/ext/bulk.hpp>` policy-bearing sender
   adaptors, with a bounded serial fallback and checked caller-backed forms.
 - Add core `when_all`, `when_all_with_variant`, `split` and `bulk`.
   Fan-in drains its children before delivery, `split` uses its shared source
@@ -288,28 +298,28 @@
   treats a negative signed shape as an empty index range. Checked STATIC
   connections and shared split backing support nonthrowing compositions.
 
-- Add `<sched-flow/ext/cleanup.hpp>` via `sched_flow::extensions`, with
+- Add `<flow/ext/cleanup.hpp>` via `flow::extensions`, with
   environment overrides, proposal-style `finally`, guaranteed
   `finally_always`, and owned `with_resource` cleanup. Checked nonthrowing
   forms support caller backing with exceptions disabled.
-- Add the relocatable `sched-flow` CMake package with the C++23
-  `sched_flow::core` target, version header, and package manifests.
-- Add `sched_flow::memory` for bounded, caller-backed root storage reservations
+- Add the relocatable `flow` CMake package with the C++23
+  `flow::core` target, version header, and package manifests.
+- Add `flow::memory` for bounded, caller-backed root storage reservations
   and reuse-unit leases, including conservative one-hop imports across roots.
 - Add checked arena preparation and execution-independent reclamation for
   leases returned after agent shutdown. Linux also supports native arena
   preparation and an explicitly configured maintenance service.
 - Add the stop-token vocabulary and allocation-free in-place stop state
-  in `<sched-flow/stop_token.hpp>`.
+  in `<flow/stop_token.hpp>`.
 - Add the member-based sender/receiver leaf protocol in
-  `<sched-flow/execution.hpp>`, including stable construction of immovable
+  `<flow/execution.hpp>`, including stable construction of immovable
   operation states, completion tags, and scheduler and signature checks.
 - Record R10-NC23 amendment A1 for `set_value` and `set_error`: object
   prvalues are forwarded as xvalues. A receiver can accept an immovable
   payload by reference; immovable `connect` results still use direct
   construction. The feature manifest lists A1 under the partial execution
   module.
-- Add `sched_flow::flow` for caller-backed managed DAG validation, storage
+- Add `flow::graph` for caller-backed managed DAG validation, storage
   reservations, and bounded descendant rights during root-gate drain.
 - Add the optional [Clang recipe analyzer](docs/compiler.md) for checked
   FLOW descriptions and built-in kernel manifests. Ordinary C++ registration
@@ -320,17 +330,17 @@
   initializers still borrow; code that destructures these aggregates by
   arity must account for the added fields.
 - Add `inline_scheduler`, `manual_execution_context` and the caller-driven
-  `run_loop` in `<sched-flow/hosted.hpp>`, with manual timers, work-limited
+  `run_loop` in `<flow/hosted.hpp>`, with manual timers, work-limited
   driving and exceptions-disabled forms. The run loop reads stop from the
   receiver environment and preserves finish-before-run (ERR-C03 and ERR-C04).
 - Add R10-NC23 sender domain selection, transformation and algorithm
   dispatch; profile-limited sender decomposition; environment queries;
   and completion-signature transforms and type traits.
-- Add `sched_flow::io` for portable I/O results, generation-aware
+- Add `flow::io` for portable I/O results, generation-aware
   identities, checked memory lease ranges, and IPv4/IPv6 endpoint values.
   These facilities are usable with exceptions disabled and require no I/O
   provider.
-- Add the optional installed `sched_flow::linux_uring` target and
+- Add the optional installed `flow::linux_uring` target and
   [FILE senders](docs/api/files.md) for positional and direct transfers,
   owned reads, and close. A caller-driven context adopts regular files.
   Exact/all transfers preserve range ordering and report aggregate progress.
@@ -340,7 +350,7 @@
   host tuple. Minimum-wait batching and IOPOLL remain available as probes.
   A4 verifies the named IOPOLL probe with an NVMe/ext4 guest fixture.
 - Add explicit sender, receiver and scheduler erasure in
-  `<sched-flow/ext/erased.hpp>`, with declared receiver queries and stable
+  `<flow/ext/erased.hpp>`, with declared receiver queries and stable
   operation storage. Checked caller-backed connections support
   exceptions-disabled consumers. The erased hosted `connect` members
   allocate after the ordinary outer domain transform.
@@ -350,39 +360,39 @@
 - Record R10-NC23 amendment A2 for inline senders: `sender_in` and
   `completion_signatures_of_t` preserve the receiver environment's exact
   category. The standalone signature CPO forwards rvalues as xvalues.
-- Add `sched_flow::hosted` and its bounded `fixed_thread_pool`. Task and
+- Add `flow::hosted` and its bounded `fixed_thread_pool`. Task and
   vector-placement scheduling views use the same worker threads.
 - Add opt-in `TRY-SCHEDULE` for the audited Linux x86-64 provider. Its
   caller-owned slot delivers either inline success or terminal `would_block`
   using the fixed atomic-result receiver and `never_stop_token`.
 - Add `into_variant`, `stopped_as_optional` and `stopped_as_error` in
-  `<sched-flow/execution.hpp>` and the `sched_flow::this_thread` waits in
-  `<sched-flow/sync_wait.hpp>`. Variant wait checks the normalized sender
+  `<flow/execution.hpp>` and the `flow::this_thread` waits in
+  `<flow/sync_wait.hpp>`. Variant wait checks the normalized sender
   (ERR-C06); optional normalization checks the forwarded child (ERR-C07).
 - Add `let_value`, `let_error`, `let_stopped`, `starts_on`, `continues_on`,
   `schedule_from`, and both forms of `on` for exception-enabled consumers.
 - Add checked STATIC preparation for nonthrowing dependent operations and
   execution transitions with explicitly supplied caller backing.
-- Add `<sched-flow/cpu.hpp>` to `sched_flow::hosted`: register built-in
+- Add `<flow/cpu.hpp>` to `flow::hosted`: register built-in
   affine and indexed-probe kernels and dispatch finite vector segments on an
   opt-in Linux x86-64 pinned pool. Ordinary vector-view scheduling still
   accepts arbitrary callables; registered kernels require a certified ISA
   and OS execution domain.
-- Add FIFO bounded queues in `<sched-flow/ext/queue.hpp>` with asynchronous
+- Add FIFO bounded queues in `<flow/ext/queue.hpp>` with asynchronous
   handoff, capped connection and delivery state, and checked caller-backed
-  forms. Use the `extensions` package component (`sched_flow::extensions`).
-- Add `<sched-flow/ext/scope.hpp>` to `sched_flow::extensions` for counted
+  forms. Use the `extensions` package component (`flow::extensions`).
+- Add `<flow/ext/scope.hpp>` to `flow::extensions` for counted
   scopes, asynchronous join and eager spawning. Checked caller-backed forms
   support exceptions-disabled consumers and independent future caches.
-- Add `<sched-flow/ext/time.hpp>` to `sched_flow::extensions` for monotonic
+- Add `<flow/ext/time.hpp>` to `flow::extensions` for monotonic
   manual timers, first-terminal races, timeouts, and bounded-stack repetition.
   Nonthrowing forms support checked caller backing with exceptions disabled.
-- Add hosted `sched_flow::ext::deliver_on_preserving` in
-  `<sched-flow/ext/handoff.hpp>` via `sched_flow::extensions`. A typed
+- Add hosted `flow::ext::deliver_on_preserving` in
+  `<flow/ext/handoff.hpp>` via `flow::extensions`. A typed
   delivery error retains the original owned source outcome and scheduling
   cause after operation destruction.
 - Add ordinary Linux socket senders and asynchronous handle setup in
-  `<sched-flow/linux_uring/net.hpp>` via the optional `linux_uring` component.
+  `<flow/linux_uring/net.hpp>` via the optional `linux_uring` component.
   TCP lanes, datagrams, and one-shot accept use the checked io_uring provider.
 - Add explicit FILE minimum-wait batching with a separate native issuer.
   The caller continues to adopt control and deliver receivers; native

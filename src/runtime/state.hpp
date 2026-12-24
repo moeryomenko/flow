@@ -18,7 +18,7 @@
 #include <limits>
 #include <pthread.h>
 
-namespace sched_flow::runtime_detail {
+namespace flow::runtime_detail {
 namespace native = io::uring;
 namespace workers = cpu::workers;
 namespace kernels = cpu::kernels;
@@ -155,7 +155,7 @@ private:
 };
 
 struct pipeline {
-  pipeline(flow::root_gate &gate, state &runtime) noexcept
+  pipeline(::flow::graph::root_gate &gate, state &runtime) noexcept
       : runtime(runtime),
         slot(gate, {nodes, accesses, edges, leases, promises}) {}
 
@@ -167,7 +167,7 @@ struct pipeline {
     std::atomic<unsigned> const &gate;
   };
 
-  auto active_stage() noexcept -> flow::stage & {
+  auto active_stage() noexcept -> ::flow::graph::stage & {
     if (!stage)
       std::terminate();
 
@@ -183,17 +183,17 @@ struct pipeline {
   }
 
   state &runtime;
-  std::array<flow::node_slot, 4> nodes{};
-  std::array<flow::access_slot, 4> accesses{};
-  std::array<flow::edge, 3> edges{};
+  std::array<::flow::graph::node_slot, 4> nodes{};
+  std::array<::flow::graph::access_slot, 4> accesses{};
+  std::array<::flow::graph::edge, 3> edges{};
   std::array<memory::lease, 2> leases{};
   std::array<memory::reservation, 2> promises{};
-  flow::flow_slot slot;
+  ::flow::graph::flow_slot slot;
   std::array<std::uint8_t, 16> graph_scratch{};
   std::atomic<bool> ready{};
   std::optional<ext::scope_detail::association> association;
-  flow::flow_handle accepted;
-  std::optional<flow::stage> stage;
+  ::flow::graph::flow_handle accepted;
+  std::optional<::flow::graph::stage> stage;
   std::size_t next{};
   file_transform_request request;
   inplace_stop_token external_stop;
@@ -252,7 +252,7 @@ struct topology_backing {
 };
 
 struct managed_flow {
-  managed_flow(flow::root_gate &gate,
+  managed_flow(::flow::graph::root_gate &gate,
                std::atomic<unsigned> const &shutdown_gate, state &runtime,
                unsigned cpu_capacity) noexcept
       : runtime(runtime),
@@ -267,7 +267,7 @@ struct managed_flow {
   };
   struct execution {
     [[nodiscard]] bool useful() const noexcept {
-      return graph->kinds[id] == flow::stage_kind::useful;
+      return graph->kinds[id] == ::flow::graph::stage_kind::useful;
     }
     [[nodiscard]] unsigned slot_bit() const noexcept {
       return 1U << static_cast<unsigned>(this - graph->active.data());
@@ -275,26 +275,26 @@ struct managed_flow {
     void publish_cpu_result() noexcept;
 
     managed_flow *graph{};
-    flow::node_id id{};
-    std::optional<flow::stage> stage;
+    ::flow::graph::node_id id{};
+    std::optional<::flow::graph::stage> stage;
     std::optional<vector_work> kernel;
-    flow::outcome cpu_outcome{};
+    ::flow::graph::outcome cpu_outcome{};
     io::stop_reason task_stop{};
   };
 
   state &runtime;
-  std::array<flow::node_slot, managed_limits.nodes> nodes{};
-  std::array<flow::access_slot, managed_limits.accesses> accesses{};
-  std::array<flow::edge, managed_limits.edges> edges{};
+  std::array<::flow::graph::node_slot, managed_limits.nodes> nodes{};
+  std::array<::flow::graph::access_slot, managed_limits.accesses> accesses{};
+  std::array<::flow::graph::edge, managed_limits.edges> edges{};
   std::array<memory::lease, managed_limits.resources> leases{};
   std::array<memory::reservation, managed_limits.resources> promises{};
-  flow::flow_slot slot;
+  ::flow::graph::flow_slot slot;
   std::array<std::uint8_t, managed_limits.nodes * managed_limits.nodes>
       scratch{};
   std::array<runtime_stage, managed_limits.nodes> stages{};
   std::optional<provider_task> provider;
-  std::array<flow::stage_kind, managed_limits.nodes> kinds{};
-  std::array<flow::domain, managed_limits.nodes> domains{};
+  std::array<::flow::graph::stage_kind, managed_limits.nodes> kinds{};
+  std::array<::flow::graph::domain, managed_limits.nodes> domains{};
   std::array<runtime_node_result, managed_limits.nodes> results{};
   std::array<unsigned, managed_limits.nodes> successors{};
   std::array<std::uint8_t, managed_limits.nodes> dependencies{};
@@ -305,7 +305,7 @@ struct managed_flow {
   std::array<std::optional<io::io_error>, managed_files> close_errors;
   std::atomic<bool> ready{};
   std::optional<ext::scope_detail::association> association;
-  flow::flow_handle accepted;
+  ::flow::graph::flow_handle accepted;
   managed_completion completion;
   std::atomic<unsigned> const &shutdown_gate;
   unsigned const cpu_capacity;
@@ -411,16 +411,17 @@ struct state {
   void start_cleanup() noexcept;
   void finish_pipeline() noexcept;
   void retire_managed_slot(std::span<memory::lease>) noexcept;
-  auto accept_managed(flow::description const &, std::span<runtime_stage const>,
+  auto accept_managed(::flow::graph::description const &,
+                      std::span<runtime_stage const>,
                       std::span<runtime_file const>, managed_completion,
                       inplace_stop_token, offer_stamp,
                       provider_task const *) noexcept
-      -> std::expected<flow::flow_handle, flow::flow_error>;
+      -> std::expected<::flow::graph::flow_handle, ::flow::graph::flow_error>;
   bool managed_turn(unsigned mode) noexcept;
   void finish_managed_node(managed_flow::execution &node,
                            runtime_node_result result,
                            std::optional<io::stop_reason> stop = {}) noexcept;
-  void record_managed_terminal(flow::node_id, runtime_node_result,
+  void record_managed_terminal(::flow::graph::node_id, runtime_node_result,
                                std::optional<io::stop_reason>, bool) noexcept;
   bool dispatch_managed_node(managed_flow::execution &) noexcept;
   bool dispatch_managed_vector(managed_flow::execution &,
@@ -454,10 +455,12 @@ struct state {
   kernels::capabilities cpu_domain{};
   std::optional<cpu::kernel_handle> affine;
 
-  static constexpr std::array routes{flow::route{flow::domain::io, 0, 0},
-                                     flow::route{flow::domain::cpu, 0, 0},
-                                     flow::route{flow::domain::control, 0, 0}};
-  flow::root_gate roots{*config.storage.account, routes, managed_limits};
+  static constexpr std::array routes{
+      ::flow::graph::route{::flow::graph::domain::io, 0, 0},
+      ::flow::graph::route{::flow::graph::domain::cpu, 0, 0},
+      ::flow::graph::route{::flow::graph::domain::control, 0, 0}};
+  ::flow::graph::root_gate roots{*config.storage.account, routes,
+                                 managed_limits};
   ext::scope_detail::scope_state scope;
   std::atomic<bool> managed_occupied{};
   pipeline work{roots, *this};
@@ -497,4 +500,4 @@ struct state {
   bool execution_sealed{};
   bool joined{};
 };
-} // namespace sched_flow::runtime_detail
+} // namespace flow::runtime_detail

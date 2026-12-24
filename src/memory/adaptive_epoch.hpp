@@ -7,7 +7,7 @@
 #include <mutex>
 #include <vector>
 
-namespace sched_flow::memory::detail {
+namespace flow::memory::detail {
 
 struct adaptive_epoch_owner {
   credit_owner_id credit;
@@ -55,4 +55,4 @@ private:
   std::optional<std::uint64_t> topology_;
   std::uint64_t epoch_{};
 };
-} // namespace sched_flow::memory::detail
+} // namespace flow::memory::detail

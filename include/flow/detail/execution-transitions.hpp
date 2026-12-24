@@ -2,7 +2,7 @@
 
 #include <flow/detail/dependent-operations.hpp>
 
-namespace sched_flow::native_detail {
+namespace flow::native_detail {
 
 struct on_t;
 
@@ -699,4 +699,4 @@ struct on_t : detail::scheduler_adaptor<on_t> {
 
 inline constexpr on_t on{};
 
-} // namespace sched_flow::native_detail
+} // namespace flow::native_detail

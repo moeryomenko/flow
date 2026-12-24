@@ -13,20 +13,20 @@
 
 namespace flow::execution {
 
-using ::sched_flow::native_detail::fixed_pool_error;
-using ::sched_flow::native_detail::fixed_pool_placement;
+using ::flow::native_detail::fixed_pool_error;
+using ::flow::native_detail::fixed_pool_placement;
 
 namespace detail {
 
 using native_loop_handle =
-    decltype(std::declval<::sched_flow::native_detail::run_loop &>()
-                 .get_scheduler());
+    decltype(std::declval<::flow::native_detail::run_loop &>().get_scheduler());
 using native_loop_signatures =
     completion_signatures<set_value_t(), set_error_t(std::exception_ptr),
                           set_stopped_t()>;
-using native_cpu_signatures = completion_signatures<
-    set_value_t(), set_error_t(::sched_flow::native_detail::fixed_pool_error),
-    set_stopped_t()>;
+using native_cpu_signatures =
+    completion_signatures<set_value_t(),
+                          set_error_t(::flow::native_detail::fixed_pool_error),
+                          set_stopped_t()>;
 
 class hosted_loop_scheduler {
 public:
@@ -94,7 +94,7 @@ public:
 
 private:
   friend auto kernel_resource(const hosted_pool_scheduler &scheduler) noexcept
-    requires std::same_as<Resource, ::sched_flow::cpu::vector_scheduler>
+    requires std::same_as<Resource, ::flow::cpu::vector_scheduler>
   {
     return scheduler.resource_;
   }
@@ -128,26 +128,23 @@ public:
   void finish() noexcept { loop_.finish(); }
 
 private:
-  ::sched_flow::native_detail::run_loop loop_;
+  ::flow::native_detail::run_loop loop_;
 };
 
-inline auto as_scheduler(::sched_flow::cpu::task_scheduler resource) noexcept {
+inline auto as_scheduler(::flow::cpu::task_scheduler resource) noexcept {
   return detail::hosted_pool_scheduler{std::move(resource)};
 }
 
-inline auto
-as_scheduler(::sched_flow::cpu::vector_scheduler resource) noexcept {
+inline auto as_scheduler(::flow::cpu::vector_scheduler resource) noexcept {
   return detail::hosted_pool_scheduler{std::move(resource)};
 }
 
-inline auto
-enqueue(const ::sched_flow::cpu::task_scheduler &resource) noexcept {
+inline auto enqueue(const ::flow::cpu::task_scheduler &resource) noexcept {
   return detail::make_native_poll_sender<detail::native_cpu_signatures, true>(
       resource.schedule());
 }
 
-inline auto
-enqueue(const ::sched_flow::cpu::vector_scheduler &resource) noexcept {
+inline auto enqueue(const ::flow::cpu::vector_scheduler &resource) noexcept {
   return detail::make_native_poll_sender<detail::native_cpu_signatures, true>(
       resource.schedule());
 }
@@ -168,7 +165,7 @@ public:
 
   fixed_thread_pool(
       std::size_t workers, std::size_t capacity, fixed_pool_placement placement,
-      std::span<std::shared_ptr<::sched_flow::memory::worker_resource> const>
+      std::span<std::shared_ptr<::flow::memory::worker_resource> const>
           resources)
       : pool_(workers, capacity, placement, resources) {}
 
@@ -184,13 +181,13 @@ public:
   void join() noexcept { pool_.join(); }
 
 private:
-  ::sched_flow::native_detail::fixed_thread_pool pool_;
+  ::flow::native_detail::fixed_thread_pool pool_;
 };
 
-using ::sched_flow::native_detail::manual_timer_error;
+using ::flow::native_detail::manual_timer_error;
 
 class manual_execution_context {
-  using Resource = ::sched_flow::native_detail::manual_execution_context;
+  using Resource = ::flow::native_detail::manual_execution_context;
   Resource resource_;
 
   class scheduler_handle {
@@ -260,25 +257,22 @@ inline constexpr bool detail::inline_rejection<
     true;
 
 using vector_scheduler =
-    detail::hosted_pool_scheduler<::sched_flow::cpu::vector_scheduler>;
+    detail::hosted_pool_scheduler<::flow::cpu::vector_scheduler>;
 using task_pool_scheduler =
-    detail::hosted_pool_scheduler<::sched_flow::cpu::task_scheduler>;
+    detail::hosted_pool_scheduler<::flow::cpu::task_scheduler>;
 
 [[nodiscard]] inline auto
 register_kernel(const vector_scheduler &scheduler,
-                ::sched_flow::cpu::kernel_manifest manifest) noexcept {
-  return ::sched_flow::cpu::register_kernel(kernel_resource(scheduler),
-                                            manifest);
+                ::flow::cpu::kernel_manifest manifest) noexcept {
+  return ::flow::cpu::register_kernel(kernel_resource(scheduler), manifest);
 }
 
 [[nodiscard]] inline auto
-dispatch(const vector_scheduler &scheduler,
-         ::sched_flow::cpu::kernel_handle kernel,
-         ::sched_flow::cpu::kernel_bindings bindings,
-         ::sched_flow::cpu::dispatch_options options = {}) noexcept {
-  return ::sched_flow::cpu::dispatch(kernel_resource(scheduler),
-                                     std::move(kernel), std::move(bindings),
-                                     options);
+dispatch(const vector_scheduler &scheduler, ::flow::cpu::kernel_handle kernel,
+         ::flow::cpu::kernel_bindings bindings,
+         ::flow::cpu::dispatch_options options = {}) noexcept {
+  return ::flow::cpu::dispatch(kernel_resource(scheduler), std::move(kernel),
+                               std::move(bindings), options);
 }
 
 } // namespace flow::execution

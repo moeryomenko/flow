@@ -20,7 +20,7 @@
 #include <vector>
 
 namespace {
-namespace sf = sched_flow;
+namespace sf = flow;
 namespace ex = sf::native_detail;
 using contention_fixture::clock_type;
 using contention_fixture::ns;

@@ -5,7 +5,7 @@
 #include <cstdint>
 #include <utility>
 
-namespace sched_flow::net::linux_native {
+namespace flow::net::linux_native {
 
 auto provided_buffer::observe(io::uring::client_event cqe) noexcept
     -> io::uring::receive::event {
@@ -28,9 +28,9 @@ auto provided_buffer::observe(io::uring::client_event cqe) noexcept
   return *event;
 }
 
-} // namespace sched_flow::net::linux_native
+} // namespace flow::net::linux_native
 
-namespace sched_flow::net::detail {
+namespace flow::net::detail {
 namespace native = linux_native;
 namespace ring = io::uring;
 
@@ -727,9 +727,9 @@ void stream_service::retire_buffers() noexcept {
     }
   }
 }
-} // namespace sched_flow::net::detail
+} // namespace flow::net::detail
 
-namespace sched_flow::net {
+namespace flow::net {
 received_chunk::received_chunk(std::shared_ptr<detail::stream_buffers> buffers,
                                memory::const_buffer_lease lease) noexcept
     : buffers_(std::move(buffers)), lease_(std::move(lease)) {}
@@ -759,4 +759,4 @@ received_chunk::~received_chunk() {
   if (unit && unit->idle())
     buffers_->returned();
 }
-} // namespace sched_flow::net
+} // namespace flow::net

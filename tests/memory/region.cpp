@@ -14,8 +14,8 @@
 #include <limits>
 #include <thread>
 #include <utility>
-using sched_flow::memory::flow_resource;
-using sched_flow::memory::scratch_resource;
+using flow::memory::flow_resource;
+using flow::memory::scratch_resource;
 
 void scratch_lifecycle() {
   alignas(64) std::array<std::byte, 128> storage{};

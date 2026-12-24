@@ -1,15 +1,15 @@
 find_package(Threads REQUIRED)
 
-option(SCHED_FLOW_PERF_OBS_02 "Build private PERF-OBS-02 counters" OFF)
+option(FLOW_PERF_OBS_02 "Build private PERF-OBS-02 counters" OFF)
 
 add_library(flow-memory STATIC)
-if(SCHED_FLOW_PERF_OBS_02)
+if(FLOW_PERF_OBS_02)
   if(NOT CMAKE_SYSTEM_NAME STREQUAL "Linux" OR
      NOT CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|amd64|AMD64)$")
     message(FATAL_ERROR "PERF-OBS-02 counters require Linux x86-64")
   endif()
   target_sources(flow-memory PRIVATE diagnostic/perf.cpp)
-  target_compile_definitions(flow-memory PRIVATE SCHED_FLOW_PERF_OBS_02)
+  target_compile_definitions(flow-memory PRIVATE FLOW_PERF_OBS_02)
 endif()
 add_library(flow::memory ALIAS flow-memory)
 set_target_properties(flow-memory PROPERTIES
@@ -49,6 +49,6 @@ set_source_files_properties(adaptive.cpp cache_budget.cpp resource.cpp worker.cp
 )
 
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
-  target_compile_definitions(flow-memory PRIVATE SCHED_FLOW_MEMORY_LINUX_VM)
+  target_compile_definitions(flow-memory PRIVATE FLOW_MEMORY_LINUX_VM)
   target_sources(flow-memory PRIVATE linux/virtual_memory.cpp linux/extent.cpp)
 endif()

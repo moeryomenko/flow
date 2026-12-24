@@ -6,7 +6,7 @@
 #include <exception>
 #include <iostream>
 
-namespace sched_flow_test::hosted {
+namespace flow_test::hosted {
 
 void observe(bool condition, std::source_location where) {
   boost::ut::expect(condition, where);
@@ -24,11 +24,11 @@ void observe_count(std::size_t actual, std::size_t expected,
                    std::source_location where) {
   boost::ut::expect(boost::ut::eq(actual, expected), where);
 }
-} // namespace sched_flow_test::hosted
+} // namespace flow_test::hosted
 
 int main() try {
   using namespace boost::ut;
-  using namespace sched_flow_test::hosted;
+  using namespace flow_test::hosted;
 
   "inline completes in start"_test = inline_completes_in_start;
 

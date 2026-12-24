@@ -11,7 +11,7 @@
 #include <thread>
 #include <utility>
 
-namespace ex = sched_flow::native_detail;
+namespace ex = flow::native_detail;
 
 struct retry_sender {
   using sender_concept = ex::sender_t;
@@ -81,8 +81,7 @@ struct delayed_batch_sender {
   using sender_concept = ex::sender_t;
   using completion_signatures =
       ex::completion_signatures<ex::set_value_t(), ex::set_stopped_t(),
-                                ex::set_error_t(
-                                    sched_flow::cpu::dispatch_error),
+                                ex::set_error_t(flow::cpu::dispatch_error),
                                 ex::set_error_t(std::exception_ptr)>;
   delayed_batch_context *context;
   std::uint32_t operation_index;
@@ -112,13 +111,12 @@ struct delayed_batch_sender {
 
       switch (context->failure) {
       case delayed_batch_context::failure_kind::busy:
-        ex::set_error(std::move(receiver),
-                      sched_flow::cpu::dispatch_error::busy);
+        ex::set_error(std::move(receiver), flow::cpu::dispatch_error::busy);
 
         return;
       case delayed_batch_context::failure_kind::full:
         ex::set_error(std::move(receiver),
-                      sched_flow::cpu::dispatch_error::queue_full);
+                      flow::cpu::dispatch_error::queue_full);
 
         return;
       case delayed_batch_context::failure_kind::stopped:

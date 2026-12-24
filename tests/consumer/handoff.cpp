@@ -16,10 +16,10 @@
 
 namespace {
 
-namespace ex = sched_flow::native_detail;
-namespace ext = sched_flow::ext;
-namespace io = sched_flow::io;
-namespace memory = sched_flow::memory;
+namespace ex = flow::native_detail;
+namespace ext = flow::ext;
+namespace io = flow::io;
+namespace memory = flow::memory;
 
 void check(bool condition) {
   if (!condition) {
@@ -105,8 +105,8 @@ struct test_scheduler::sender {
     R receiver;
 
     void start() & noexcept {
-      static_assert(std::same_as<sched_flow::stop_token_of_t<ex::env_of_t<R>>,
-                                 sched_flow::never_stop_token>);
+      static_assert(std::same_as<flow::stop_token_of_t<ex::env_of_t<R>>,
+                                 flow::never_stop_token>);
       switch (result) {
       case delivery::success:
         ex::set_value(std::move(receiver));
@@ -166,11 +166,11 @@ struct result_sender {
     memory::lease buffer;
     R receiver;
     void start() & noexcept {
-      static_assert(std::same_as<sched_flow::stop_token_of_t<ex::env_of_t<R>>,
-                                 sched_flow::inplace_stop_token>);
+      static_assert(std::same_as<flow::stop_token_of_t<ex::env_of_t<R>>,
+                                 flow::inplace_stop_token>);
 
       check(*delivery_connected);
-      if (sched_flow::get_stop_token(ex::get_env(receiver)).stop_requested()) {
+      if (flow::get_stop_token(ex::get_env(receiver)).stop_requested()) {
         ex::set_stopped(std::move(receiver));
         return;
       }
@@ -219,8 +219,8 @@ auto pick_envelope(ex::completion_signatures<Sigs...>) -> typename error_type<
     std::tuple_element_t<sizeof...(Sigs) - 1, std::tuple<Sigs...>>>::type;
 
 struct stop_env {
-  sched_flow::inplace_stop_token token;
-  auto query(sched_flow::get_stop_token_t) const noexcept { return token; }
+  flow::inplace_stop_token token;
+  auto query(flow::get_stop_token_t) const noexcept { return token; }
 };
 
 using envelope = decltype(pick_envelope(
@@ -277,8 +277,8 @@ envelope &require_failure(std::optional<envelope> &failure) noexcept {
 }
 
 bool run(delivery source_result, delivery target_result, int &result,
-         std::optional<envelope> &failure,
-         sched_flow::inplace_stop_token token = {}, memory::lease buffer = {}) {
+         std::optional<envelope> &failure, flow::inplace_stop_token token = {},
+         memory::lease buffer = {}) {
   bool target_connected = false;
   auto state = ex::connect(
       ext::deliver_on_preserving(
@@ -325,7 +325,7 @@ void failed_delivery_retains_source_after_operation_destruction() {
       std::holds_alternative<stopped_packet>(require_failure(failure).cause()));
   failure.reset();
 
-  sched_flow::inplace_stop_source stop;
+  flow::inplace_stop_source stop;
   stop.request_stop();
   check(run(delivery::success, delivery::throwing_error, result, failure,
             stop.get_token()));
@@ -675,7 +675,7 @@ struct value_receiver {
 void downstream_stop_does_not_cancel_queued_delivery() {
   ex::manual_execution_context target;
 
-  sched_flow::inplace_stop_source stop;
+  flow::inplace_stop_source stop;
 
   int result = 0;
   auto state = ex::connect(

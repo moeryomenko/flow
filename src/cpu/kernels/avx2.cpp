@@ -6,7 +6,7 @@
 #include <cstring>
 #include <limits>
 
-namespace sched_flow::cpu::kernels {
+namespace flow::cpu::kernels {
 
 void affine_avx2(std::span<std::byte const> input, std::span<std::byte> output,
                  dispatch_options params, store_mode stores) noexcept {
@@ -91,4 +91,4 @@ bool probe_avx2(std::span<std::byte const> input,
                   : probe_step<false>(input, state, rounds);
 }
 
-} // namespace sched_flow::cpu::kernels
+} // namespace flow::cpu::kernels

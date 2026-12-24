@@ -33,8 +33,8 @@ extern bool fail_ordinary_allocation;
 
 namespace {
 
-namespace ex = sched_flow::native_detail;
-namespace ext = sched_flow::ext;
+namespace ex = flow::native_detail;
+namespace ext = flow::ext;
 namespace policies = std::execution;
 
 void check(bool condition,
@@ -47,8 +47,8 @@ void check(bool condition,
 }
 
 struct stop_env {
-  sched_flow::inplace_stop_token token;
-  auto query(sched_flow::get_stop_token_t) const noexcept { return token; }
+  flow::inplace_stop_token token;
+  auto query(flow::get_stop_token_t) const noexcept { return token; }
 };
 
 struct result {
@@ -338,10 +338,10 @@ struct scope_join_sink {
 template <bool Checked> void scoped_bulk_cleanup() {
   ex::manual_execution_context child_queue;
   ext::counting_scope scope;
-  sched_flow_test::test_latch entered{1};
-  sched_flow_test::test_latch resume{1};
-  sched_flow_test::test_latch cleanup_entered{1};
-  sched_flow_test::test_latch cleanup_resume{1};
+  flow_test::test_latch entered{1};
+  flow_test::test_latch resume{1};
+  flow_test::test_latch cleanup_entered{1};
+  flow_test::test_latch cleanup_resume{1};
   std::atomic<bool> joined = false;
   bool use_destroyed = false;
   bool released = false;
@@ -549,9 +549,9 @@ struct chunk_error : std::exception {
 
 template <bool Throw> void drain() {
   ex::manual_execution_context context;
-  sched_flow::inplace_stop_source source;
-  sched_flow_test::test_latch started{1};
-  sched_flow_test::test_latch released{1};
+  flow::inplace_stop_source source;
+  flow_test::test_latch started{1};
+  flow_test::test_latch released{1};
   bool returned_from_chunk = false;
   result out;
   const auto body = [&](std::uint64_t first,

@@ -10,7 +10,7 @@
 #include <string_view>
 #include <system_error>
 
-namespace sched_flow::io::linux_uring {
+namespace flow::io::linux_uring {
 
 struct hardware_receive_config {
   bool enable = false;
@@ -195,4 +195,4 @@ write_fixed_some_at(file_handle const &file, fixed_buffer_registration buffer,
                     file_options options = {}) noexcept
     -> detail::file_sender<transfer_result>;
 
-} // namespace sched_flow::io::linux_uring
+} // namespace flow::io::linux_uring

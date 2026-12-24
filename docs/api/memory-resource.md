@@ -9,7 +9,7 @@ caller-backed forms and `MEMORY.exception_enabled_sources` lists the hosted
 translation units.
 
 `<flow/memory/resource.hpp>` defines the independent resource API in
-`sched_flow::memory`. `lifetime`, `domain`, `latency_class`, and
+`flow::memory`. `lifetime`, `domain`, `latency_class`, and
 `allocation_properties` are advisory hints; they do not extend lifetimes or
 change reclamation. Defaults are unspecified lifetime, general domain, normal
 latency and cross-worker use.

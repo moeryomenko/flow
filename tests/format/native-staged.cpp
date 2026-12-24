@@ -215,8 +215,8 @@ int main(int argc, char **argv) try {
                .has_value());
     std::vector<std::string> command{
         cli, "hook", "--root", checkout.string(), "--formatter", formatter};
-    setenv("SCHED_FLOW_FORMAT_BUILD_DIRS", "[\"build/format\"]", 1);
-    unsetenv("SCHED_FLOW_FORMAT_HEADER_TUS");
+    setenv("FLOW_FORMAT_BUILD_DIRS", "[\"build/format\"]", 1);
+    unsetenv("FLOW_FORMAT_HEADER_TUS");
     auto without = flow::format::run_command(
         command, scratch, {}, std::chrono::seconds{90},
         std::size_t{4} * 1024 * 1024, never);
@@ -224,16 +224,15 @@ int main(int argc, char **argv) try {
     if (!without)
       expect(without.error().find("frontend rejected input") !=
              std::string::npos);
-    setenv("SCHED_FLOW_FORMAT_HEADER_TUS", "[\"src/value.hpp=src/source.cpp\"]",
-           1);
+    setenv("FLOW_FORMAT_HEADER_TUS", "[\"src/value.hpp=src/source.cpp\"]", 1);
     auto with = flow::format::run_command(command, scratch, {},
                                           std::chrono::seconds{90},
                                           std::size_t{4} * 1024 * 1024, never);
     expect(with.has_value());
     if (!with)
       std::cerr << with.error() << '\n';
-    unsetenv("SCHED_FLOW_FORMAT_BUILD_DIRS");
-    unsetenv("SCHED_FLOW_FORMAT_HEADER_TUS");
+    unsetenv("FLOW_FORMAT_BUILD_DIRS");
+    unsetenv("FLOW_FORMAT_HEADER_TUS");
   };
 
   "write and check source with generated header preserve header bytes"_test =

@@ -26,40 +26,36 @@ struct state_token {
   bool operator==(const state_token &) const = default;
 };
 struct static_query {
-  static constexpr bool query(sched_flow::forwarding_query_t) noexcept {
+  static constexpr bool query(flow::forwarding_query_t) noexcept {
     return true;
   }
 };
 struct no_default_query {
   no_default_query() = delete;
-  constexpr bool query(sched_flow::forwarding_query_t) const noexcept {
-    return true;
-  }
+  constexpr bool query(flow::forwarding_query_t) const noexcept { return true; }
 };
 struct state_query {
   bool state{};
-  constexpr bool query(sched_flow::forwarding_query_t) const noexcept {
+  constexpr bool query(flow::forwarding_query_t) const noexcept {
     return state;
   }
 };
 struct no_default_state_query {
   no_default_state_query() = delete;
   bool state;
-  constexpr bool query(sched_flow::forwarding_query_t) const noexcept {
+  constexpr bool query(flow::forwarding_query_t) const noexcept {
     return state;
   }
 };
-static_assert(sched_flow::unstoppable_token<sched_flow::never_stop_token>);
-static_assert(sched_flow::unstoppable_token<no_default_token>);
-static_assert(sched_flow::unstoppable_token<no_default_nonstatic_token>);
-static_assert(!sched_flow::unstoppable_token<state_token>);
+static_assert(flow::unstoppable_token<flow::never_stop_token>);
+static_assert(flow::unstoppable_token<no_default_token>);
+static_assert(flow::unstoppable_token<no_default_nonstatic_token>);
+static_assert(!flow::unstoppable_token<state_token>);
+static_assert(flow::native_detail::detail::forwarding_query_type<static_query>);
 static_assert(
-    sched_flow::native_detail::detail::forwarding_query_type<static_query>);
-static_assert(
-    sched_flow::native_detail::detail::forwarding_query_type<no_default_query>);
-static_assert(
-    !sched_flow::native_detail::detail::forwarding_query_type<state_query>);
-static_assert(!sched_flow::native_detail::detail::forwarding_query_type<
+    flow::native_detail::detail::forwarding_query_type<no_default_query>);
+static_assert(!flow::native_detail::detail::forwarding_query_type<state_query>);
+static_assert(!flow::native_detail::detail::forwarding_query_type<
               no_default_state_query>);
 } // namespace
 

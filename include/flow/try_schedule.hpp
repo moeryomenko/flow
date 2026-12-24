@@ -7,7 +7,7 @@
 
 #include <flow/detail/native-execution.hpp>
 
-namespace sched_flow::native_detail {
+namespace flow::native_detail {
 
 struct try_scheduler_t {};
 struct would_block_t {};
@@ -178,4 +178,4 @@ inline auto signal_scheduler::try_schedule() const noexcept
   return {*this, &slot_->credit_};
 }
 
-} // namespace sched_flow::native_detail
+} // namespace flow::native_detail

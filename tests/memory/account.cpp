@@ -42,7 +42,7 @@ void operator delete[](void *address, std::size_t) noexcept {
 }
 
 namespace {
-namespace mem = sched_flow::memory;
+namespace mem = flow::memory;
 
 template <class T>
 void check(T const &condition, std::source_location const source =

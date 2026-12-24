@@ -5,7 +5,7 @@
 #include <optional>
 #include <span>
 
-namespace sched_flow::memory::detail {
+namespace flow::memory::detail {
 
 struct credit_owner_id {
   std::size_t slot;
@@ -92,4 +92,4 @@ private:
   std::uint64_t sequence_{};
 };
 
-} // namespace sched_flow::memory::detail
+} // namespace flow::memory::detail

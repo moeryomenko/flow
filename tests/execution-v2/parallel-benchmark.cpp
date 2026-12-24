@@ -1,6 +1,6 @@
 #include <flow/execution.hpp>
 
-#if defined(SCHED_FLOW_BENCH_POOL_SETTINGS)
+#if defined(FLOW_BENCH_POOL_SETTINGS)
 #include "../../src/execution/parallel-pool.hpp"
 #endif
 
@@ -37,7 +37,7 @@ namespace ex = flow::execution;
 namespace th = flow::execution;
 using clock_type = std::chrono::steady_clock;
 
-#if defined(SCHED_FLOW_BENCH_POOL_SETTINGS)
+#if defined(FLOW_BENCH_POOL_SETTINGS)
 std::shared_ptr<ex::detail::parallel_pool> calibration_pool;
 #endif
 
@@ -51,7 +51,7 @@ struct options {
   std::size_t outstanding = 1;
   std::size_t seed = 42;
   std::size_t delay_us = 1000;
-#if defined(SCHED_FLOW_BENCH_POOL_SETTINGS)
+#if defined(FLOW_BENCH_POOL_SETTINGS)
   std::size_t workers = 8;
   std::size_t capacity = 1024;
   ex::detail::bulk_tuning tuning;
@@ -96,7 +96,7 @@ options parse(int argc, char **argv) {
       result.seed = number(value);
     else if (key == "--delay-us")
       result.delay_us = number(value);
-#if defined(SCHED_FLOW_BENCH_POOL_SETTINGS)
+#if defined(FLOW_BENCH_POOL_SETTINGS)
     else if (key == "--workers")
       result.workers = number(value);
     else if (key == "--capacity")
@@ -794,7 +794,7 @@ void print_samples(const std::vector<sample> &samples) {
 
 void benchmark(const options &opt) {
   const auto cold_begin = clock_type::now();
-#if defined(SCHED_FLOW_BENCH_POOL_SETTINGS)
+#if defined(FLOW_BENCH_POOL_SETTINGS)
   calibration_pool = std::make_shared<ex::detail::parallel_pool>(
       opt.workers, opt.capacity, opt.tuning);
 #endif
@@ -874,7 +874,7 @@ void benchmark(const options &opt) {
 
 } // namespace
 
-#if defined(SCHED_FLOW_BENCH_POOL_SETTINGS)
+#if defined(FLOW_BENCH_POOL_SETTINGS)
 auto ex::parallel_scheduler_replacement::query_parallel_scheduler_backend()
     -> std::shared_ptr<parallel_scheduler_backend> {
   return calibration_pool;

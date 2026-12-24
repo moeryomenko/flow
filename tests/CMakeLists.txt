@@ -1,4 +1,4 @@
-option(SCHED_FLOW_TEST_NAMED_URING "Run the named Linux 7.3 io_uring tests" OFF)
+option(FLOW_TEST_NAMED_URING "Run the named Linux 7.3 io_uring tests" OFF)
 add_subdirectory(native-evidence)
 add_test(
   NAME flow.ctest-evidence
@@ -20,14 +20,14 @@ if(TARGET flow-linux-uring)
     "${PROJECT_BINARY_DIR}/tests/uring-device-fixture/baseline.hpp"
   )
 endif()
-if(SCHED_FLOW_TEST_NAMED_URING AND (NOT TARGET flow-runtime OR NOT SCHED_FLOW_LIBURING_VERSION STREQUAL uring_baseline_liburing OR NOT CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|amd64|AMD64)$"))
+if(FLOW_TEST_NAMED_URING AND (NOT TARGET flow-runtime OR NOT FLOW_LIBURING_VERSION STREQUAL uring_baseline_liburing OR NOT CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|amd64|AMD64)$"))
   message(
     FATAL_ERROR
     "The named io_uring tests require the Linux x86-64 runtime and liburing ${uring_baseline_liburing}."
   )
 endif()
-if(SCHED_FLOW_TEST_NAMED_URING)
-  require_named_uring("${SCHED_FLOW_LIBURING_VERSION}")
+if(FLOW_TEST_NAMED_URING)
+  require_named_uring("${FLOW_LIBURING_VERSION}")
 endif()
 if(TARGET flow-linux-uring)
   configure_uring_fixture(
@@ -61,7 +61,7 @@ add_queue_tests(flow "${CMAKE_CURRENT_SOURCE_DIR}/consumer")
 set(
   try_schedule_audit_script "${PROJECT_SOURCE_DIR}/src/try_schedule/audit.cmake"
 )
-if(SCHED_FLOW_ENABLE_TRY_SCHEDULE)
+if(FLOW_ENABLE_TRY_SCHEDULE)
   add_subdirectory(try_schedule)
 endif()
 
@@ -148,8 +148,8 @@ add_test(
   "-Dhosted_example_source=${PROJECT_SOURCE_DIR}/tests/native-examples/hosted.cpp"
   "-Dtry_schedule_test_source=${CMAKE_CURRENT_SOURCE_DIR}/try_schedule"
   "-Dtry_schedule_audit_script=${try_schedule_audit_script}"
-  "-Dexpect_try_schedule=${SCHED_FLOW_ENABLE_TRY_SCHEDULE}"
-  "-Dexpect_bulk=${SCHED_FLOW_ENABLE_BULK}"
+  "-Dexpect_try_schedule=${FLOW_ENABLE_TRY_SCHEDULE}"
+  "-Dexpect_bulk=${FLOW_ENABLE_BULK}"
   "-Dexpect_linux_uring=$<TARGET_EXISTS:flow-linux-uring>"
   "-Dexpect_runtime=$<TARGET_EXISTS:flow-runtime>"
   "-Dexpect_transport=$<TARGET_EXISTS:flow-transport>"
@@ -195,7 +195,7 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CMAKE_SIZEOF_VOID_P EQUAL 8 AND CMAKE_
       "-Dconfig=$<CONFIG>"
       "-Dctest=${CMAKE_CTEST_COMMAND}"
       "-Dexpect_runtime=$<TARGET_EXISTS:flow-runtime>"
-      "-Dconsumer_named_uring=${SCHED_FLOW_TEST_NAMED_URING}"
+      "-Dconsumer_named_uring=${FLOW_TEST_NAMED_URING}"
       -Dconsumer_parallel=2
       -P
       "${CMAKE_CURRENT_SOURCE_DIR}/installed-consumer.cmake"
@@ -209,7 +209,7 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CMAKE_SIZEOF_VOID_P EQUAL 8 AND CMAKE_
     )
   endif()
 endif()
-if(SCHED_FLOW_TEST_NAMED_URING)
+if(FLOW_TEST_NAMED_URING)
   if(NOT TEST flow.static-installed-consumer)
     message(
       FATAL_ERROR "The named io_uring tests require the installed STATIC audit."
@@ -249,7 +249,7 @@ if(CMAKE_GENERATOR MATCHES "^Ninja" AND CMAKE_CXX_COMPILER_ID MATCHES "^(GNU|Cla
 endif()
 
 add_subdirectory(memory)
-add_subdirectory(flow)
+add_subdirectory(graph)
 add_subdirectory(cpu)
 add_subdirectory(io)
 if(TARGET flow-linux-net)

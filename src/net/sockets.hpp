@@ -21,7 +21,7 @@
 #include <variant>
 #include <vector>
 
-namespace sched_flow::net::linux_native {
+namespace flow::net::linux_native {
 
 namespace detail {
 struct socket_state;
@@ -399,4 +399,4 @@ private:
   bool shutting_down_{};
 };
 
-} // namespace sched_flow::net::linux_native
+} // namespace flow::net::linux_native

@@ -19,7 +19,7 @@
 #endif
 
 int main() {
-  namespace mem = sched_flow::memory;
+  namespace mem = flow::memory;
 
 #if defined(__linux__) && !defined(TEST_WITHOUT_EXCEPTIONS)
   mem::adaptive_cache_options adaptive_options;
@@ -43,10 +43,9 @@ int main() {
 #endif
 
   auto property =
-      mem::with_memory_resource(sched_flow::native_detail::empty_env{}, {});
+      mem::with_memory_resource(flow::native_detail::empty_env{}, {});
   if (mem::get_memory_resource(property) ||
-      &sched_flow::get_allocator(property).resource() !=
-          &mem::default_resource())
+      &flow::get_allocator(property).resource() != &mem::default_resource())
     return 23;
 
   mem::worker_resource worker;

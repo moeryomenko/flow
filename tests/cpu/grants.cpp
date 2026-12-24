@@ -14,10 +14,10 @@
 namespace {
 
 using namespace boost::ut;
-using namespace sched_flow::cpu;
+using namespace flow::cpu;
 using namespace admission;
-using sched_flow::control::operation_control;
-using sched_flow::control::progress;
+using flow::control::operation_control;
+using flow::control::progress;
 
 constexpr auto normal = service_class::normal;
 constexpr auto normal_index = static_cast<std::size_t>(normal);

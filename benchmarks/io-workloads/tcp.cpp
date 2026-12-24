@@ -21,7 +21,7 @@
 
 namespace replay {
 namespace {
-namespace sf = sched_flow;
+namespace sf = flow;
 namespace ex = sf::native_detail;
 namespace net = sf::net;
 

@@ -8,7 +8,7 @@ target_link_libraries(app PRIVATE flow::runtime)
 ```
 
 The target is installed on Linux x86-64 with supported GCC or Clang GNU
-drivers when `SCHED_FLOW_BUILD_URING=ON` and the exact liburing version is
+drivers when `FLOW_BUILD_URING=ON` and the exact liburing version is
 configured. The runtime checks the same live ring capabilities and liburing
 version as the [FILE provider](files.md#starting-and-driving-the-provider).
 Leave `kernel_release` and `kernel_build` empty for capability-only startup.
@@ -266,7 +266,7 @@ storage. See the [complete program](../../examples/managed.cpp).
 ```cpp
 namespace ex = flow::execution;
 auto work = ex::submit_flow(rt, first)
-          | ex::let_value([&](sched_flow::runtime_flow_report &report) {
+          | ex::let_value([&](flow::runtime_flow_report &report) {
               inspect(report);
               return ex::submit_flow(rt, second);
             });
@@ -305,7 +305,7 @@ follow the normal concurrent admission rules.
 | Observation | Completion and placement | Ownership |
 |---|---|---|
 | Already stopped at the precheck | Inline `set_stopped()` | No offer or transfer |
-| Rejection | Inline `set_error(flow::flow_error)` | Original error, caller retains inputs |
+| Rejection | Inline `set_error(::flow::graph::flow_error)` | Original error, caller retains inputs |
 | All nodes successful and no close error | `set_value(runtime_flow_report)` on the I/O owner | Owning result |
 | Failed node or file close error | `set_error(runtime_flow_failure)` with `kind == runtime_flow_failure_kind::failed` on the I/O owner | Full `report` including effects |
 | Otherwise any stopped node | Same envelope with `runtime_flow_failure_kind::cancelled` on the I/O owner | Full `report` including cleanup |
@@ -383,7 +383,7 @@ node IDs remain their original indices. The binding is one of:
 
 | Binding | Authorized route | Arguments and placement |
 |---|---|---|
-| `runtime_task_stage` | CPU or control | A bounded, nonthrowing callback receives the original node ID and a borrowed `flow::stage const&`. On CPU it runs under a fabric permit on the worker; on control it runs on the coordinator. Report success, failed or stopped. |
+| `runtime_task_stage` | CPU or control | A bounded, nonthrowing callback receives the original node ID and a borrowed `::flow::graph::stage const&`. On CPU it runs under a fabric permit on the worker; on control it runs on the coordinator. Report success, failed or stopped. |
 | `runtime_vector_stage` | CPU | A registered kernel certificate from this runtime and indices into the node's input, output and optional probe-start access ranges. VES uses the exact declared slices and its existing segment admission. It reports invalid kernel bindings as a node failure. |
 | `runtime_file_stage` | I/O | An index into the submitted FILE descriptors, an access index in the node, a positional offset and optional absolute deadline. READ is exact and needs a writable access; WRITE writes the complete readable access. Results come from the native owner and retain committed effect information. |
 
@@ -395,7 +395,7 @@ after all graph nodes retire, including cleanup. The close reservations
 are independent of application scheduling and each close error is
 reported separately.
 
-Submission returns a `flow::flow_handle` on acceptance or `flow::flow_error`
+Submission returns a `::flow::graph::flow_handle` on acceptance or `::flow::graph::flow_error`
 otherwise. FLOW validates the graph, storage, route, range, access hazards,
 bindings and future promises; the runtime additionally validates the
 action and file bindings. Rejection starts no node, sends no completion,

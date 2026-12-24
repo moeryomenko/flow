@@ -8,7 +8,7 @@
 #include <system_error>
 #include <variant>
 
-namespace sched_flow::io::uring {
+namespace flow::io::uring {
 
 enum class device_command : std::uint8_t { none, discard };
 
@@ -101,4 +101,4 @@ private:
   std::optional<active_command> active_;
 };
 
-} // namespace sched_flow::io::uring
+} // namespace flow::io::uring

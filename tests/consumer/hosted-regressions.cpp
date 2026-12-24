@@ -13,7 +13,7 @@
 #error "This installed hosted regression must compile without exceptions"
 #endif
 
-namespace ex = sched_flow::native_detail;
+namespace ex = flow::native_detail;
 using namespace std::chrono_literals;
 
 namespace {
@@ -42,7 +42,7 @@ struct observations {
 class stop_token {
 public:
   template <class F>
-  using callback_type = sched_flow::never_stop_token::callback_type<F>;
+  using callback_type = flow::never_stop_token::callback_type<F>;
 
   explicit stop_token(observations &seen) noexcept : seen_(&seen) {
     ++seen_->live_tokens;
@@ -68,7 +68,7 @@ private:
   observations *seen_;
 };
 
-static_assert(sched_flow::stoppable_token<stop_token>);
+static_assert(flow::stoppable_token<stop_token>);
 static_assert(!noexcept(std::declval<stop_token>().stop_requested()));
 
 struct receiver {
@@ -81,7 +81,7 @@ struct receiver {
     environment(const environment &) = delete;
     ~environment() { --seen.live_environments; }
 
-    stop_token query(sched_flow::get_stop_token_t) const noexcept {
+    stop_token query(flow::get_stop_token_t) const noexcept {
       return stop_token(seen);
     }
 

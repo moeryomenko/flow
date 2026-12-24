@@ -17,9 +17,9 @@ for variant in product diagnostic; do
     install=$diag_prefix
   fi
   cmake --preset format -B "$build/format-$variant" \
-    -DBUILD_TESTING=OFF -DSCHED_FLOW_BUILD_BENCHMARKS=OFF \
-    -DSCHED_FLOW_ENABLE_COMPILER=OFF -DSCHED_FLOW_ENABLE_TRANSPORT=OFF \
-    -DSCHED_FLOW_PERF_OBS_02="$counters" \
+    -DBUILD_TESTING=OFF -DFLOW_BUILD_BENCHMARKS=OFF \
+    -DFLOW_ENABLE_COMPILER=OFF -DFLOW_ENABLE_TRANSPORT=OFF \
+    -DFLOW_PERF_OBS_02="$counters" \
     -DCMAKE_CXX_SCAN_FOR_MODULES=OFF -DCMAKE_INSTALL_LIBDIR=lib
   cmake --build "$build/format-$variant" --parallel 2
   cmake --install "$build/format-$variant" --prefix "$install"
@@ -30,11 +30,11 @@ for project in cpu-workloads memory io-workloads pressure-workloads scan; do
     -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_EXPORT_COMPILE_COMMANDS=ON \
     -DCMAKE_PREFIX_PATH="$prefix;$json_prefix" -DFLOW_UT_INCLUDE="$ut" \
     -DCMAKE_CXX_FLAGS="-isystem $build/format-system/include" \
-    -DBUILD_TESTING=ON -DSCHED_FLOW_MEMORY_SCHEDULER_BENCH=ON \
-    -DSCHED_FLOW_MEMORY_PRESSURE_BENCH=ON -DSCHED_FLOW_MEMORY_CREDIT_DIAGNOSTIC=ON \
-    -DSCHED_FLOW_MEMORY_ALLOCATOR_REFERENCE=ON \
-    -DSCHED_FLOW_TBB_REFERENCE_VERSION="$(pkg-config --modversion tbb)" \
-    -DSCHED_FLOW_HIGHWAY_REFERENCE_VERSION="$(pkg-config --modversion libhwy)"
+    -DBUILD_TESTING=ON -DFLOW_MEMORY_SCHEDULER_BENCH=ON \
+    -DFLOW_MEMORY_PRESSURE_BENCH=ON -DFLOW_MEMORY_CREDIT_DIAGNOSTIC=ON \
+    -DFLOW_MEMORY_ALLOCATOR_REFERENCE=ON \
+    -DFLOW_TBB_REFERENCE_VERSION="$(pkg-config --modversion tbb)" \
+    -DFLOW_HIGHWAY_REFERENCE_VERSION="$(pkg-config --modversion libhwy)"
 done
 cmake -S benchmarks/perf-obs-02 -B "$build/format-standalone/perf-obs-02" -G Ninja \
   -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_EXPORT_COMPILE_COMMANDS=ON \

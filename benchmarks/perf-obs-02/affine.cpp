@@ -35,13 +35,13 @@
 #endif
 
 // Diagnostic-only linkage to the exact object used by registered dispatch.
-namespace sched_flow::cpu::kernels {
+namespace flow::cpu::kernels {
 void affine_avx2(std::span<std::byte const>, std::span<std::byte>,
                  dispatch_options, store_mode) noexcept;
 }
 
 namespace {
-namespace sf = sched_flow;
+namespace sf = flow;
 namespace ex = sf::native_detail;
 using clock_type = std::chrono::steady_clock;
 

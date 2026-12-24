@@ -15,7 +15,7 @@
 #include <variant>
 #include <vector>
 
-namespace sched_flow::transport {
+namespace flow::transport {
 
 enum class errc : std::uint8_t {
   invalid_configuration,
@@ -256,4 +256,4 @@ private:
   std::shared_ptr<detail::listener_state> state_;
 };
 
-} // namespace sched_flow::transport
+} // namespace flow::transport

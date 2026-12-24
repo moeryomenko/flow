@@ -126,7 +126,7 @@ int main() {
 
   auto unsupported = ex::register_kernel(vector, {});
   if (unsupported ||
-      unsupported.error() != sched_flow::cpu::kernel_error::unsupported)
+      unsupported.error() != flow::cpu::kernel_error::unsupported)
     return 2;
 
   using Dispatch = decltype(ex::dispatch(vector, *unsupported, {}));

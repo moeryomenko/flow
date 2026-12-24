@@ -2,7 +2,7 @@
 
 Include `<flow/stop_token.hpp>` and link `flow::core`. The
 declarations below map the selected [P2300R10 stop-token vocabulary] to
-`sched_flow`, directly under the root namespace. They use C++23 and do not
+`flow`, directly under the root namespace. They use C++23 and do not
 extend `std`.
 
 | Declaration | Contract |
@@ -14,7 +14,7 @@ extend `std`.
 | `get_stop_token_t`, `get_stop_token` | Forwarding query. Calls `env.query(get_stop_token)` on a const lvalue view of the environment if the expression is well-formed; the expression must be nonthrowing and yield a `stoppable_token`. Otherwise returns `never_stop_token{}`. The customization owns its own result construction and resource behavior. |
 | `stop_token_of_t<Env>` | The cv/ref-stripped type of `get_stop_token(std::declval<Env>())`. |
 
-The two query objects pass the canonical `sched_flow` object to a
+The two query objects pass the canonical `flow` object to a
 customization, even when the caller uses a copy of the object.
 
 A `std::stop_token` without the selected nested callback interface requires

@@ -5,7 +5,7 @@
 #include <cstddef>
 #include <cstdint>
 
-namespace sched_flow::cpu::admission {
+namespace flow::cpu::admission {
 
 using quantity = std::uint64_t;
 using tick = std::chrono::duration<quantity, std::nano>;
@@ -24,4 +24,4 @@ inline constexpr std::size_t class_count = 6;
 
 class ledger;
 
-} // namespace sched_flow::cpu::admission
+} // namespace flow::cpu::admission

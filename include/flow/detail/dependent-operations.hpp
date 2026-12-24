@@ -7,7 +7,7 @@
 #include <optional>
 #include <variant>
 
-namespace sched_flow::native_detail {
+namespace flow::native_detail {
 
 namespace detail {
 
@@ -490,4 +490,4 @@ inline constexpr let_value_t let_value{};
 inline constexpr let_error_t let_error{};
 inline constexpr let_stopped_t let_stopped{};
 
-} // namespace sched_flow::native_detail
+} // namespace flow::native_detail

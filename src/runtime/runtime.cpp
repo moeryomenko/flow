@@ -13,7 +13,7 @@
 #include <string_view>
 #include <unistd.h>
 
-namespace sched_flow {
+namespace flow {
 namespace {
 using namespace runtime_detail;
 
@@ -943,7 +943,7 @@ void state::service_prefetch(metrics_time now,
       observation.record(runtime_trace_lane::io,
                          {.time = now,
                           .transition = runtime_transition::prefetch_changed,
-                          .route = {flow::domain::cpu, 0, 0},
+                          .route = {::flow::graph::domain::cpu, 0, 0},
                           .prefetch = prefetch->status()});
   }
   if (deadline_missed)
@@ -1686,4 +1686,4 @@ auto runtime_detail::state::make(
 
   return runtime_owner{control.state_};
 }
-} // namespace sched_flow
+} // namespace flow

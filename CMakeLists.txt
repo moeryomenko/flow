@@ -2,46 +2,46 @@ cmake_minimum_required(VERSION 4.4)
 project(Flow VERSION 1.0.0 LANGUAGES CXX)
 
 option(
-  SCHED_FLOW_ENABLE_TRY_SCHEDULE "Build the audited signal scheduling provider"
+  FLOW_ENABLE_TRY_SCHEDULE "Build the audited signal scheduling provider"
   OFF
 )
 
 option(
-  SCHED_FLOW_ENABLE_COMPILER "Build the optional Clang recipe analyzer"
+  FLOW_ENABLE_COMPILER "Build the optional Clang recipe analyzer"
   OFF
 )
 
-option(SCHED_FLOW_ENABLE_BULK "Install the policy-bearing bulk extension" ON)
+option(FLOW_ENABLE_BULK "Install the policy-bearing bulk extension" ON)
 
 option(
-  SCHED_FLOW_ENABLE_TRANSPORT
+  FLOW_ENABLE_TRANSPORT
   "Build the optional authenticated transport provider"
   OFF
 )
 
 option(
-  SCHED_FLOW_ENABLE_EXECUTION "Build the first-party execution library"
+  FLOW_ENABLE_EXECUTION "Build the first-party execution library"
   OFF
 )
 
-option(SCHED_FLOW_BUILD_BENCHMARKS "Build the private Flow benchmark CLI" OFF)
+option(FLOW_BUILD_BENCHMARKS "Build the private Flow benchmark CLI" OFF)
 
 option(
-  SCHED_FLOW_ENABLE_CLANG_EXECUTION_COMPAT
+  FLOW_ENABLE_CLANG_EXECUTION_COMPAT
   "Use the existing Clang/libc++ C++26 execution compatibility profile"
   OFF
 )
 
-if(SCHED_FLOW_ENABLE_CLANG_EXECUTION_COMPAT AND NOT SCHED_FLOW_ENABLE_EXECUTION)
+if(FLOW_ENABLE_CLANG_EXECUTION_COMPAT AND NOT FLOW_ENABLE_EXECUTION)
   message(
     FATAL_ERROR
-    "SCHED_FLOW_ENABLE_CLANG_EXECUTION_COMPAT requires SCHED_FLOW_ENABLE_EXECUTION=ON."
+    "FLOW_ENABLE_CLANG_EXECUTION_COMPAT requires FLOW_ENABLE_EXECUTION=ON."
   )
 endif()
 
 set(feature_manifest "${PROJECT_BINARY_DIR}/package/features.json")
 
-if(SCHED_FLOW_ENABLE_TRY_SCHEDULE)
+if(FLOW_ENABLE_TRY_SCHEDULE)
   # A new configuration must earn its own public capability claim.
   file(REMOVE "${feature_manifest}")
 endif()
@@ -57,7 +57,7 @@ add_subdirectory(src/extensions)
 add_subdirectory(src/memory)
 add_subdirectory(src/io)
 
-if(SCHED_FLOW_ENABLE_TRANSPORT)
+if(FLOW_ENABLE_TRANSPORT)
   add_subdirectory(src/transport)
 endif()
 
@@ -67,7 +67,7 @@ if(TARGET flow-linux-uring)
   add_subdirectory(src/net)
 endif()
 
-add_subdirectory(src/flow)
+add_subdirectory(src/graph)
 add_subdirectory(src/cpu/admission)
 add_subdirectory(src/cpu/workers)
 
@@ -75,15 +75,15 @@ if(TARGET flow-linux-uring AND TARGET flow-kernel-avx2)
   add_subdirectory(src/runtime)
 endif()
 
-if(SCHED_FLOW_ENABLE_EXECUTION)
+if(FLOW_ENABLE_EXECUTION)
   add_subdirectory(src/execution)
 endif()
 
-if(SCHED_FLOW_ENABLE_TRY_SCHEDULE)
+if(FLOW_ENABLE_TRY_SCHEDULE)
   add_subdirectory(src/try_schedule)
 endif()
 
-if(SCHED_FLOW_ENABLE_COMPILER)
+if(FLOW_ENABLE_COMPILER)
   # Installed LLVM package checks can use C (for example, FindLibEdit).
   enable_language(C)
 
@@ -96,7 +96,7 @@ if(BUILD_TESTING)
   add_subdirectory(tests)
 endif()
 
-if(SCHED_FLOW_BUILD_BENCHMARKS)
+if(FLOW_BUILD_BENCHMARKS)
   add_subdirectory(benchmarks)
 endif()
 

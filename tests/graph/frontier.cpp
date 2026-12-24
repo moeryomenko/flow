@@ -1,4 +1,4 @@
-#include <flow/flow.hpp>
+#include <flow/graph.hpp>
 
 #include <boost/ut.hpp>
 
@@ -39,9 +39,9 @@ void operator delete[](void *address, std::size_t) noexcept {
 }
 
 namespace {
-namespace flow = sched_flow::flow;
-namespace memory = sched_flow::memory;
-using enum flow::flow_error;
+namespace graph = ::flow::graph;
+namespace memory = ::flow::memory;
+using enum graph::flow_error;
 using enum memory::access_mode;
 
 void check(bool condition, std::source_location const source =
@@ -60,17 +60,17 @@ void verify(bool condition, std::source_location const source =
 }
 
 template <class Result>
-auto failed_with(Result const &result, flow::flow_error error) -> bool {
+auto failed_with(Result const &result, graph::flow_error error) -> bool {
   return !result && result.error() == error;
 }
 
-constexpr auto cpu = flow::route{flow::domain::cpu, 7, 1};
-constexpr auto io = flow::route{flow::domain::io, 7, 2};
+constexpr auto cpu = graph::route{graph::domain::cpu, 7, 1};
+constexpr auto io = graph::route{graph::domain::io, 7, 2};
 constexpr auto routes = std::array{cpu, io};
 
 struct fixture {
   memory::root_account root;
-  flow::root_gate gate{root, routes, {2, 4, 4, 4, 4}};
+  graph::root_gate gate{root, routes, {2, 4, 4, 4, 4}};
   memory::unit_slot input{root};
   memory::unit_slot output{root};
   std::array<std::byte, 8> bytes{};
@@ -88,18 +88,18 @@ struct fixture {
 };
 
 struct storage {
-  std::array<flow::node_slot, 4> nodes{};
-  std::array<flow::access_slot, 4> accesses{};
-  std::array<flow::edge, 4> edges{};
+  std::array<graph::node_slot, 4> nodes{};
+  std::array<graph::access_slot, 4> accesses{};
+  std::array<graph::edge, 4> edges{};
   std::array<memory::lease, 4> leases{};
   std::array<memory::reservation, 4> promises{};
   std::array<std::uint8_t, 16> scratch{};
-  flow::flow_slot slot;
+  graph::flow_slot slot;
 
-  explicit storage(flow::root_gate &gate)
+  explicit storage(graph::root_gate &gate)
       : slot(gate, {nodes, accesses, edges, leases, promises}) {}
 
-  auto accept(flow::root_gate &gate, flow::description const &plan) {
+  auto accept(graph::root_gate &gate, graph::description const &plan) {
     return gate.try_accept(slot, plan, scratch);
   }
 };
@@ -123,13 +123,14 @@ void validation_and_reuse() {
   auto const read_lease = input.slice(0, 4, read_only);
   probe(read_lease.has_value());
 
-  auto binding = std::array{flow::binding{&*read_lease, old_identity},
-                            flow::binding{&input, input.identity()}};
-  auto read = std::array{flow::access{0, 0, 4, memory::access_mode::read_only}};
-  auto write = std::array{flow::access{1, 2, 1, read_write}};
-  auto const nodes = std::array{flow::node{cpu, read}, flow::node{io, write}};
-  auto const direct = std::array{flow::edge{0, 1}};
-  auto plan = flow::description{nodes, direct, binding, {}};
+  auto binding = std::array{graph::binding{&*read_lease, old_identity},
+                            graph::binding{&input, input.identity()}};
+  auto read =
+      std::array{graph::access{0, 0, 4, memory::access_mode::read_only}};
+  auto write = std::array{graph::access{1, 2, 1, read_write}};
+  auto const nodes = std::array{graph::node{cpu, read}, graph::node{io, write}};
+  auto const direct = std::array{graph::edge{0, 1}};
+  auto plan = graph::description{nodes, direct, binding, {}};
   probe(failed_with(records.accept(f.gate, plan), invalid_binding));
   binding[0].identity = read_lease->identity();
   read[0].length = std::numeric_limits<std::size_t>::max();
@@ -140,7 +141,7 @@ void validation_and_reuse() {
   read[0].mode = memory::access_mode::read_only;
   plan.edges = {};
   probe(failed_with(records.accept(f.gate, plan), conflicting_access));
-  auto const cycle = std::array{flow::edge{0, 1}, flow::edge{1, 0}};
+  auto const cycle = std::array{graph::edge{0, 1}, graph::edge{1, 0}};
   plan.edges = cycle;
   probe(failed_with(records.accept(f.gate, plan), cyclic_dependency));
 
@@ -152,10 +153,10 @@ void validation_and_reuse() {
   auto first = f.gate.try_start(*accepted, 0);
   probe(first.has_value());
   probe(failed_with(first->bytes(1), invalid_range));
-  first->finish(flow::outcome::success);
+  first->finish(graph::outcome::success);
   auto second = f.gate.try_start(*accepted, 1);
   probe(second.has_value());
-  second->finish(flow::outcome::success);
+  second->finish(graph::outcome::success);
   probe(f.gate.try_retire(*accepted).has_value());
   auto next = records.accept(f.gate, plan);
   probe(next.has_value());
@@ -175,16 +176,16 @@ void sealed_descendants_publish_and_keep_storage() {
   storage records{f.gate};
   storage other{f.gate};
   auto input = f.reserve_input();
-  auto const binding = std::array{flow::binding{&input, input.identity()}};
+  auto const binding = std::array{graph::binding{&input, input.identity()}};
   auto const future =
       std::array{memory::reserve_request{&f.output, f.future, f.future.size()}};
-  auto const producer = std::array{flow::access{0, 0, 4, read_write},
-                                   flow::access{1, 0, 8, read_write}};
-  auto const consumer = std::array{flow::access{1, 0, 8, read_only}};
+  auto const producer = std::array{graph::access{0, 0, 4, read_write},
+                                   graph::access{1, 0, 8, read_write}};
+  auto const consumer = std::array{graph::access{1, 0, 8, read_only}};
   auto const nodes =
-      std::array{flow::node{cpu, producer}, flow::node{io, consumer}};
-  auto const edges = std::array{flow::edge{0, 1}};
-  auto const plan = flow::description{nodes, edges, binding, future};
+      std::array{graph::node{cpu, producer}, graph::node{io, consumer}};
+  auto const edges = std::array{graph::edge{0, 1}};
+  auto const plan = graph::description{nodes, edges, binding, future};
   verify(f.root.try_set_cap(15).has_value());
   verify(failed_with(records.accept(f.gate, plan), capacity_exhausted));
   verify(f.root.try_usage()->reserved == 0 && f.output.idle());
@@ -194,7 +195,7 @@ void sealed_descendants_publish_and_keep_storage() {
   verify(f.root.try_usage()->reserved == 8);
   input.reset();
   verify(!f.input.idle());
-  auto const fresh = flow::description{nodes, edges, {}, {}};
+  auto const fresh = graph::description{nodes, edges, {}, {}};
   f.gate.seal_roots();
   verify(failed_with(other.accept(f.gate, fresh), roots_sealed));
 
@@ -212,7 +213,7 @@ void sealed_descendants_publish_and_keep_storage() {
         worker_bytes_valid = bytes && bytes->size() == 8;
         check(worker_bytes_valid);
         (*bytes)[3] = std::byte{42};
-        task.finish(flow::outcome::success);
+        task.finish(graph::outcome::success);
       });
   for (;;) {
     auto next = f.gate.try_start(*accepted, 1);
@@ -224,7 +225,7 @@ void sealed_descendants_publish_and_keep_storage() {
     verify(failed_with(next->writable_bytes(0), access_denied));
     verify(next->bytes(0)->data()[3] == std::byte{42});
     verify(next->identity(0)->owner == &f.output);
-    next->finish(flow::outcome::success);
+    next->finish(graph::outcome::success);
     break;
   }
   worker.join();
@@ -247,14 +248,14 @@ void sharing_and_transitive_failure() {
   storage records{f.gate};
   storage second{f.gate};
   storage third{f.gate};
-  auto const binding = std::array{flow::binding{&input, input.identity()}};
-  auto const read = std::array{flow::access{0, 0, 4, read_only}};
-  auto const disjoint = std::array{flow::access{0, 4, 4, read_write}};
+  auto const binding = std::array{graph::binding{&input, input.identity()}};
+  auto const read = std::array{graph::access{0, 0, 4, read_only}};
+  auto const disjoint = std::array{graph::access{0, 4, 4, read_write}};
   auto const can_share = std::array{
-      flow::node{cpu, read}, flow::node{io, disjoint}, flow::node{io, read}};
-  auto const sharing_plan = flow::description{can_share, {}, binding, {}};
-  auto const unrelated_reader = std::array{flow::node{cpu, read}};
-  auto const other_plan = flow::description{unrelated_reader, {}, binding, {}};
+      graph::node{cpu, read}, graph::node{io, disjoint}, graph::node{io, read}};
+  auto const sharing_plan = graph::description{can_share, {}, binding, {}};
+  auto const unrelated_reader = std::array{graph::node{cpu, read}};
+  auto const other_plan = graph::description{unrelated_reader, {}, binding, {}};
   auto const sharing = records.accept(f.gate, sharing_plan);
   auto const other = second.accept(f.gate, other_plan);
   verify(sharing && other);
@@ -263,20 +264,20 @@ void sharing_and_transitive_failure() {
   for (std::size_t id = 0; id < can_share.size(); ++id) {
     auto active = f.gate.try_start(*sharing, id);
     verify(active.has_value());
-    active->finish(flow::outcome::success);
+    active->finish(graph::outcome::success);
   }
 
   auto shared_reader = f.gate.try_start(*other, 0);
   verify(shared_reader.has_value());
-  shared_reader->finish(flow::outcome::success);
+  shared_reader->finish(graph::outcome::success);
   verify(f.gate.try_retire(*sharing).has_value());
   verify(f.gate.try_retire(*other).has_value());
 
-  auto const write = std::array{flow::access{0, 0, 8, read_write}};
-  auto const ordered = std::array{flow::node{cpu, write}, flow::node{io, {}},
-                                  flow::node{io, read}};
-  auto const edges = std::array{flow::edge{0, 1}, flow::edge{1, 2}};
-  auto const order_plan = flow::description{ordered, edges, binding, {}};
+  auto const write = std::array{graph::access{0, 0, 8, read_write}};
+  auto const ordered = std::array{graph::node{cpu, write}, graph::node{io, {}},
+                                  graph::node{io, read}};
+  auto const edges = std::array{graph::edge{0, 1}, graph::edge{1, 2}};
+  auto const order_plan = graph::description{ordered, edges, binding, {}};
   verify(failed_with(f.gate.try_accept(records.slot, order_plan,
                                        std::span{records.scratch}.first(8)),
                      invalid_storage));
@@ -284,14 +285,14 @@ void sharing_and_transitive_failure() {
   verify(accepted.has_value());
   auto producer = f.gate.try_start(*accepted, 0);
   verify(producer.has_value());
-  producer->finish(flow::outcome::failed);
+  producer->finish(graph::outcome::failed);
   verify(failed_with(f.gate.try_start(*accepted, 2), not_ready));
   verify(failed_with(f.gate.try_start(*accepted, 1), skipped));
   verify(failed_with(f.gate.try_start(*accepted, 2), skipped));
   verify(f.gate.try_retire(*accepted).has_value());
 
   auto const unauthorized =
-      std::array{flow::node{flow::route{flow::domain::cpu, 8, 1}, {}}};
+      std::array{graph::node{graph::route{graph::domain::cpu, 8, 1}, {}}};
   verify(failed_with(records.accept(f.gate, {unauthorized, {}, {}, {}}),
                      unauthorized_route));
 }
@@ -301,13 +302,14 @@ void skip_and_cleanup_release() {
   storage records{f.gate};
   auto const future =
       std::array{memory::reserve_request{&f.output, f.future, f.future.size()}};
-  auto const write = std::array{flow::access{0, 0, 8, read_write}};
-  auto const nodes = std::array{flow::node{cpu, {}}, flow::node{io, write},
-                                flow::node{io, {}, flow::stage_kind::cleanup}};
+  auto const write = std::array{graph::access{0, 0, 8, read_write}};
+  auto const nodes =
+      std::array{graph::node{cpu, {}}, graph::node{io, write},
+                 graph::node{io, {}, graph::stage_kind::cleanup}};
   auto const edges = std::array{
-      flow::edge{0, 1}, flow::edge{1, 2, flow::dependency::after_terminal}};
+      graph::edge{0, 1}, graph::edge{1, 2, graph::dependency::after_terminal}};
   auto accepted =
-      records.accept(f.gate, flow::description{nodes, edges, {}, future});
+      records.accept(f.gate, graph::description{nodes, edges, {}, future});
   verify(accepted.has_value());
   f.gate.seal_roots();
   {
@@ -323,7 +325,7 @@ void skip_and_cleanup_release() {
   verify(f.root.try_usage()->reserved == 8);
   auto cleanup = f.gate.try_start(*accepted, 2);
   verify(cleanup.has_value());
-  cleanup->finish(flow::outcome::success);
+  cleanup->finish(graph::outcome::success);
   verify(f.gate.try_retire(*accepted).has_value());
   verify(f.root.try_usage()->reserved == 0 && f.output.idle());
 }
@@ -333,13 +335,13 @@ void concurrent_roots_cannot_own_conflicting_writes() {
   storage first{f.gate};
   storage second{f.gate};
   auto input = f.reserve_input();
-  auto const binding = std::array{flow::binding{&input, input.identity()}};
-  auto const write = std::array{flow::access{0, 0, 8, read_write}};
-  auto const nodes = std::array{flow::node{cpu, write}};
-  auto const plan = flow::description{nodes, {}, binding, {}};
+  auto const binding = std::array{graph::binding{&input, input.identity()}};
+  auto const write = std::array{graph::access{0, 0, 8, read_write}};
+  auto const nodes = std::array{graph::node{cpu, write}};
+  auto const plan = graph::description{nodes, {}, binding, {}};
   std::barrier start{2};
-  std::expected<flow::flow_handle, flow::flow_error> a;
-  std::expected<flow::flow_handle, flow::flow_error> b;
+  std::expected<graph::flow_handle, graph::flow_error> a;
+  std::expected<graph::flow_handle, graph::flow_error> b;
   {
     std::jthread worker([&] {
       start.arrive_and_wait();
@@ -357,7 +359,7 @@ void concurrent_roots_cannot_own_conflicting_writes() {
   auto const accepted = a ? *a : *b;
   auto stage = f.gate.try_start(accepted, 0);
   verify(stage.has_value());
-  stage->finish(flow::outcome::success);
+  stage->finish(graph::outcome::success);
   verify(f.gate.try_retire(accepted).has_value());
 }
 
@@ -365,11 +367,11 @@ void seal_races_with_root_publication() {
   fixture f;
   storage accepted_slot{f.gate};
   storage later_slot{f.gate};
-  auto const nodes = std::array{flow::node{cpu, {}}, flow::node{io, {}}};
-  auto const edges = std::array{flow::edge{0, 1}};
-  auto const plan = flow::description{nodes, edges, {}, {}};
+  auto const nodes = std::array{graph::node{cpu, {}}, graph::node{io, {}}};
+  auto const edges = std::array{graph::edge{0, 1}};
+  auto const plan = graph::description{nodes, edges, {}, {}};
   std::barrier start{2};
-  std::expected<flow::flow_handle, flow::flow_error> accepted;
+  std::expected<graph::flow_handle, graph::flow_error> accepted;
   {
     std::jthread racing([&] {
       start.arrive_and_wait();
@@ -387,10 +389,10 @@ void seal_races_with_root_publication() {
   auto root = f.gate.try_start(*accepted, 0);
   verify(root.has_value());
   verify(failed_with(f.gate.try_start(*accepted, 1), not_ready));
-  root->finish(flow::outcome::success);
+  root->finish(graph::outcome::success);
   auto descendant = f.gate.try_start(*accepted, 1);
   verify(descendant.has_value());
-  descendant->finish(flow::outcome::success);
+  descendant->finish(graph::outcome::success);
   verify(f.gate.try_retire(*accepted).has_value());
 }
 

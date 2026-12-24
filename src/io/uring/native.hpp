@@ -20,7 +20,7 @@
 #include <variant>
 #include <vector>
 
-namespace sched_flow::io::uring {
+namespace flow::io::uring {
 
 using clock = std::chrono::steady_clock;
 inline constexpr std::uint64_t native_id_bit = std::uint64_t{1} << 63U;
@@ -421,4 +421,4 @@ private:
 [[noreturn]] void control_failure(const char *action, int error = 0) noexcept;
 [[nodiscard]] auto next_context_generation() noexcept -> std::uint64_t;
 
-} // namespace sched_flow::io::uring
+} // namespace flow::io::uring

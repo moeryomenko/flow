@@ -362,7 +362,7 @@ struct continues_on_t {
 
     using Schedule = decltype(schedule(std::declval<Sch &>()));
 
-#if defined(SCHED_FLOW_EXECUTION_CXX26_PACKS)
+#if defined(FLOW_EXECUTION_CXX26_PACKS)
     return detail::map_signature_queries(
         [](auto child, auto scheduled) {
           return detail::transfer_signatures(child, scheduled);

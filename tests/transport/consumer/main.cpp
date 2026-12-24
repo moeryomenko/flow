@@ -19,10 +19,10 @@
 #include <utility>
 #include <vector>
 
-namespace tr = sched_flow::transport;
-namespace net = sched_flow::net;
-namespace io = sched_flow::io;
-namespace memory = sched_flow::memory;
+namespace tr = flow::transport;
+namespace net = flow::net;
+namespace io = flow::io;
+namespace memory = flow::memory;
 using namespace std::chrono_literals;
 
 namespace {
@@ -826,7 +826,7 @@ void test_race_limits(std::string const &fixture) {
             dns.queries() > 0,
         "c-ares loopback address resolution");
 
-  sched_flow::inplace_stop_source source;
+  flow::inplace_stop_source source;
   resolving =
       take(plan.resolve({.stop = source.get_token()}), "begin stopped DNS");
   check(source.request_stop(), "request DNS stop");

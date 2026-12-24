@@ -5,7 +5,7 @@
 #include <cstddef>
 #include <mutex>
 
-namespace sched_flow::memory::linux_vm {
+namespace flow::memory::linux_vm {
 
 // retained is free reserved address capacity, not resident memory.
 struct extent_statistics {
@@ -74,4 +74,4 @@ private:
   page *pages_{};
   std::size_t count_{}, page_size_{}, live_{}, requested_{}, purge_cursor_{};
 };
-} // namespace sched_flow::memory::linux_vm
+} // namespace flow::memory::linux_vm

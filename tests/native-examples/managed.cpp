@@ -9,9 +9,9 @@
 #include <tuple>
 #include <utility>
 
-namespace sf = sched_flow;
+namespace sf = flow;
 namespace ex = sf::native_detail;
-namespace fl = sf::flow;
+namespace fl = sf::graph;
 
 struct recover {
   bool accepted;

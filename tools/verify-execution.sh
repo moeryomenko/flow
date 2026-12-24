@@ -31,8 +31,8 @@ row() (
     -DCMAKE_CXX_FLAGS="$flags" -DCMAKE_CXX_STANDARD="$dialect" \
     -DCMAKE_CXX_STANDARD_REQUIRED=ON -DCMAKE_CXX_EXTENSIONS=OFF \
     -DCMAKE_BUILD_TYPE=Release -DCMAKE_EXPORT_COMPILE_COMMANDS=ON \
-    -DSCHED_FLOW_ENABLE_EXECUTION=ON -DSCHED_FLOW_EXECUTION_PROFILE="$profile" \
-    -DSCHED_FLOW_ENABLE_CLANG_EXECUTION_COMPAT="$compat" -DBUILD_TESTING=ON
+    -DFLOW_ENABLE_EXECUTION=ON -DFLOW_EXECUTION_PROFILE="$profile" \
+    -DFLOW_ENABLE_CLANG_EXECUTION_COMPAT="$compat" -DBUILD_TESTING=ON
   cmake --build "$b/build" --parallel "${JOBS:-2}" --target flow-execution-profile
   ctest --test-dir "$b/build" -R '^flow[.]execution[.]profile$' --no-tests=error --output-on-failure
   cmake --build "$b/build" --parallel "${JOBS:-2}"

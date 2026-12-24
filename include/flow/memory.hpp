@@ -7,11 +7,11 @@
 #include <expected>
 #include <span>
 
-namespace sched_flow::runtime_detail {
+namespace flow::runtime_detail {
 struct state;
 }
 
-namespace sched_flow::memory {
+namespace flow::memory {
 
 enum class memory_error : std::uint8_t {
   invalid_configuration,
@@ -406,7 +406,7 @@ private:
                arena_backend const *backend, std::span<std::byte> backing,
                arena_return_signal signal) noexcept
       -> std::expected<arena_preparation, arena_issue>;
-  friend struct sched_flow::runtime_detail::state;
+  friend struct ::flow::runtime_detail::state;
   [[nodiscard]] auto
   validate_runtime_binding(root_account const &, arena const *, arena const *,
                            std::span<std::byte const> execution,
@@ -428,4 +428,4 @@ private:
   std::size_t count_{};
 };
 
-} // namespace sched_flow::memory
+} // namespace flow::memory

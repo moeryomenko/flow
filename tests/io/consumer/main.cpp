@@ -15,9 +15,9 @@
 #endif
 
 namespace {
-namespace io = sched_flow::io;
-namespace memory = sched_flow::memory;
-namespace net = sched_flow::net;
+namespace io = flow::io;
+namespace memory = flow::memory;
+namespace net = flow::net;
 
 auto check_identity_and_effects() -> bool {
   constexpr io::request_identity request{.context_generation = 2,

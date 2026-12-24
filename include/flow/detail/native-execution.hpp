@@ -9,7 +9,7 @@
 #include <utility>
 #include <variant>
 
-namespace sched_flow {
+namespace flow {
 
 namespace detail {
 
@@ -54,9 +54,9 @@ struct get_allocator_t {
 
 inline constexpr get_allocator_t get_allocator{};
 
-} // namespace sched_flow
+} // namespace flow
 
-namespace sched_flow::native_detail {
+namespace flow::native_detail {
 
 struct receiver_t {};
 struct sender_t {};
@@ -326,7 +326,7 @@ template <detail::completion_tag Tag> struct get_completion_scheduler_t {
   }
 
   template <class Env>
-    requires sched_flow::detail::has_query<get_completion_scheduler_t, Env>
+    requires flow::detail::has_query<get_completion_scheduler_t, Env>
   constexpr decltype(auto) operator()(const Env &env) const noexcept;
 };
 
@@ -351,7 +351,7 @@ concept scheduler_category =
     std::destructible<Sch> &&
     requires(Sch &&sch) {
       { schedule(std::forward<Sch>(sch)) } -> sender;
-      requires sched_flow::detail::has_nothrow_query<
+      requires flow::detail::has_nothrow_query<
           get_completion_scheduler_t<set_value_t>,
           detail::schedule_attributes_t<Sch>>;
       {
@@ -383,7 +383,7 @@ concept scheduler = detail::valid_scheduler_categories<Sch>();
 
 template <detail::completion_tag Tag>
 template <class Env>
-  requires sched_flow::detail::has_query<get_completion_scheduler_t<Tag>, Env>
+  requires flow::detail::has_query<get_completion_scheduler_t<Tag>, Env>
 constexpr decltype(auto)
 get_completion_scheduler_t<Tag>::operator()(const Env &env) const noexcept {
   static_assert(noexcept(env.query(get_completion_scheduler<Tag>)),
@@ -404,7 +404,7 @@ struct get_domain_t {
   }
 
   template <class Env>
-    requires sched_flow::detail::has_query<get_domain_t, Env>
+    requires flow::detail::has_query<get_domain_t, Env>
   constexpr decltype(auto) operator()(const Env &env) const noexcept {
     static_assert(noexcept(env.query(*this)),
                   "get_domain query must be nonthrowing");
@@ -421,7 +421,7 @@ struct get_scheduler_t {
   }
 
   template <class Env>
-    requires sched_flow::detail::has_query<get_scheduler_t, Env>
+    requires flow::detail::has_query<get_scheduler_t, Env>
   constexpr decltype(auto) operator()(const Env &env) const noexcept {
     static_assert(noexcept(env.query(*this)),
                   "get_scheduler query must be nonthrowing");
@@ -441,7 +441,7 @@ struct get_delegation_scheduler_t {
   }
 
   template <class Env>
-    requires sched_flow::detail::has_query<get_delegation_scheduler_t, Env>
+    requires flow::detail::has_query<get_delegation_scheduler_t, Env>
   constexpr decltype(auto) operator()(const Env &env) const noexcept {
     static_assert(noexcept(env.query(*this)),
                   "get_delegation_scheduler query must be nonthrowing");
@@ -461,8 +461,8 @@ struct get_forward_progress_guarantee_t {
   template <scheduler Sch>
   constexpr auto operator()(Sch &&scheduler) const noexcept {
     const auto &sch = scheduler;
-    if constexpr (sched_flow::detail::has_query<
-                      get_forward_progress_guarantee_t, Sch>) {
+    if constexpr (flow::detail::has_query<get_forward_progress_guarantee_t,
+                                          Sch>) {
       static_assert(noexcept(sch.query(*this)),
                     "get_forward_progress_guarantee query must be nonthrowing");
 
@@ -1228,9 +1228,9 @@ namespace detail {
 // the unknown reference in a constant expression that doesn't read its state.
 template <class Query>
 concept forwarding_query_type = requires {
-  typename std::enable_if_t<sched_flow::forwarding_query(Query{})>;
+  typename std::enable_if_t<flow::forwarding_query(Query{})>;
 } || requires(const Query &key) {
-  typename std::enable_if_t<sched_flow::forwarding_query(key)>;
+  typename std::enable_if_t<flow::forwarding_query(key)>;
 };
 
 // Prvalue environments are owned. Reference results borrow from their
@@ -1239,8 +1239,8 @@ template <class Env> struct forwarding_env {
   Env env;
 
   template <forwarding_query_type Query, class... Args>
-    requires sched_flow::detail::has_query<Query, std::remove_reference_t<Env>,
-                                           Args...>
+    requires flow::detail::has_query<Query, std::remove_reference_t<Env>,
+                                     Args...>
   constexpr decltype(auto) query(const Query &key, Args &&...args) const
       noexcept(noexcept(
           std::as_const(env).query(key, std::forward<Args>(args)...))) {
@@ -1264,8 +1264,8 @@ template <class Local, class Parent> struct joined_env {
 
   template <class Query, class... Args>
     requires(!std::same_as<Query, enclosing_scope_query>) &&
-            sched_flow::detail::has_query<Query, std::remove_reference_t<Local>,
-                                          Args...>
+            flow::detail::has_query<Query, std::remove_reference_t<Local>,
+                                    Args...>
   constexpr decltype(auto) query(const Query &key, Args &&...args) const
       noexcept(noexcept(
           std::as_const(local).query(key, std::forward<Args>(args)...))) {
@@ -1274,10 +1274,10 @@ template <class Local, class Parent> struct joined_env {
 
   template <class Query, class... Args>
     requires(std::same_as<Query, enclosing_scope_query> ||
-             !sched_flow::detail::has_query<
-                 Query, std::remove_reference_t<Local>, Args...>) &&
-            sched_flow::detail::has_query<
-                Query, std::remove_reference_t<Parent>, Args...>
+             !flow::detail::has_query<Query, std::remove_reference_t<Local>,
+                                      Args...>) &&
+            flow::detail::has_query<Query, std::remove_reference_t<Parent>,
+                                    Args...>
   constexpr decltype(auto) query(const Query &key, Args &&...args) const
       noexcept(noexcept(
           std::as_const(parent).query(key, std::forward<Args>(args)...))) {
@@ -1365,7 +1365,7 @@ struct sender_decomposition<detail::sender_expression<Tag, Data, Children...>> {
   }
 };
 
-} // namespace sched_flow::native_detail
+} // namespace flow::native_detail
 
 #include <flow/detail/dependent-operations.hpp>
 #include <flow/detail/execution-transitions.hpp>

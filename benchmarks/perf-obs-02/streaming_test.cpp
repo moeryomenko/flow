@@ -12,7 +12,7 @@
 #include <span>
 #include <thread>
 
-namespace sf = sched_flow;
+namespace sf = flow;
 namespace ex = sf::native_detail;
 namespace mem = sf::memory;
 

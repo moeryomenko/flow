@@ -10,7 +10,7 @@
 #include <optional>
 #include <span>
 
-namespace sched_flow::io::uring {
+namespace flow::io::uring {
 
 inline constexpr unsigned receive_bundle_entries = 2;
 inline constexpr unsigned send_bundle_leases = 4;
@@ -144,4 +144,4 @@ private:
 using receive_bundle_batch = bundle_batch<false>;
 using send_bundle_batch = bundle_batch<true>;
 
-} // namespace sched_flow::io::uring
+} // namespace flow::io::uring

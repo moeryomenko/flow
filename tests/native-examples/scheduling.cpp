@@ -7,7 +7,7 @@
 #include <tuple>
 #include <utility>
 
-namespace ex = sched_flow::native_detail;
+namespace ex = flow::native_detail;
 
 int main() {
   // The threads drive the loops. when_all only joins the results.
@@ -24,7 +24,7 @@ int main() {
                            ex::starts_on(right.get_scheduler(), ex::just(22))) |
               ex::continues_on(left.get_scheduler()) |
               ex::then([](int x, int y) { return x + y; });
-  auto result = sched_flow::wait_detail::sync_wait(std::move(work));
+  auto result = flow::wait_detail::sync_wait(std::move(work));
 
   return result && std::get<0>(*result) == 42 ? 0 : 1;
 }

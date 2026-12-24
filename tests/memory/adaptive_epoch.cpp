@@ -11,7 +11,7 @@
 
 namespace {
 
-using namespace sched_flow::memory::detail;
+using namespace flow::memory::detail;
 
 void check(bool value) {
   boost::ut::expect(value);
@@ -103,7 +103,7 @@ void test_epochs() {
 
 #if defined(__linux__)
 void test_profile() {
-  using namespace sched_flow::memory;
+  using namespace flow::memory;
 
   std::shared_ptr<scheduler_resource> retained;
   {
@@ -154,7 +154,7 @@ void test_profile() {
 }
 
 void test_disabled_statistics() {
-  using namespace sched_flow::memory;
+  using namespace flow::memory;
 
   adaptive_cache_options options;
 
@@ -172,9 +172,9 @@ void test_disabled_statistics() {
 }
 
 void test_hosted_service() {
-  using namespace sched_flow::memory;
+  using namespace flow::memory;
 
-  namespace ex = sched_flow::native_detail;
+  namespace ex = flow::native_detail;
 
   using clock = std::chrono::steady_clock;
 
@@ -199,9 +199,8 @@ void test_hosted_service() {
 
   while (profile.usage().committed == 0 && clock::now() < deadline) {
     try {
-      check(
-          sched_flow::wait_detail::sync_wait(ex::schedule(pool.get_scheduler()))
-              .has_value());
+      check(flow::wait_detail::sync_wait(ex::schedule(pool.get_scheduler()))
+                .has_value());
     } catch (ex::fixed_pool_error error) {
       check(error == ex::fixed_pool_error::busy);
 

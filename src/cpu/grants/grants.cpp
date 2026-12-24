@@ -3,7 +3,7 @@
 #include <algorithm>
 #include <limits>
 
-namespace sched_flow::cpu::admission {
+namespace flow::cpu::admission {
 namespace {
 
 bool nonzero(traffic const &value) noexcept {
@@ -282,4 +282,4 @@ auto ledger::try_settle_grant(grants::report const &report,
   return applied;
 }
 
-} // namespace sched_flow::cpu::admission
+} // namespace flow::cpu::admission

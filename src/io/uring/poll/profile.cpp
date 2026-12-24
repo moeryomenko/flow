@@ -3,7 +3,7 @@
 #include <cerrno>
 #include <limits>
 
-namespace sched_flow::io::uring::poll {
+namespace flow::io::uring::poll {
 bool valid(linux_uring::polling_options const &options,
            unsigned cq_entries) noexcept {
   const auto idle = options.sqpoll_idle.count();
@@ -79,4 +79,4 @@ int configure_workers(io_uring &ring, linux_uring::io_worker_limits requested,
 
   return 0;
 }
-} // namespace sched_flow::io::uring::poll
+} // namespace flow::io::uring::poll

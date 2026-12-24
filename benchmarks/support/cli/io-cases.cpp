@@ -23,9 +23,9 @@
 
 namespace flow::bench::cli {
 namespace {
-namespace ex = sched_flow::native_detail;
-namespace io = sched_flow::io;
-namespace net = sched_flow::net;
+namespace ex = flow::native_detail;
+namespace io = flow::io;
+namespace net = flow::net;
 using namespace std::chrono_literals;
 using clock = std::chrono::steady_clock;
 

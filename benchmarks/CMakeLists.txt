@@ -1,9 +1,9 @@
 cmake_minimum_required(VERSION 4.4)
 project(FlowBenchmarkTools LANGUAGES CXX)
 
-option(SCHED_FLOW_BUILD_BENCHMARKS "Build the private Flow benchmark CLI" OFF)
+option(FLOW_BUILD_BENCHMARKS "Build the private Flow benchmark CLI" OFF)
 
-if(SCHED_FLOW_BUILD_BENCHMARKS)
+if(FLOW_BUILD_BENCHMARKS)
   if(NOT CMAKE_SYSTEM_NAME STREQUAL "Linux")
     message(FATAL_ERROR "The native Flow benchmark CLI requires Linux.")
   endif()

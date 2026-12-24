@@ -11,22 +11,22 @@
 #include <type_traits>
 #include <utility>
 
-namespace ex = sched_flow::native_detail;
+namespace ex = flow::native_detail;
 using namespace std::chrono_literals;
 
-namespace sched_flow_test::hosted {
+namespace flow_test::hosted {
 namespace {
 
 struct receiver {
   using receiver_concept = ex::receiver_t;
 
   struct environment {
-    sched_flow::inplace_stop_token token;
-    auto query(sched_flow::get_stop_token_t) const noexcept { return token; }
+    flow::inplace_stop_token token;
+    auto query(flow::get_stop_token_t) const noexcept { return token; }
   };
 
   int *result;
-  sched_flow::inplace_stop_token token{};
+  flow::inplace_stop_token token{};
   void *context = nullptr;
   void (*after)(void *) noexcept = nullptr;
 
@@ -71,7 +71,7 @@ template <class Scheduler> void check_scheduler(Scheduler schedule_on) {
 
 template <class Sender, int Expected, class Drive>
 void check_self_destruction(Sender offer, Drive drive,
-                            sched_flow::inplace_stop_token token = {}) {
+                            flow::inplace_stop_token token = {}) {
   using operation = ex::connect_result_t<Sender, receiver>;
 
   static_assert(!std::is_move_constructible_v<operation>);
@@ -220,7 +220,7 @@ void manual_closes_and_reports_overflow() {
         observe(ran);
       });
 
-  sched_flow::inplace_stop_source source;
+  flow::inplace_stop_source source;
 
   int result = 0;
   auto pending = ex::connect(ex::schedule(scheduler),
@@ -347,7 +347,7 @@ void loop_finishes_before_run_and_drains_reentrant_work() {
 
   int cancelled_result = 0;
 
-  sched_flow::inplace_stop_source source;
+  flow::inplace_stop_source source;
 
   auto child = ex::connect(offer, receiver{&child_result});
   auto running = ex::connect(
@@ -381,15 +381,14 @@ void loop_wakes_and_publishes_multiple_producers() {
   ex::run_loop loop;
   const auto offer = ex::schedule(loop.get_scheduler());
 
-  sched_flow_test::test_latch dispatched{1};
+  flow_test::test_latch dispatched{1};
 
   int wakeup = 0;
   auto handshake = ex::connect(
       offer,
-      receiver{
-          &wakeup, {}, &dispatched, [](void *address) noexcept {
-            static_cast<sched_flow_test::test_latch *>(address)->count_down();
-          }});
+      receiver{&wakeup, {}, &dispatched, [](void *address) noexcept {
+                 static_cast<flow_test::test_latch *>(address)->count_down();
+               }});
 
   std::thread driver([&] { loop.run(); });
 
@@ -429,7 +428,7 @@ void loop_wakes_and_publishes_multiple_producers() {
 
   const auto driver_id = driver.get_id();
 
-  sched_flow_test::test_latch producing{2};
+  flow_test::test_latch producing{2};
   const auto submit = [&](auto &receipts, auto &work) {
     producing.arrive_and_wait();
 
@@ -462,7 +461,7 @@ void loop_wakes_and_publishes_multiple_producers() {
 void loop_stopped_receiver_can_destroy_state() {
   ex::run_loop loop;
 
-  sched_flow::inplace_stop_source source;
+  flow::inplace_stop_source source;
   const auto requested_stop = source.request_stop();
   observe(requested_stop);
 
@@ -484,4 +483,4 @@ void static_scheduler_receiver_can_destroy_state() {
     loop.run();
   });
 }
-} // namespace sched_flow_test::hosted
+} // namespace flow_test::hosted

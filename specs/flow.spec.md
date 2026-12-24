@@ -167,23 +167,23 @@ These resources have explicit capacities and shutdown obligations. Their work is
 ### 3.1 Namespace and header contract
 
 The library and CMake package name is `flow`. The imported CMake
-targets use the `flow::` namespace. The C++26 execution namespace is `flow::execution`.
-Other resource and graph namespaces retain their `sched_flow` prefix,
-including `sched_flow::flow`.
+targets use the `flow::` namespace. All three execution profiles use
+`flow::execution`. Resources use `flow` and its subsystem namespaces.
 
 | Area | Namespace | Public header |
 |---|---|---|
 | Execution core, stop and environment support, synchronous consumers | `flow::execution` | `<flow/execution.hpp>` |
 | Hosted, runtime and memory execution bindings | `flow::execution` | `<flow/execution/hosted.hpp>`, `<flow/execution/runtime.hpp>`, `<flow/execution/memory.hpp>` |
-| Scope, cleanup, time, bulk, queue | `sched_flow::ext` | Corresponding `<flow/ext/*.hpp>` |
-| Runtime and configuration | `sched_flow` | `<flow/runtime.hpp>` |
-| Arenas, leases and reservations | `sched_flow::memory` | `<flow/memory.hpp>` |
-| CPU scheduling and kernels | `sched_flow::cpu` | `<flow/cpu.hpp>` |
-| I/O types and files | `sched_flow::io` | `<flow/io.hpp>` |
-| Socket operations and endpoint types | `sched_flow::net` | `<flow/net.hpp>` |
-| Linux provider configuration | `sched_flow::io::uring` | `<flow/io/uring.hpp>` |
-| Optional transport services | `sched_flow::transport` | `<flow/transport.hpp>` |
-| Explicit interoperability | `sched_flow::interop` | Adapter-specific headers |
+| Scope, cleanup, time, bulk, queue | `flow::ext` | Corresponding `<flow/ext/*.hpp>` |
+| Runtime and configuration | `flow` | `<flow/runtime.hpp>` |
+| Caller-backed managed DAGs | `flow::graph` | `<flow/graph.hpp>` |
+| Arenas, leases and reservations | `flow::memory` | `<flow/memory.hpp>` |
+| CPU scheduling and kernels | `flow::cpu` | `<flow/cpu.hpp>` |
+| I/O types and files | `flow::io` | `<flow/io.hpp>` |
+| Socket operations and endpoint types | `flow::net` | `<flow/net.hpp>` |
+| Linux provider configuration | `flow::io::linux_uring` | `<flow/linux_uring.hpp>` |
+| Optional transport services | `flow::transport` | `<flow/transport.hpp>` |
+| Explicit interoperability | `flow::interop` | Adapter-specific headers |
 
 The generic extension headers are `<flow/ext/scope.hpp>`, `<flow/ext/cleanup.hpp>`, `<flow/ext/time.hpp>`, `<flow/ext/bulk.hpp>`, `<flow/ext/queue.hpp>`, and `<flow/ext/erased.hpp>` as enabled.
 
@@ -632,7 +632,7 @@ The storage-maintenance owner remains available until its final reclamation obli
 The integrated interface contains these operations; exact sender implementation types are intentionally opaque:
 
 ```cpp
-namespace sched_flow {
+namespace flow {
   enum class shutdown_mode { drain, cancel };
   class runtime;
   class runtime_owner;                  // movable unique ownership
@@ -1006,7 +1006,7 @@ File handles and network handles are cheap control references with generation id
 The library uses one effect model across generic I/O, files and networking:
 
 ```cpp
-namespace sched_flow::io {
+namespace flow::io {
   enum class effect_state { none, confirmed_prefix, unknown };
   enum class stop_reason { none, requested, deadline, shutdown };
   enum class end_condition { none, end_of_stream };
@@ -1457,7 +1457,7 @@ A successful I/O value remains associated with the I/O owner until an explicit t
 The project provides:
 
 ```cpp
-sched_flow::ext::deliver_on_preserving(source, target_scheduler)
+flow::ext::deliver_on_preserving(source, target_scheduler)
 ```
 
 This adaptor reserves independent typed source-outcome packet storage before starting the source. The packet distinguishes each successful alternative, each error alternative and stopped. Successful/error payloads are constructed in place in owned decayed storage. A nonthrowing owning handle transfers the packet into a delivery error without moving the stored payloads; packet lifetime and retained-memory accounting survive destruction of the adaptor operation state. This changes reference delivery deliberately and is documented in its signatures.

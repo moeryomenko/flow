@@ -6,7 +6,7 @@
 #include <flow/memory/region.hpp>
 #include <utility>
 
-namespace sched_flow::memory {
+namespace flow::memory {
 void *scratch_resource::try_allocate(std::size_t bytes, std::size_t alignment,
                                      allocation_properties) noexcept {
   if (!std::has_single_bit(alignment) ||
@@ -94,4 +94,4 @@ void flow_resource::dependency::reset() noexcept {
     owner_ = nullptr;
   }
 }
-} // namespace sched_flow::memory
+} // namespace flow::memory

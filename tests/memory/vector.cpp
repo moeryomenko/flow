@@ -5,7 +5,7 @@
 #include <cstdint>
 
 namespace {
-namespace mem = sched_flow::memory;
+namespace mem = flow::memory;
 using namespace boost::ut;
 
 void check_vector_alignment(std::size_t alignment) {

@@ -4,7 +4,7 @@
 
 #include <limits>
 
-namespace sched_flow::io::uring {
+namespace flow::io::uring {
 namespace {
 constexpr auto max_offset = std::numeric_limits<std::uint64_t>::max();
 }
@@ -93,4 +93,4 @@ std::uint64_t device_commands::active_bytes() const noexcept {
   return active_ ? active_->bytes : 0;
 }
 
-} // namespace sched_flow::io::uring
+} // namespace flow::io::uring

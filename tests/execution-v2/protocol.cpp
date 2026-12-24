@@ -286,7 +286,7 @@ struct move_only_leaf {
   }
 };
 
-#if defined(SCHED_FLOW_EXECUTION_STRICT_CXX26)
+#if defined(FLOW_EXECUTION_STRICT_CXX26)
 consteval bool catches_dependency() {
   try {
     static_cast<void>(ex::get_completion_signatures<dependent_leaf>());
@@ -346,11 +346,11 @@ static_assert(!noexcept(ex::connect(leaf{},
                                     std::declval<throwing_copy_receiver &>())));
 // The CTest target always evaluates these assertions. A syntax-only tool
 // can parse the test without constexpr exception support.
-#if defined(SCHED_FLOW_EXECUTION_STRICT_CXX26)
+#if defined(FLOW_EXECUTION_STRICT_CXX26)
 static_assert(catches_dependency() && catches_malformed_answer());
 static_assert(ex::dependent_sender<dependent_leaf>);
 #endif
-#if !defined(SCHED_FLOW_EXECUTION_STRICT_CXX26)
+#if !defined(FLOW_EXECUTION_STRICT_CXX26)
 static_assert(
     std::same_as<decltype(ex::get_completion_signatures<malformed_leaf>()),
                  ex::detail::invalid_signature_result>);
@@ -369,7 +369,7 @@ static_assert(!ex::sender_in<malformed_leaf, ex::env<>>);
 static_assert(!ex::dependent_sender<malformed_leaf>);
 static_assert(!ex::sender_in<nonconstant_leaf, ex::env<>>);
 static_assert(!ex::dependent_sender<nonconstant_leaf>);
-#if defined(SCHED_FLOW_EXECUTION_STRICT_CXX26)
+#if defined(FLOW_EXECUTION_STRICT_CXX26)
 static_assert(ex::dependent_sender<throw_dependent_leaf>);
 #else
 static_assert(!ex::dependent_sender<throw_dependent_leaf>);
@@ -592,7 +592,7 @@ static_assert(ex::dependent_sender<relay<dep>>);
 static_assert(unusable<relay<dep>> && exact_int<relay<dep>, E>);
 static_assert(unusable<relay<bad>, E> && !ex::dependent_sender<relay<bad>>);
 static_assert(exact_int<relay<good>, E> && constant_query<relay<good>, E>);
-#if !defined(SCHED_FLOW_EXECUTION_STRICT_CXX26)
+#if !defined(FLOW_EXECUTION_STRICT_CXX26)
 constexpr bool supports_throwing_queries = false;
 #else
 constexpr bool supports_throwing_queries = true;
@@ -604,7 +604,7 @@ static_assert(!ex::dependent_sender<foreign_other_throw> &&
 static_assert(ex::dependent_sender<wrong_type_throw> ==
               supports_throwing_queries);
 static_assert(!ex::sender_in<wrong_type_throw, E>);
-#if defined(SCHED_FLOW_EXECUTION_STRICT_CXX26)
+#if defined(FLOW_EXECUTION_STRICT_CXX26)
 consteval bool catch_foreign() {
   try {
     (void)ex::get_completion_signatures<foreign_throw>();
@@ -626,7 +626,7 @@ consteval bool catch_other() {
 }
 static_assert(catch_foreign() && catch_other());
 #endif
-#if defined(SCHED_FLOW_EXECUTION_CXX26_PACKS)
+#if defined(FLOW_EXECUTION_CXX26_PACKS)
 static_assert(!constant_query<dep> && !constant_query<bad>);
 static_assert(!constant_query<relay<dep>> && !constant_query<relay<bad>>);
 #else
@@ -634,7 +634,7 @@ static_assert(constant_query<dep> && constant_query<bad>);
 #endif
 static_assert(constant_query<leaf<>>); // empty signatures are not a failure
 // Strict CHECKED-COMPLSIGS must have empty result type for rejected expression.
-#if defined(SCHED_FLOW_EXECUTION_STRICT_CXX26)
+#if defined(FLOW_EXECUTION_STRICT_CXX26)
 static_assert(std::same_as<
               decltype(ex::get_completion_signatures<foreign_throw>()), Empty>);
 static_assert(
@@ -673,7 +673,7 @@ consteval bool check_category() {
 
   static_assert(alias_query<S> == Available && alias_query<S, E> == WithEnv);
 
-#if defined(SCHED_FLOW_EXECUTION_CXX26_PACKS)
+#if defined(FLOW_EXECUTION_CXX26_PACKS)
   static_assert(constant_query<S> == Available &&
                 constant_query<S, E> == WithEnv);
 #endif

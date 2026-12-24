@@ -106,7 +106,7 @@ template <class T> consteval bool member_sender_binding() {
 }
 
 template <class S> constexpr auto structured_sender_tag(S &&source) {
-#if !defined(SCHED_FLOW_EXECUTION_CXX26_PACKS)
+#if !defined(FLOW_EXECUTION_CXX26_PACKS)
   (void)source;
   using Object = std::remove_reference_t<S>;
   if constexpr (requires { std::tuple_size<Object>::value; }) {

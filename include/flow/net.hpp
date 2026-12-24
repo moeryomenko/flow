@@ -9,7 +9,7 @@
 #include <string_view>
 #include <variant>
 
-namespace sched_flow::net {
+namespace flow::net {
 
 struct ipv4_address {
   std::array<std::uint8_t, 4> octets{};
@@ -78,4 +78,4 @@ inline constexpr std::size_t max_endpoint_text_size = 58;
                                    std::span<char> output) noexcept
     -> std::expected<std::string_view, endpoint_error>;
 
-} // namespace sched_flow::net
+} // namespace flow::net

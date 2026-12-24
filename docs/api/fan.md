@@ -7,7 +7,7 @@ for the current public bindings and outstanding integrations.
 
 
 Include `<flow/execution.hpp>` and link `flow::core`. These
-facilities are in `sched_flow::execution`. A sender domain can customize
+facilities are in `flow::execution`. A sender domain can customize
 the core expressions.
 
 | API | Default behavior |

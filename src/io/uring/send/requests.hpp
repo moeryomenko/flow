@@ -6,7 +6,7 @@
 #include <cstdint>
 #include <vector>
 
-namespace sched_flow::io::uring {
+namespace flow::io::uring {
 
 // Owner-local, embedded in stable logical operation storage.
 class send_lifetime {
@@ -85,4 +85,4 @@ private:
   std::vector<record> records_;
 };
 
-} // namespace sched_flow::io::uring
+} // namespace flow::io::uring

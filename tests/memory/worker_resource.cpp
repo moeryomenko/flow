@@ -27,7 +27,7 @@ namespace {
 
 #if defined(__linux__)
 void check_adaptive_resources() {
-  namespace memory = sched_flow::memory;
+  namespace memory = flow::memory;
 
   namespace detail = memory::detail;
 
@@ -147,7 +147,7 @@ void check_adaptive_resources() {
 #endif
 
 void check_domain_lifetime() {
-  namespace memory = sched_flow::memory;
+  namespace memory = flow::memory;
 
   std::unique_ptr<memory::scheduler_resource> resource;
   {
@@ -174,7 +174,7 @@ void check_domain_lifetime() {
 }
 
 void check_exclusive_claim() {
-  namespace memory = sched_flow::memory;
+  namespace memory = flow::memory;
 
   constexpr std::array slots{memory::cache_budget_slot{}};
   memory::cache_budget_domain domain{0, slots};
@@ -204,7 +204,7 @@ void check_exclusive_claim() {
 }
 
 void check_shared_budget() {
-  namespace memory = sched_flow::memory;
+  namespace memory = flow::memory;
 
   constexpr auto slab = std::size_t{16} * 1024;
   constexpr std::array slots{memory::cache_budget_slot{slab, slab, slab},
@@ -290,12 +290,12 @@ void check_shared_budget() {
 } // namespace
 
 void worker_lifecycle() {
-  check(sched_flow::memory::current_worker_resource() == nullptr);
+  check(flow::memory::current_worker_resource() == nullptr);
 
-  sched_flow::memory::worker_resource resource;
+  flow::memory::worker_resource resource;
 #if defined(__linux__)
   check(resource.bind());
-  check(sched_flow::memory::current_worker_resource() == &resource);
+  check(flow::memory::current_worker_resource() == &resource);
   check(!resource.bind());
   std::thread outsider([&] {
     check(!resource.try_allocate(32, 16));
@@ -317,8 +317,7 @@ void worker_lifecycle() {
 
   // The pending remote free remains in the slab while extent reclaim runs.
   constexpr auto block_size = std::size_t{128} * 1024;
-  auto extents =
-      sched_flow::memory::make_scheduler_resource({0, 16 * block_size});
+  auto extents = flow::memory::make_scheduler_resource({0, 16 * block_size});
   auto *released = extents->try_allocate(block_size, 4096);
   check(released);
   static_cast<char *>(released)[0] = 41;
@@ -334,7 +333,7 @@ void worker_lifecycle() {
   resource.deallocate(guard, 32, 16);
   resource.retire();
 
-  check(sched_flow::memory::current_worker_resource() == nullptr);
+  check(flow::memory::current_worker_resource() == nullptr);
 
   std::thread successor([&] {
     resource.deallocate(p, 32, 16);

@@ -22,7 +22,7 @@ function(configure_producer enabled flags)
   run("${CMAKE_COMMAND}" -S "${source}" -B "${build}" -G Ninja
     "-DCMAKE_CXX_COMPILER=${compiler}" -DCMAKE_BUILD_TYPE=Release
     "-DCMAKE_CXX_FLAGS=${flags}" -DBUILD_TESTING=OFF
-    "-DSCHED_FLOW_ENABLE_TRY_SCHEDULE=${enabled}"
+    "-DFLOW_ENABLE_TRY_SCHEDULE=${enabled}"
     "-DCMAKE_ARCHIVE_OUTPUT_DIRECTORY=${work}/archives"
     -DCMAKE_INSTALL_LIBDIR=lib -DCMAKE_INSTALL_INCLUDEDIR=include)
 endfunction()

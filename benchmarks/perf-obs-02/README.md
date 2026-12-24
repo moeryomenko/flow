@@ -14,7 +14,7 @@ taskset -c 2 ctest --test-dir build/affine --output-on-failure --no-tests=error
 ```
 
 Replace CPU 2 with a logical CPU allowed by the process affinity mask.
-For the counter tests, build and install Flow with `SCHED_FLOW_PERF_OBS_02=ON`
+For the counter tests, build and install Flow with `FLOW_PERF_OBS_02=ON`
 and configure the fixture with `PERF_OBS_02_RUNTIME_COUNTERS=ON`. CMake
 checks that the fixture and the installed runtime agree on this option.
 

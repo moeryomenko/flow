@@ -56,7 +56,7 @@ if(TARGET flow::execution)
 endif()
 
 # An explicitly selected C++26 profile must not raise consumer language levels.
-if(TARGET flow::execution AND NOT SCHED_FLOW_EXECUTION_PROFILE STREQUAL "portable")
+if(TARGET flow::execution AND NOT FLOW_EXECUTION_PROFILE STREQUAL "portable")
   foreach(execution_example IN ITEMS hosted pipe scheduling managed execution)
     if(TARGET flow-${execution_example}-example)
       set_target_properties(flow-${execution_example}-example PROPERTIES

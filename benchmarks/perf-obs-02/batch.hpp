@@ -26,7 +26,7 @@
 #endif
 
 namespace perf_batch {
-namespace sf = sched_flow;
+namespace sf = flow;
 namespace ex = sf::native_detail;
 namespace memory = sf::memory;
 using clock_type = std::chrono::steady_clock;

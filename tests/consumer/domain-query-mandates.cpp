@@ -2,7 +2,7 @@
 
 #include <memory>
 
-namespace ex = sched_flow::native_detail;
+namespace ex = flow::native_detail;
 
 struct domain {};
 
@@ -96,13 +96,13 @@ struct attributes {
   invalid_rvalue_scheduler
       query(ex::get_completion_scheduler_t<ex::set_value_t>) const noexcept;
 #elif defined(BAD_ALLOCATOR)
-  std::allocator<int> query(sched_flow::get_allocator_t) const;
+  std::allocator<int> query(flow::get_allocator_t) const;
 #elif defined(BAD_DELEGATION)
   valid_scheduler query(ex::get_delegation_scheduler_t) const;
 #elif defined(BAD_STOP)
-  sched_flow::never_stop_token query(sched_flow::get_stop_token_t) const;
+  flow::never_stop_token query(flow::get_stop_token_t) const;
 #elif defined(BAD_STOP_RESULT)
-  int query(sched_flow::get_stop_token_t) const noexcept;
+  int query(flow::get_stop_token_t) const noexcept;
 #endif
 };
 
@@ -119,14 +119,14 @@ struct progress_scheduler : valid_scheduler {
 using result =
     decltype(ex::get_forward_progress_guarantee(progress_scheduler{}));
 #elif defined(BAD_FORWARDING) || defined(BAD_FORWARDING_RESULT)
-struct forwarding_key : sched_flow::forwarding_query_t {
+struct forwarding_key : flow::forwarding_query_t {
 #ifdef BAD_FORWARDING
-  bool query(sched_flow::forwarding_query_t) const;
+  bool query(flow::forwarding_query_t) const;
 #else
-  int query(sched_flow::forwarding_query_t) const noexcept;
+  int query(flow::forwarding_query_t) const noexcept;
 #endif
 };
-using result = decltype(sched_flow::forwarding_query(forwarding_key{}));
+using result = decltype(flow::forwarding_query(forwarding_key{}));
 #elif defined(BAD_ENV) || defined(BAD_ENV_RESULT)
 struct env_provider {
 #ifdef BAD_ENV
@@ -137,11 +137,11 @@ struct env_provider {
 };
 using result = decltype(ex::get_env(env_provider{}));
 #elif defined(BAD_ALLOCATOR)
-using result = decltype(sched_flow::get_allocator(attributes{}));
+using result = decltype(flow::get_allocator(attributes{}));
 #elif defined(BAD_DELEGATION)
 using result = decltype(ex::get_delegation_scheduler(attributes{}));
 #elif defined(BAD_STOP) || defined(BAD_STOP_RESULT)
-using result = decltype(sched_flow::get_stop_token(attributes{}));
+using result = decltype(flow::get_stop_token(attributes{}));
 #else
 struct receiver_env {
 #ifdef BAD_CURRENT_SCHEDULER

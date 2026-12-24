@@ -93,7 +93,7 @@ struct let_signature {
 
   template <class... Sigs>
   static consteval auto make(completion_signatures<Sigs...>) {
-#if defined(SCHED_FLOW_EXECUTION_CXX26_PACKS)
+#if defined(FLOW_EXECUTION_CXX26_PACKS)
     // Check the independently decidable let requirements for all alternatives
     // before querying possibly environment-dependent nested senders.
     if constexpr ((valid_channel(static_cast<Sigs *>(nullptr)) && ...)) {

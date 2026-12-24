@@ -20,7 +20,7 @@
 
 namespace {
 
-namespace sf = sched_flow;
+namespace sf = flow;
 namespace ex = flow::execution;
 using namespace std::chrono_literals;
 

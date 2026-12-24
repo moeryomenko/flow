@@ -2,7 +2,7 @@
 
 #include <utility>
 
-namespace sched_flow::native_detail::detail {
+namespace flow::native_detail::detail {
 
 struct hosted_work {
   void (*execute)(hosted_work &) noexcept;
@@ -35,4 +35,4 @@ private:
   hosted_work **tail_ = &head_;
 };
 
-} // namespace sched_flow::native_detail::detail
+} // namespace flow::native_detail::detail

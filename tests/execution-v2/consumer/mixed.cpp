@@ -20,18 +20,18 @@ static_assert(EXECUTION_CONSUMER_LANGUAGE >= 202100L &&
 #endif
 #undef EXECUTION_CONSUMER_LANGUAGE
 
-bool configure_legacy(sched_flow::memory::root_account &);
+bool configure_legacy(flow::memory::root_account &);
 bool check_reversed();
 const flow::execution::schedule_t *reversed_schedule() noexcept;
 const flow::execution::sync_wait_t *reversed_wait() noexcept;
 
 #ifdef HAS_NATIVE_RUNTIME
-bool requirements_match(const sched_flow::runtime_config &,
-                        const sched_flow::initialization_error &);
+bool requirements_match(const flow::runtime_config &,
+                        const flow::initialization_error &);
 #endif
 
 int main() {
-  sched_flow::memory::root_account root;
+  flow::memory::root_account root;
   if (!configure_legacy(root) || !root.try_usage() || !check_reversed() ||
       reversed_schedule() != &flow::execution::schedule ||
       reversed_wait() != &flow::execution::sync_wait) {
@@ -39,8 +39,8 @@ int main() {
   }
 
 #ifdef HAS_NATIVE_RUNTIME
-  const sched_flow::runtime_config config{};
-  const auto layout = sched_flow::runtime_requirements(config);
+  const flow::runtime_config config{};
+  const auto layout = flow::runtime_requirements(config);
   if (layout || !requirements_match(config, layout.error())) {
     return 2;
   }

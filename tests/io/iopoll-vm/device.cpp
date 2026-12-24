@@ -22,8 +22,8 @@
 #include <thread>
 
 namespace {
-using namespace sched_flow::io;
-using namespace sched_flow::io::uring;
+using namespace flow::io;
+using namespace flow::io::uring;
 using namespace std::chrono_literals;
 namespace fixture {
 constexpr char node[] = "/dev/nvme0n1";

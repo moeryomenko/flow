@@ -32,7 +32,7 @@ concept scope_token = std::copyable<T> && requires(const T token) {
 
 namespace detail {
 
-using ::sched_flow::native_detail::detail::hosted_work;
+using ::flow::native_detail::detail::hosted_work;
 
 class scope_counter {
 public:

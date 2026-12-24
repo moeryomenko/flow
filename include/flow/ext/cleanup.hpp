@@ -11,7 +11,7 @@
 #include <utility>
 #include <variant>
 
-namespace sched_flow::ext {
+namespace flow::ext {
 
 namespace detail {
 
@@ -683,4 +683,4 @@ struct with_resource_t {
 
 inline constexpr with_resource_t with_resource{};
 
-} // namespace sched_flow::ext
+} // namespace flow::ext

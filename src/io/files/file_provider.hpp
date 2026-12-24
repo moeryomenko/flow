@@ -4,7 +4,7 @@
 
 #include "native.hpp"
 
-namespace sched_flow::io::files {
+namespace flow::io::files {
 struct file_profile {
   uring::positional_file positional;
   unsigned access;
@@ -21,4 +21,4 @@ struct file_profile {
     -> std::expected<file_handle, io_error>;
 [[nodiscard]] auto resource(file_handle const &file) noexcept
     -> uring::native_resource *;
-} // namespace sched_flow::io::files
+} // namespace flow::io::files

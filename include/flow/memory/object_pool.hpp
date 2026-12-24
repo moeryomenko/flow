@@ -6,7 +6,7 @@
 #include <type_traits>
 #include <utility>
 
-namespace sched_flow::memory {
+namespace flow::memory {
 
 // A non-owning typed adapter; storage reuse is controlled by the resource.
 template <class T> class object_pool {
@@ -47,4 +47,4 @@ private:
   memory_resource *resource_;
 };
 
-} // namespace sched_flow::memory
+} // namespace flow::memory

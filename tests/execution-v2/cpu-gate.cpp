@@ -2,7 +2,7 @@
 
 #include "fabric.hpp"
 
-namespace sched_flow::cpu::workers {
+namespace flow::cpu::workers {
 
 struct fabric_test_access {
   static void lock(fabric &owner) {
@@ -14,21 +14,22 @@ struct fabric_test_access {
   }
 };
 
-} // namespace sched_flow::cpu::workers
+} // namespace flow::cpu::workers
 
 namespace {
 
-namespace workers = sched_flow::cpu::workers;
+namespace workers = flow::cpu::workers;
 thread_local execution_test::cpu_publications *observed = nullptr;
 
 } // namespace
 
 extern "C" workers::publication
-__real__ZN10sched_flow3cpu7workers6fabric7publishERKNS1_4workEb(
-    workers::fabric *, const workers::work &, bool) noexcept;
+__real__ZN4flow3cpu7workers6fabric7publishERKNS1_4workEb(workers::fabric *,
+                                                         const workers::work &,
+                                                         bool) noexcept;
 
 extern "C" workers::publication
-__wrap__ZN10sched_flow3cpu7workers6fabric7publishERKNS1_4workEb(
+__wrap__ZN4flow3cpu7workers6fabric7publishERKNS1_4workEb(
     workers::fabric *fabric, const workers::work &item,
     bool realtime) noexcept {
   if (observed != nullptr) {
@@ -36,8 +37,8 @@ __wrap__ZN10sched_flow3cpu7workers6fabric7publishERKNS1_4workEb(
     ++observed->attempts;
   }
 
-  return __real__ZN10sched_flow3cpu7workers6fabric7publishERKNS1_4workEb(
-      fabric, item, realtime);
+  return __real__ZN4flow3cpu7workers6fabric7publishERKNS1_4workEb(fabric, item,
+                                                                  realtime);
 }
 
 namespace execution_test {

@@ -130,7 +130,7 @@ bool erased_scheduler_placement() {
 bool environment_test() {
   std::stop_source stop;
 
-  auto resource = std::make_shared<sched_flow::memory::system_resource>();
+  auto resource = std::make_shared<flow::memory::system_resource>();
 
   ex::run_loop loop;
   auto selected = ex::schedule_with_resource(loop.get_scheduler(), resource);

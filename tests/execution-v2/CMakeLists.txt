@@ -1,5 +1,5 @@
 set(execution_test_standard 23)
-if(NOT SCHED_FLOW_EXECUTION_PROFILE STREQUAL "portable")
+if(NOT FLOW_EXECUTION_PROFILE STREQUAL "portable")
   set(execution_test_standard 26)
 endif()
 
@@ -174,15 +174,15 @@ target_compile_options(
   "$<$<CXX_COMPILER_FRONTEND_VARIANT:MSVC>:/W4>"
 )
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CMAKE_SIZEOF_VOID_P EQUAL 8 AND CMAKE_CXX_COMPILER_FRONTEND_VARIANT STREQUAL "GNU")
-  if(SCHED_FLOW_STANDARD_LIBRARY STREQUAL "libc++")
+  if(FLOW_STANDARD_LIBRARY STREQUAL "libc++")
     set(
       hosted_arm_symbol
-      _ZN10sched_flow13native_detail22hosted_parallel_access11help_or_armEPvRNSt3__16atomicIjEE
+      _ZN4flow13native_detail22hosted_parallel_access11help_or_armEPvRNSt3__16atomicIjEE
     )
   else()
     set(
       hosted_arm_symbol
-      _ZN10sched_flow13native_detail22hosted_parallel_access11help_or_armEPvRSt6atomicIjE
+      _ZN4flow13native_detail22hosted_parallel_access11help_or_armEPvRSt6atomicIjE
     )
   endif()
   target_compile_definitions(
@@ -193,7 +193,7 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CMAKE_SIZEOF_VOID_P EQUAL 8 AND CMAKE_
   target_link_options(
     flow-execution-parallel-backend
     PRIVATE
-    "LINKER:--wrap=_ZN10sched_flow13native_detail22hosted_parallel_access7publishERNS0_17fixed_thread_poolERNS0_20hosted_parallel_workE"
+    "LINKER:--wrap=_ZN4flow13native_detail22hosted_parallel_access7publishERNS0_17fixed_thread_poolERNS0_20hosted_parallel_workE"
     "LINKER:--wrap=${hosted_arm_symbol}"
     "LINKER:--wrap=_ZnwmSt11align_val_t"
   )
@@ -231,7 +231,7 @@ target_link_libraries(flow-parallel-benchmark PRIVATE flow::execution)
 target_compile_definitions(
   flow-parallel-benchmark
   PRIVATE
-  SCHED_FLOW_BENCH_POOL_SETTINGS
+  FLOW_BENCH_POOL_SETTINGS
 )
 set_target_properties(
   flow-parallel-benchmark
@@ -279,16 +279,16 @@ target_sources(
   PRIVATE $<TARGET_OBJECTS:flow-coroutine-observer>
 )
 
-if(SCHED_FLOW_EXECUTION_PROFILE STREQUAL "strict")
+if(FLOW_EXECUTION_PROFILE STREQUAL "strict")
   target_compile_definitions(
     flow-execution-protocol
     PRIVATE
-    SCHED_FLOW_CHECK_CONSTEXPR
+    FLOW_CHECK_CONSTEXPR
   )
   target_compile_definitions(
     flow-execution-coroutine
     PRIVATE
-    SCHED_FLOW_CHECK_CONSTEXPR
+    FLOW_CHECK_CONSTEXPR
   )
 endif()
 
@@ -332,9 +332,9 @@ set_tests_properties(
 # with -Bsymbolic. The common registry is linked exactly as for consumers.
 set(profile_packs_probe FALSE)
 if("cxx_std_26" IN_LIST CMAKE_CXX_COMPILE_FEATURES)
-  set(profile_packs_probe_definitions -DSCHED_FLOW_EXECUTION_CXX26_PACKS=1)
+  set(profile_packs_probe_definitions -DFLOW_EXECUTION_CXX26_PACKS=1)
   set(profile_packs_probe_link_options)
-  if(CMAKE_CXX_COMPILER_ID STREQUAL "Clang" AND SCHED_FLOW_STANDARD_LIBRARY STREQUAL "libc++")
+  if(CMAKE_CXX_COMPILER_ID STREQUAL "Clang" AND FLOW_STANDARD_LIBRARY STREQUAL "libc++")
     list(APPEND profile_packs_probe_definitions -fexperimental-library)
     set(profile_packs_probe_link_options LINK_OPTIONS -fexperimental-library)
   endif()
@@ -423,7 +423,7 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CMAKE_CXX_COMPILER_FRONTEND_VARIANT ST
       flow-profile-dso-${profile}
       PRIVATE -Wall -Wextra -Wpedantic
     )
-    if(CMAKE_CXX_COMPILER_ID STREQUAL "Clang" AND SCHED_FLOW_STANDARD_LIBRARY STREQUAL "libc++")
+    if(CMAKE_CXX_COMPILER_ID STREQUAL "Clang" AND FLOW_STANDARD_LIBRARY STREQUAL "libc++")
       target_compile_options(
         flow-profile-dso-${profile}
         PRIVATE -fexperimental-library
@@ -440,7 +440,7 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CMAKE_CXX_COMPILER_FRONTEND_VARIANT ST
     target_compile_features(flow-profile-dso-compat PRIVATE cxx_std_26)
     target_compile_definitions(
       flow-profile-dso-compat
-      PRIVATE SCHED_FLOW_EXECUTION_CXX26_PACKS=1
+      PRIVATE FLOW_EXECUTION_CXX26_PACKS=1
     )
     add_executable(flow-profile-dso-test profile-dso/main.cpp)
     set_target_properties(
@@ -657,7 +657,7 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CMAKE_CXX_COMPILER_FRONTEND_VARIANT ST
   )
   set(
     wrap_cpu_publication
-    "LINKER:--wrap=_ZN10sched_flow3cpu7workers6fabric7publishERKNS1_4workEb"
+    "LINKER:--wrap=_ZN4flow3cpu7workers6fabric7publishERKNS1_4workEb"
   )
   target_link_options(
     flow-execution-hosted-test
@@ -702,8 +702,8 @@ if(TARGET flow::execution_runtime)
   target_link_options(
     flow-execution-runtime-test
     PRIVATE
-    "LINKER:--wrap=_ZN10sched_flow14runtime_detail5state7wake_ioEv"
-    "LINKER:--wrap=_ZN10sched_flow15runtime_control6submitERKNS_14runtime_detail7io_workE"
+    "LINKER:--wrap=_ZN4flow14runtime_detail5state7wake_ioEv"
+    "LINKER:--wrap=_ZN4flow15runtime_control6submitERKNS_14runtime_detail7io_workE"
     "${wrap_cpu_publication}"
   )
   target_sources(flow-execution-runtime-test PRIVATE io-gate.cpp)
@@ -748,7 +748,7 @@ add_test(
   "-Dexecution_example_source=${PROJECT_SOURCE_DIR}/examples/execution.cpp"
   "-Dexpect_runtime=$<TARGET_EXISTS:flow::execution_runtime>"
   "-Dexecution_signal=$<TARGET_EXISTS:flow::try_schedule>"
-  "-Dconsumer_named_uring=${SCHED_FLOW_TEST_NAMED_URING}"
+  "-Dconsumer_named_uring=${FLOW_TEST_NAMED_URING}"
   "-Dexecution_replacement_source=${CMAKE_CURRENT_SOURCE_DIR}/parallel-replacement.cpp"
   "-Dtest_root=${CMAKE_CURRENT_BINARY_DIR}"
   "-Dgenerator=${CMAKE_GENERATOR}"
@@ -806,7 +806,7 @@ foreach(execution_test_target IN LISTS execution_test_targets)
 endforeach()
 
 # Exercise a common profile across language modes and reject mismatched profiles.
-if(SCHED_FLOW_EXECUTION_PROFILE STREQUAL "portable" AND "cxx_std_26" IN_LIST CMAKE_CXX_COMPILE_FEATURES)
+if(FLOW_EXECUTION_PROFILE STREQUAL "portable" AND "cxx_std_26" IN_LIST CMAKE_CXX_COMPILE_FEATURES)
   add_library(flow-execution-mix-23 OBJECT profile-mix/mixed-23.cpp)
   target_link_libraries(flow-execution-mix-23 PRIVATE flow::execution)
   set_target_properties(
@@ -864,7 +864,7 @@ if(SCHED_FLOW_EXECUTION_PROFILE STREQUAL "portable" AND "cxx_std_26" IN_LIST CMA
     )
     target_compile_definitions(
       flow-execution-mix-incompatible
-      PRIVATE SCHED_FLOW_EXECUTION_CXX26_PACKS=1
+      PRIVATE FLOW_EXECUTION_CXX26_PACKS=1
     )
     set_target_properties(
       flow-execution-mix-incompatible
@@ -907,7 +907,7 @@ if(SCHED_FLOW_EXECUTION_PROFILE STREQUAL "portable" AND "cxx_std_26" IN_LIST CMA
   endif()
 endif()
 
-if(SCHED_FLOW_EXECUTION_PROFILE STREQUAL "portable" AND "cxx_std_26" IN_LIST CMAKE_CXX_COMPILE_FEATURES)
+if(FLOW_EXECUTION_PROFILE STREQUAL "portable" AND "cxx_std_26" IN_LIST CMAKE_CXX_COMPILE_FEATURES)
   add_executable(flow-execution-let-incomplete-cxx26 let-incomplete.cpp)
   target_link_libraries(
     flow-execution-let-incomplete-cxx26

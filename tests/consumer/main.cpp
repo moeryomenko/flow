@@ -7,12 +7,12 @@
 #define STRINGIFY(value) STRINGIFY_IMPL(value)
 
 constexpr std::string_view version_from_parts =
-    STRINGIFY(SCHED_FLOW_VERSION_MAJOR) "." STRINGIFY(
-        SCHED_FLOW_VERSION_MINOR) "." STRINGIFY(SCHED_FLOW_VERSION_PATCH);
-static_assert(version_from_parts == SCHED_FLOW_VERSION);
+    STRINGIFY(FLOW_VERSION_MAJOR) "." STRINGIFY(
+        FLOW_VERSION_MINOR) "." STRINGIFY(FLOW_VERSION_PATCH);
+static_assert(version_from_parts == FLOW_VERSION);
 
 #ifdef EXPECTED_VERSION
-static_assert(std::string_view{SCHED_FLOW_VERSION} == EXPECTED_VERSION);
+static_assert(std::string_view{FLOW_VERSION} == EXPECTED_VERSION);
 #endif
 
 int main() { return *std::expected<int, int>{0}; }

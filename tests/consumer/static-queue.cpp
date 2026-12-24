@@ -17,12 +17,12 @@ void check(bool condition) {
     std::abort();
 }
 
-namespace ex = sched_flow::native_detail;
-using sched_flow::bounded_queue;
-using sched_flow::queue_delivery_error;
-using sched_flow::queue_resource_error;
-using sched_flow::queue_status;
-using sched_flow::queue_storage_error;
+namespace ex = flow::native_detail;
+using flow::bounded_queue;
+using flow::queue_delivery_error;
+using flow::queue_resource_error;
+using flow::queue_status;
+using flow::queue_storage_error;
 
 struct fixture {
   int item = 0;

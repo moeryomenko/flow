@@ -64,8 +64,8 @@ The standalone memory credit diagnostic passed its CTest check.
 The first combined benchmark verification used the memory reclaim
 binary for the top-level pressure tests, which failed 11 assertions.
 The suites use distinct bindings after the correction. Set
-`SCHED_FLOW_PRESSURE_BINARY` to the `benchmarks/pressure-workloads`
-binary and `SCHED_FLOW_RECLAIM_PRESSURE_BINARY` to
+`FLOW_PRESSURE_BINARY` to the `benchmarks/pressure-workloads`
+binary and `FLOW_RECLAIM_PRESSURE_BINARY` to
 `flow-memory-pressure` from the `benchmarks/memory` build.
 
 With the matching fixtures, top-level benchmark discovery passed

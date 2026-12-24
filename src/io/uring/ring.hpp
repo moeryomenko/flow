@@ -18,7 +18,7 @@
 #include <string_view>
 #include <thread>
 
-namespace sched_flow::io::uring {
+namespace flow::io::uring {
 
 namespace poll {
 class batch_issuer;
@@ -278,4 +278,4 @@ private:
   unsigned send_bundle_capacity_{};
 };
 
-} // namespace sched_flow::io::uring
+} // namespace flow::io::uring

@@ -4,7 +4,7 @@
 
 #include <thread>
 
-namespace obs = sched_flow::perf_obs02;
+namespace obs = flow::perf_obs02;
 int main() {
   using namespace boost::ut;
 

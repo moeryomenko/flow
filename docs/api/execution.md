@@ -1,13 +1,13 @@
 # Migrating to flow::execution
 
-Use a fresh install prefix. Reconfigure with `SCHED_FLOW_ENABLE_EXECUTION=ON`
+Use a fresh install prefix. Reconfigure with `FLOW_ENABLE_EXECUTION=ON`
 and link `flow::execution`.
 The core-only build supplies native implementation dependencies and does
 not install the public execution umbrella.
 
 | Previous use | Replacement |
 | --- | --- |
-| `sched_flow::execution` or `sched_flow::v2::execution` | `flow::execution` |
+| Earlier execution namespaces | `flow::execution` |
 | Either `this_thread::sync_wait*` family | `flow::execution::sync_wait` and `flow::execution::sync_wait_with_variant` |
 | `<flow/sync_wait.hpp>` or `<flow/v2/execution.hpp>` | `<flow/execution.hpp>` |
 | `sender_t`, `receiver_t`, `operation_state_t` as markers | `sender_tag`, `receiver_tag`, `operation_state_tag` |
@@ -16,7 +16,7 @@ not install the public execution umbrella.
 | Hosted pool handles | Include `<flow/execution/hosted.hpp>` and use `schedule` or `starts_on` with either handle |
 | Runtime task, vector and I/O handles | Use `as_scheduler` to obtain a scheduler or `enqueue` for a scheduling sender |
 | Memory resource properties | Include `<flow/execution/memory.hpp>` and use the unified resource helpers |
-| File and socket operations | Keep resource factories in `sched_flow::io` and `sched_flow::net`. Move the resulting sender directly into a public algorithm. |
+| File and socket operations | Keep resource factories in `flow::io` and `flow::net`. Move the resulting sender directly into a public algorithm. |
 | Registered vector kernels | Use `register_kernel` and `dispatch` with the unified vector scheduler. The kernel manifest and leases retain their resource types. |
 | Manual clock | Use `manual_execution_context` from the hosted binding. |
 | Queue, cleanup, erasure, time, split, handoff and checked storage | Include `<flow/execution/extensions.hpp>` and link both `flow::execution` and `flow::extensions`. See [extension contracts](execution-v2.md#resource-extensions). |
@@ -79,7 +79,7 @@ until applied. An lvalue composition can be reused if its operands support
 lvalue invocation. Consume move-only captures with `std::move`.
 
 Use `starts_on(scheduler, source)`, `when_all(a, b)` and
-`sched_flow::this_thread::sync_wait(work)` in function-call form.
+`flow::execution::sync_wait(work)` in function-call form.
 `when_all` starts branches without creating threads. See the
 [scheduled example](../../examples/scheduling.cpp) for independent drivers.
 
@@ -105,7 +105,7 @@ Use `starts_on(scheduler, source)`, `when_all(a, b)` and
 
 | Declaration | Contract |
 |---|---|
-| `sched_flow::get_allocator_t`, `sched_flow::get_allocator` | The environment's nonthrowing allocator query; there is no fallback. The result must satisfy the R10 simple allocator requirements. This query does not allocate. |
+| `flow::get_allocator_t`, `flow::get_allocator` | The environment's nonthrowing allocator query; there is no fallback. The result must satisfy the R10 simple allocator requirements. This query does not allocate. |
 | `get_domain_t`, `get_domain` | The nonthrowing domain query on attributes, environment, or scheduler. Returns the member's result; there is no query fallback. Domain selection is a separate step. |
 | `get_scheduler_t`, `get_scheduler`; `get_delegation_scheduler_t`, `get_delegation_scheduler` | Obtain the current or delegation scheduler through the respective nonthrowing environment query. Each result must model `scheduler`. An absent query has no fallback. |
 | `forward_progress_guarantee`, `get_forward_progress_guarantee_t`, `get_forward_progress_guarantee` | Report `concurrent`, `parallel`, or `weakly_parallel` for a scheduler's execution agents. With no scheduler query, return `weakly_parallel`. A supplied query must be nonthrowing and return the enum. |
@@ -113,7 +113,7 @@ Use `starts_on(scheduler, source)`, `when_all(a, b)` and
 Queries above use a const lvalue view. The allocator, domain, both scheduler
 queries, and completion-scheduler queries are forwarding queries. The
 forward-progress query is not forwarding. `forwarding_query`, `get_stop_token`
-and their tags are in `sched_flow`; see [Stop tokens](stop_token.md) for
+and their tags are in `flow`; see [Stop tokens](stop_token.md) for
 classification and the unstoppable default. A query type can opt in by
 deriving from `forwarding_query_t` or providing a constant classification
 member. A member can also opt out of inherited forwarding. Type-based
@@ -167,7 +167,7 @@ recognizes library expressions and the following opt-ins:
   accessors. `get<I>()` members take precedence over `get<I>(s)` found by
   argument-dependent lookup (including the standard tuple accessors).
 - To opt in explicitly, specialize
-  `sched_flow::execution::sender_decomposition<UnqualifiedSender>` with a
+  `flow::execution::sender_decomposition<UnqualifiedSender>` with a
   `static constexpr std::size_t size` of at least two and static function
   templates `get<I>(s)` for each supported cv/ref category, indexed from zero.
   The trait takes precedence over tuple-like access. Access must correspond
@@ -245,7 +245,7 @@ The [result normalization reference](sync_wait.md) also covers `into_variant`,
 `stopped_as_optional` and `stopped_as_error` from this header.
 
 These objects and their corresponding `_t` types are in
-`sched_flow::execution`. Factory calls capture arguments but do not start
+`flow::execution`. Factory calls capture arguments but do not start
 operations. The factories complete on the thread that calls `start`.
 
 | API | Start or completion behavior |

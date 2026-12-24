@@ -8,7 +8,7 @@ for the current public bindings and outstanding integrations.
 
 Include `<flow/ext/scope.hpp>` and link `flow::extensions`
 (`find_package(flow CONFIG REQUIRED COMPONENTS extensions)`). The
-interface is in `sched_flow::ext` and follows
+interface is in `flow::ext` and follows
 [revision 1.1 §8](../../specs/flow.spec.md#8-structured-scopes-and-spawned-work).
 
 ## Association, cancellation, and join
@@ -43,7 +43,7 @@ Both concrete scopes also provide `scope.try_join_from(env)`. Use it in work
 that will await the join, with that work's live receiver environment:
 
 ```cpp
-auto prepare = sched_flow::execution::read_env(
+auto prepare = flow::execution::read_env(
     [&scope](const auto &env) noexcept { return scope.try_join_from(env); });
 ```
 

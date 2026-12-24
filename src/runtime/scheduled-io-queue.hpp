@@ -7,7 +7,7 @@
 #include <optional>
 #include <utility>
 
-namespace sched_flow::runtime_detail {
+namespace flow::runtime_detail {
 
 struct scheduled_io_queue {
   using time_point = io::scheduler::clock::time_point;
@@ -46,4 +46,4 @@ private:
   std::size_t cursor_{};
 };
 
-} // namespace sched_flow::runtime_detail
+} // namespace flow::runtime_detail

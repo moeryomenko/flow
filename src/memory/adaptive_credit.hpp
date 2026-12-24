@@ -8,7 +8,7 @@
 #include <utility>
 #include <vector>
 
-namespace sched_flow::memory::detail {
+namespace flow::memory::detail {
 
 struct adaptive_epoch_hook {
   virtual ~adaptive_epoch_hook() = default;
@@ -215,4 +215,4 @@ private:
   std::size_t consumed_{};
 };
 
-} // namespace sched_flow::memory::detail
+} // namespace flow::memory::detail

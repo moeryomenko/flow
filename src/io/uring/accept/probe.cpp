@@ -8,7 +8,7 @@
 
 #include <array>
 
-namespace sched_flow::io::uring::direct_accept {
+namespace flow::io::uring::direct_accept {
 namespace {
 struct descriptor {
   int fd = -1;
@@ -119,4 +119,4 @@ bool probe(io_uring &ring) noexcept {
   return observed.reusable() && !io_uring_cq_ready(&ring);
 }
 
-} // namespace sched_flow::io::uring::direct_accept
+} // namespace flow::io::uring::direct_accept

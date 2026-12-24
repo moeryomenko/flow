@@ -8,7 +8,7 @@
 
 namespace {
 
-using namespace sched_flow::io::uring;
+using namespace flow::io::uring;
 
 void check(bool value, char const *message) {
   boost::ut::expect(value) << message;

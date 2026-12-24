@@ -7,7 +7,7 @@
 #include <cstdlib>
 #include <limits>
 
-using namespace sched_flow::memory::detail;
+using namespace flow::memory::detail;
 
 void check(bool value) {
   boost::ut::expect(value);

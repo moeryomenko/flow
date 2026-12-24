@@ -54,7 +54,7 @@ int main() try {
   };
 
   "capture requires ordered timestamps and a valid observation"_test = [] {
-    const auto status = ::setenv("SCHED_FLOW_PRODUCER_DIAG", "1", 1);
+    const auto status = ::setenv("FLOW_PRODUCER_DIAG", "1", 1);
 
     expect(eq(status, 0)) << fatal;
 

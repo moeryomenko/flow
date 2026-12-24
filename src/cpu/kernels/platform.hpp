@@ -7,7 +7,7 @@
 #include <optional>
 #include <vector>
 
-namespace sched_flow::cpu::kernels {
+namespace flow::cpu::kernels {
 
 struct capabilities {
   bool avx2;
@@ -28,4 +28,4 @@ struct capabilities {
 [[nodiscard]] auto inspect_pinned_worker(int cpu) noexcept
     -> std::optional<capabilities>;
 
-} // namespace sched_flow::cpu::kernels
+} // namespace flow::cpu::kernels

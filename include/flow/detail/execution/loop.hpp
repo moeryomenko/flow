@@ -96,8 +96,8 @@ inline_scheduler::schedule_sender::get_env() const noexcept {
 }
 
 class run_loop {
-  using work = ::sched_flow::native_detail::detail::hosted_work;
-  using queue = ::sched_flow::native_detail::detail::hosted_queue;
+  using work = ::flow::native_detail::detail::hosted_work;
+  using queue = ::flow::native_detail::detail::hosted_queue;
 
   template <class R> class operation : private work {
   public:

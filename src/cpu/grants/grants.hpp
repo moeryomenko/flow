@@ -5,11 +5,11 @@
 #include <optional>
 #include <span>
 
-namespace sched_flow::cpu::admission {
+namespace flow::cpu::admission {
 class projected_balances;
 }
 
-namespace sched_flow::cpu::grants {
+namespace flow::cpu::grants {
 
 inline constexpr std::size_t max_holders = 256;
 
@@ -74,4 +74,4 @@ struct profile {
   admission::traffic maximum_outstanding{};
 };
 
-} // namespace sched_flow::cpu::grants
+} // namespace flow::cpu::grants

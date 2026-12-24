@@ -5,32 +5,31 @@
 #include <cstdio>
 #include <cstdlib>
 
-#if defined(SCHED_FLOW_EXECUTION_STRICT_CXX26)
-#define SCHED_FLOW_EXECUTION_PROFILE_ID 3
-#elif defined(SCHED_FLOW_EXECUTION_CXX26_PACKS)
-#define SCHED_FLOW_EXECUTION_PROFILE_ID 2
+#if defined(FLOW_EXECUTION_STRICT_CXX26)
+#define FLOW_EXECUTION_PROFILE_ID 3
+#elif defined(FLOW_EXECUTION_CXX26_PACKS)
+#define FLOW_EXECUTION_PROFILE_ID 2
 #else
-#define SCHED_FLOW_EXECUTION_PROFILE_ID 1
+#define FLOW_EXECUTION_PROFILE_ID 1
 #endif
 
-extern "C" SCHED_FLOW_EXECUTION_PROFILE_REGISTRY_EXPORT int
-sched_flow_execution_register_profile(int) noexcept;
+extern "C" FLOW_EXECUTION_PROFILE_REGISTRY_EXPORT int
+flow_execution_register_profile(int) noexcept;
 
 extern "C" {
-int sched_flow_execution_profile_anchor = SCHED_FLOW_EXECUTION_PROFILE_ID;
+int flow_execution_profile_anchor = FLOW_EXECUTION_PROFILE_ID;
 }
 
 namespace flow::execution::detail {
-#if defined(SCHED_FLOW_EXECUTION_STRICT_CXX26)
+#if defined(FLOW_EXECUTION_STRICT_CXX26)
 int require_strict_execution_profile() noexcept {
-#elif defined(SCHED_FLOW_EXECUTION_CXX26_PACKS)
+#elif defined(FLOW_EXECUTION_CXX26_PACKS)
 int require_compat_execution_profile() noexcept {
 #else
 int require_portable_execution_profile() noexcept {
 #endif
-  if (sched_flow_execution_profile_anchor != SCHED_FLOW_EXECUTION_PROFILE_ID ||
-      sched_flow_execution_register_profile(SCHED_FLOW_EXECUTION_PROFILE_ID) !=
-          0) {
+  if (flow_execution_profile_anchor != FLOW_EXECUTION_PROFILE_ID ||
+      flow_execution_register_profile(FLOW_EXECUTION_PROFILE_ID) != 0) {
     std::fputs("Flow execution profiles are incompatible\n", stderr);
     std::abort();
   }
@@ -38,4 +37,4 @@ int require_portable_execution_profile() noexcept {
 }
 } // namespace flow::execution::detail
 
-#undef SCHED_FLOW_EXECUTION_PROFILE_ID
+#undef FLOW_EXECUTION_PROFILE_ID

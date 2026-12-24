@@ -1,6 +1,6 @@
 #include "fabric.hpp"
 
-#if defined(SCHED_FLOW_PERF_OBS_02)
+#if defined(FLOW_PERF_OBS_02)
 #include "../../memory/diagnostic/perf.hpp"
 #endif
 
@@ -12,12 +12,12 @@
 #include <stdexcept>
 #include <utility>
 
-namespace sched_flow::cpu::workers {
+namespace flow::cpu::workers {
 namespace {
 using admission::status;
 using admission::tick;
 
-#if defined(SCHED_FLOW_PERF_OBS_02)
+#if defined(FLOW_PERF_OBS_02)
 void diagnostic_notify(void *context, work_transition transition,
                        admission::traffic const &, std::size_t,
                        admission::tick) noexcept {
@@ -661,7 +661,7 @@ void fabric::mark_stopped(record &entry) noexcept {
 }
 
 publication fabric::publish(work const &item, bool realtime) noexcept {
-#if defined(SCHED_FLOW_PERF_OBS_02)
+#if defined(FLOW_PERF_OBS_02)
   perf_obs02::record(perf_obs02::event::queue_attempts);
 #endif
   if (closed_.load(std::memory_order_acquire))
@@ -674,7 +674,7 @@ publication fabric::publish(work const &item, bool realtime) noexcept {
       if (result != publication::busy)
         return result;
     }
-#if defined(SCHED_FLOW_PERF_OBS_02)
+#if defined(FLOW_PERF_OBS_02)
     perf_obs02::record(perf_obs02::event::queue_busy);
 #endif
     return publication::busy;
@@ -730,7 +730,7 @@ publication fabric::reserve_publication(work const &item, bool realtime,
     return publication::closed;
 
   if (occupied_ + ingress_count_ == slots_.size()) {
-#if defined(SCHED_FLOW_PERF_OBS_02)
+#if defined(FLOW_PERF_OBS_02)
     perf_obs02::record(perf_obs02::event::queue_full);
 #endif
     return publication::full;
@@ -759,7 +759,7 @@ publication fabric::reserve_publication(work const &item, bool realtime,
 
   const auto available = choose_free(item);
   if (available == absent) {
-#if defined(SCHED_FLOW_PERF_OBS_02)
+#if defined(FLOW_PERF_OBS_02)
     perf_obs02::record(perf_obs02::event::queue_full);
 #endif
     return publication::full;
@@ -769,7 +769,7 @@ publication fabric::reserve_publication(work const &item, bool realtime,
   auto &storage = slots_[available];
   take_free(available, item.reserved);
   const auto order = publication_order_ + ingress_count_;
-#if defined(SCHED_FLOW_PERF_OBS_02)
+#if defined(FLOW_PERF_OBS_02)
   auto observed = item;
   if (auto *phase = perf_obs02::current_phase();
       phase && !observed.observer.notify && !observed.observer.on_settled) {
@@ -801,7 +801,7 @@ publication fabric::reserve_publication(work const &item, bool realtime,
     ++occupied_;
   }
 
-#if defined(SCHED_FLOW_PERF_OBS_02)
+#if defined(FLOW_PERF_OBS_02)
   perf_obs02::record(perf_obs02::event::queue_accepted);
 #endif
 
@@ -1680,7 +1680,7 @@ bool fabric::try_continue_segment(record &entry, std::size_t worker) noexcept {
     return false;
 
   charge_service_turn(class_index(entry.item));
-#if defined(SCHED_FLOW_PERF_OBS_02)
+#if defined(FLOW_PERF_OBS_02)
   perf_obs02::record(perf_obs02::event::segment_admissions);
 #endif
   return true;
@@ -1793,13 +1793,13 @@ unsigned fabric::dispatch(selection selected, std::size_t worker,
     } else if (decision.status != status::committed) {
       std::terminate();
     }
-#if defined(SCHED_FLOW_PERF_OBS_02)
+#if defined(FLOW_PERF_OBS_02)
     if (decision.status == status::committed)
       perf_obs02::record(perf_obs02::event::segment_admissions);
 #endif
   }
   while (selected.execute) {
-#if defined(SCHED_FLOW_PERF_OBS_02)
+#if defined(FLOW_PERF_OBS_02)
     perf_obs02::record(perf_obs02::event::dispatches);
 #endif
     observe(work_transition::dispatched);
@@ -1816,7 +1816,7 @@ unsigned fabric::dispatch(selection selected, std::size_t worker,
     if (!entry.static_assessment || entry.item.execute || entry.item.step ||
         entry.item.stop.requested || entry.item.retire || observer.notify ||
         observer.on_settled) {
-#if defined(SCHED_FLOW_PERF_OBS_02)
+#if defined(FLOW_PERF_OBS_02)
       auto *previous_phase =
           perf_obs02::set_phase(diagnostic_phase(entry.item.observer));
 #endif
@@ -1829,7 +1829,7 @@ unsigned fabric::dispatch(selection selected, std::size_t worker,
         if (entry.item.execute != nullptr)
           entry.item.execute(entry.item.context);
         else if (entry.item.step != nullptr) {
-#if defined(SCHED_FLOW_PERF_OBS_02)
+#if defined(FLOW_PERF_OBS_02)
           perf_obs02::record(perf_obs02::event::segments);
 #endif
           more = entry.item.step(entry.item.context);
@@ -1841,7 +1841,7 @@ unsigned fabric::dispatch(selection selected, std::size_t worker,
           stopped = entry.item.stop.stopping();
       }
 
-#if defined(SCHED_FLOW_PERF_OBS_02)
+#if defined(FLOW_PERF_OBS_02)
       perf_obs02::set_phase(previous_phase);
 #endif
 
@@ -1861,7 +1861,7 @@ unsigned fabric::dispatch(selection selected, std::size_t worker,
     if (ledger_.try_settle(entry.admitted_segment()) != status::settled)
       std::terminate();
 
-#if defined(SCHED_FLOW_PERF_OBS_02)
+#if defined(FLOW_PERF_OBS_02)
     perf_obs02::record(perf_obs02::event::segment_settlements);
 #endif
 
@@ -1943,7 +1943,7 @@ unsigned fabric::dispatch(selection selected, std::size_t worker,
 
   std::move(*finalizer).deliver();
 
-#if defined(SCHED_FLOW_PERF_OBS_02)
+#if defined(FLOW_PERF_OBS_02)
   auto *completion_phase = diagnostic_phase(entry.item.observer);
 #endif
   const bool reserved = entry.item.reserved;
@@ -1963,17 +1963,17 @@ unsigned fabric::dispatch(selection selected, std::size_t worker,
 
   lock.unlock();
 
-#if defined(SCHED_FLOW_PERF_OBS_02)
+#if defined(FLOW_PERF_OBS_02)
   perf_obs02::record(perf_obs02::event::completions);
   if (completion.result == outcome::expired ||
       completion.result == outcome::rejected)
     perf_obs02::record(perf_obs02::event::errors);
 #endif
-#if defined(SCHED_FLOW_PERF_OBS_02)
+#if defined(FLOW_PERF_OBS_02)
   auto *previous_phase = perf_obs02::set_phase(completion_phase);
 #endif
   completion.complete(completion.context, completion.result);
-#if defined(SCHED_FLOW_PERF_OBS_02)
+#if defined(FLOW_PERF_OBS_02)
   perf_obs02::set_phase(previous_phase);
 #endif
 
@@ -2168,7 +2168,7 @@ void fabric::notify_waiter(waiter &waiting, wake_batch *wakes) noexcept {
     wakes->targets[wakes->count++] = &waiting;
     return;
   }
-#if defined(SCHED_FLOW_PERF_OBS_02)
+#if defined(FLOW_PERF_OBS_02)
   perf_obs02::record(perf_obs02::event::fabric_notify_one_calls);
 #endif
   waiting.changed.notify_one();
@@ -2242,7 +2242,7 @@ void fabric::park(std::size_t worker, std::unique_lock<std::mutex> &lock,
     }
   }
 
-#if defined(SCHED_FLOW_PERF_OBS_02)
+#if defined(FLOW_PERF_OBS_02)
   perf_obs02::record(perf_obs02::event::park_returns);
 #endif
   parked_lanes_.erase(worker);
@@ -2460,4 +2460,4 @@ void fabric::run(std::size_t worker, maintenance_hook hook) noexcept {
   hook.run(hook.context, worker, 0);
 }
 
-} // namespace sched_flow::cpu::workers
+} // namespace flow::cpu::workers

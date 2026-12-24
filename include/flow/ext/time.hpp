@@ -16,7 +16,7 @@
 #include <utility>
 #include <variant>
 
-namespace sched_flow::ext {
+namespace flow::ext {
 
 using monotonic_clock = std::chrono::steady_clock;
 
@@ -331,7 +331,7 @@ struct race_control<Timeout, S, R, std::index_sequence<I...>>
     {
       const auto &environment = ex::get_env(receiver_);
       callback_.emplace(
-          sched_flow::get_stop_token(environment),
+          flow::get_stop_token(environment),
           stop_request{this, [](void *state) noexcept {
                          static_cast<race_control *>(state)->stop();
                        }});
@@ -725,4 +725,4 @@ struct repeat_n_t {
 
 inline constexpr repeat_n_t repeat_n{};
 
-} // namespace sched_flow::ext
+} // namespace flow::ext

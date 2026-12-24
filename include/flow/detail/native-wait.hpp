@@ -12,7 +12,7 @@
 #include <utility>
 #include <variant>
 
-namespace sched_flow::wait_detail {
+namespace flow::wait_detail {
 
 namespace detail {
 
@@ -215,4 +215,4 @@ struct sync_wait_with_variant_t {
 
 inline constexpr sync_wait_with_variant_t sync_wait_with_variant{};
 
-} // namespace sched_flow::wait_detail
+} // namespace flow::wait_detail

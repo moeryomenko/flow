@@ -97,7 +97,7 @@ template <class... Sigs> struct fan_traits {
                          completion_signatures<>>>;
 };
 
-#if defined(SCHED_FLOW_EXECUTION_CXX26_PACKS)
+#if defined(FLOW_EXECUTION_CXX26_PACKS)
 template <class S, class... E> consteval auto discover_fan_child() {
   auto child = discover_signatures<S, fan_environment<E>...>();
   if constexpr (!valid_signatures<decltype(child)>)
@@ -399,7 +399,7 @@ struct when_all_t {
 
   template <class Self, class... E> static consteval auto signatures() {
     return []<std::size_t... I>(std::index_sequence<I...>) {
-#if defined(SCHED_FLOW_EXECUTION_CXX26_PACKS)
+#if defined(FLOW_EXECUTION_CXX26_PACKS)
       return detail::map_signature_queries(
           []<class... Sets>(Sets...) {
             return typename detail::fan_traits<Sets...>::signatures{};

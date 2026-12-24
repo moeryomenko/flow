@@ -15,7 +15,7 @@
 #include <type_traits>
 #include <utility>
 
-namespace sched_flow::ext {
+namespace flow::ext {
 
 namespace erased_detail {
 
@@ -30,7 +30,7 @@ inline constexpr bool valid_query_result = std::destructible<Result>;
 
 template <class Result>
 inline constexpr bool valid_query_result<get_allocator_t, Result> =
-    sched_flow::detail::simple_allocator<Result>;
+    flow::detail::simple_allocator<Result>;
 
 template <class Result>
 inline constexpr bool valid_query_result<get_stop_token_t, Result> =
@@ -506,7 +506,7 @@ public:
                   { sender_type{native_detail::schedule(scheduler)} } noexcept;
                   { static_cast<bool>(scheduler == scheduler) } noexcept;
                 } &&
-                (!sched_flow::detail::has_query<
+                (!flow::detail::has_query<
                      native_detail::get_forward_progress_guarantee_t, Model> ||
                  requires(const Model &scheduler) {
                    {
@@ -616,4 +616,4 @@ auto any_scheduler<Signatures, EnvContract>::schedule() const noexcept
   return scheduled_sender{*this, model_->schedule(target_)};
 }
 
-} // namespace sched_flow::ext
+} // namespace flow::ext

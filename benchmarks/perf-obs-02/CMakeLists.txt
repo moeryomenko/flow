@@ -9,7 +9,7 @@ include(CheckCXXSourceCompiles)
 set(CMAKE_REQUIRED_LIBRARIES flow::runtime)
 unset(PERF_OBS_02_PRODUCT_HAS_COUNTERS CACHE)
 check_cxx_source_compiles(
-  "namespace sched_flow::perf_obs02 { void disable() noexcept; }\nint main() { sched_flow::perf_obs02::disable(); }"
+  "namespace flow::perf_obs02 { void disable() noexcept; }\nint main() { flow::perf_obs02::disable(); }"
   PERF_OBS_02_PRODUCT_HAS_COUNTERS
 )
 unset(CMAKE_REQUIRED_LIBRARIES)

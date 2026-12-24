@@ -7,7 +7,7 @@
 #include <numeric>
 #include <utility>
 
-namespace sched_flow::io::uring {
+namespace flow::io::uring {
 // Epochs belong to the owner, independently of any connected waiter.
 struct native_sync_epoch {
   native_resource *resource{};
@@ -1577,4 +1577,4 @@ std::uint64_t native_service::completion_burst() const noexcept {
   // most one close, and the ring reserves two entries for its wake family.
   return std::uint64_t{2} * limits_.native_requests + limits_.resources + 2;
 }
-} // namespace sched_flow::io::uring
+} // namespace flow::io::uring

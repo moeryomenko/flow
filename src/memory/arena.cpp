@@ -7,7 +7,7 @@
 #include <limits>
 #include <thread>
 
-namespace sched_flow::memory {
+namespace flow::memory {
 namespace {
 
 static_assert(std::atomic<std::uint32_t>::is_always_lock_free);
@@ -498,4 +498,4 @@ auto reclamation_domain::reclaim_closed() noexcept -> std::size_t {
   return retired;
 }
 
-} // namespace sched_flow::memory
+} // namespace flow::memory

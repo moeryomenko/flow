@@ -49,8 +49,8 @@ process timeout to bound failures during initialization and join as well.
 Configure and build from the candidate source tree:
 
 ```sh
-cmake --preset gcc -DSCHED_FLOW_BUILD_URING=ON \
-  -DSCHED_FLOW_LIBURING_VERSION=2.15 -DSCHED_FLOW_BUILD_SATURATED_SMT=ON
+cmake --preset gcc -DFLOW_BUILD_URING=ON \
+  -DFLOW_LIBURING_VERSION=2.15 -DFLOW_BUILD_SATURATED_SMT=ON
 cmake --build --preset gcc --target flow-saturated-smt --parallel 3
 bin=build/gcc/tests/runtime/flow-saturated-smt
 timeout 20s "$bin" 1 fixed1 50 0 1 200000 scalar-integer 0 42 > fixed1-smoke.jsonl

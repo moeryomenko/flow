@@ -9,7 +9,7 @@ Highway version.
 ```sh
 cmake -S benchmarks/cpu-workloads -B "$cpu_build" -G Ninja \
   -DCMAKE_PREFIX_PATH="$prefix" \
-  -DSCHED_FLOW_HIGHWAY_REFERENCE_VERSION="$(pkg-config --modversion libhwy)"
+  -DFLOW_HIGHWAY_REFERENCE_VERSION="$(pkg-config --modversion libhwy)"
 cmake --build "$cpu_build" --target \
   flow-vector-flow flow-vector-highway --parallel 2
 ```

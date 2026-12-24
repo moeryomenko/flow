@@ -18,7 +18,7 @@
 #include <type_traits>
 #include <utility>
 
-namespace sched_flow {
+namespace flow {
 
 enum class queue_status : std::uint8_t {
   success,
@@ -735,9 +735,9 @@ private:
 namespace native_detail::detail {
 
 template <class State, class R>
-struct operation_storage<sched_flow::detail::queue_operation<State, R, true>> {
+struct operation_storage<flow::detail::queue_operation<State, R, true>> {
   static constexpr auto value =
-      sched_flow::detail::queue_operation<State, R, true>::storage;
+      flow::detail::queue_operation<State, R, true>::storage;
 };
 
 } // namespace native_detail::detail
@@ -759,4 +759,4 @@ auto bounded_queue<T>::async_emplace(Args &&...args) noexcept(
   return detail::queue_sender<T, true>{this, T(std::forward<Args>(args)...)};
 }
 
-} // namespace sched_flow
+} // namespace flow

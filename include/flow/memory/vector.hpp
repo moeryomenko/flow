@@ -5,7 +5,7 @@
 #include <expected>
 #include <flow/memory.hpp>
 
-namespace sched_flow::memory {
+namespace flow::memory {
 
 // A reusable single-buffer view of an already prepared arena. The arena,
 // domain and root must outlive this view and all returned leases. Calls may
@@ -27,4 +27,4 @@ private:
   arena *backing_;
   std::uint64_t generation_;
 };
-} // namespace sched_flow::memory
+} // namespace flow::memory

@@ -5,7 +5,7 @@
 #include <cstring>
 #include <netinet/in.h>
 
-namespace sched_flow::io::linux_native {
+namespace flow::io::linux_native {
 
 auto encode_endpoint(net::endpoint const &value) noexcept -> native_endpoint {
   native_endpoint result;
@@ -85,4 +85,4 @@ auto decode_endpoint(std::span<std::byte const> bytes) noexcept
   return std::unexpected(native_endpoint_error::unsupported_family);
 }
 
-} // namespace sched_flow::io::linux_native
+} // namespace flow::io::linux_native

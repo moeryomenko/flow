@@ -5,7 +5,7 @@ frozen design §§23, 24 and 29.
 Build it against an explicitly selected, already installed liburing:
 
 ```shell
-cmake --preset gcc -DSCHED_FLOW_BUILD_URING=ON -DSCHED_FLOW_LIBURING_VERSION=2.15
+cmake --preset gcc -DFLOW_BUILD_URING=ON -DFLOW_LIBURING_VERSION=2.15
 cmake --build --preset gcc
 ctest --preset gcc -R 'flow.uring-' -V
 ```
@@ -20,8 +20,8 @@ On x86-64 Linux 7.3 with liburing 2.15, run the named ring, relocated FILE and N
 consumers, and both installed STATIC modes together:
 
 ```shell
-cmake --preset gcc -DSCHED_FLOW_BUILD_URING=ON -DSCHED_FLOW_LIBURING_VERSION=2.15 \
-  -DSCHED_FLOW_TEST_NAMED_URING=ON
+cmake --preset gcc -DFLOW_BUILD_URING=ON -DFLOW_LIBURING_VERSION=2.15 \
+  -DFLOW_TEST_NAMED_URING=ON
 cmake --build --preset gcc --parallel 2
 CMAKE_BUILD_PARALLEL_LEVEL=2 ctest --preset gcc -j1 -L '^named-uring$' -V
 ```
@@ -237,7 +237,7 @@ authorized range during the command.
 ## Optional profile probes
 
 `flow.uring-poll-config` checks invalid options and incorrect pins
-without opening a ring. With `SCHED_FLOW_TEST_NAMED_URING=ON`, the normal
+without opening a ring. With `FLOW_TEST_NAMED_URING=ON`, the normal
 and SQPOLL cases use the host release and build recorded at configure time. Invoke
 `flow-files-test` separately with
 `poll-normal`, `poll-sqpoll`, or `poll-iopoll`, and with no suffix, `-batch`,

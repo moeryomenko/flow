@@ -2,7 +2,7 @@
 
 #include <flow/ext/scope.hpp>
 
-namespace sched_flow::ext {
+namespace flow::ext {
 
 namespace scope_detail {
 struct binding;
@@ -686,4 +686,4 @@ using scope_detail::spawn_requirements;
 using scope_detail::try_spawn;
 using scope_detail::try_spawn_future;
 
-} // namespace sched_flow::ext
+} // namespace flow::ext

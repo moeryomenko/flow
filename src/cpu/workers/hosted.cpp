@@ -22,7 +22,7 @@
 #include <sched.h>
 #endif
 
-namespace sched_flow::native_detail {
+namespace flow::native_detail {
 namespace {
 namespace admission = cpu::admission;
 namespace workers = cpu::workers;
@@ -371,14 +371,14 @@ void hosted_parallel_access::disarm(void *context,
   agent.fabric.disarm_assist(agent.lane, event);
 }
 
-} // namespace sched_flow::native_detail
+} // namespace flow::native_detail
 
 namespace flow::execution::detail {
 
 wait_assist hosted_wait_assist() noexcept {
-  using ::sched_flow::native_detail::current_agent;
+  using ::flow::native_detail::current_agent;
 
-  using ::sched_flow::native_detail::hosted_parallel_access;
+  using ::flow::native_detail::hosted_parallel_access;
 
   return {current_agent, hosted_parallel_access::help_or_arm,
           hosted_parallel_access::disarm};
@@ -386,7 +386,7 @@ wait_assist hosted_wait_assist() noexcept {
 
 } // namespace flow::execution::detail
 
-namespace sched_flow::cpu::detail {
+namespace flow::cpu::detail {
 
 auto kernel_access::hosted_domain(
     native_detail::fixed_thread_pool const &pool) noexcept
@@ -400,4 +400,4 @@ auto kernel_access::hosted_publish(native_detail::fixed_thread_pool &pool,
   return pool.impl_->fabric.publish(work, true);
 }
 
-} // namespace sched_flow::cpu::detail
+} // namespace flow::cpu::detail

@@ -5,7 +5,7 @@
 #include <exception>
 #include <utility>
 
-namespace sched_flow {
+namespace flow {
 
 provider_control::~provider_control() {
   const auto state = state_.load(std::memory_order_relaxed);
@@ -14,7 +14,7 @@ provider_control::~provider_control() {
 }
 
 auto provider_control::register_task(
-    sched_flow_task_provider_query_v1_fn query) noexcept
+    flow_task_provider_query_v1_fn query) noexcept
     -> std::expected<void, provider_error> {
   const auto state = state_.load(std::memory_order_relaxed);
   if (state == closed)
@@ -27,17 +27,17 @@ auto provider_control::register_task(
   if (!manifest)
     return std::unexpected(provider_error::invalid_manifest);
 
-  using manifest_type = sched_flow_task_provider_manifest_v1;
+  using manifest_type = flow_task_provider_manifest_v1;
 
   std::uint32_t version{};
   std::memcpy(&version, manifest + offsetof(manifest_type, abi_version),
               sizeof(version));
-  if (version != SCHED_FLOW_TASK_PROVIDER_ABI_V1)
+  if (version != FLOW_TASK_PROVIDER_ABI_V1)
     return std::unexpected(provider_error::unsupported_abi);
   std::uint32_t size{};
   std::memcpy(&size, manifest + offsetof(manifest_type, struct_size),
               sizeof(size));
-  sched_flow_task_provider_run_v1 run{};
+  flow_task_provider_run_v1 run{};
   constexpr auto run_offset = offsetof(manifest_type, run);
   if (size < run_offset + sizeof(run))
     return std::unexpected(provider_error::invalid_manifest);
@@ -115,15 +115,16 @@ auto provider_task::retain() const noexcept
   return control_->acquire(context_);
 }
 
-auto provider_task::run(flow::node_id node) const noexcept -> flow::outcome {
+auto provider_task::run(::flow::graph::node_id node) const noexcept
+    -> ::flow::graph::outcome {
   switch (control_->run_(context_, static_cast<std::uint32_t>(node))) {
-  case SCHED_FLOW_TASK_PROVIDER_SUCCESS:
-    return flow::outcome::success;
-  case SCHED_FLOW_TASK_PROVIDER_STOPPED:
-    return flow::outcome::stopped;
+  case FLOW_TASK_PROVIDER_SUCCESS:
+    return ::flow::graph::outcome::success;
+  case FLOW_TASK_PROVIDER_STOPPED:
+    return ::flow::graph::outcome::stopped;
   default:
-    return flow::outcome::failed;
+    return ::flow::graph::outcome::failed;
   }
 }
 
-} // namespace sched_flow
+} // namespace flow

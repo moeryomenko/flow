@@ -3,7 +3,7 @@
 #include <cstdio>
 #include <cstdlib>
 
-namespace sched_flow_test::hosted {
+namespace flow_test::hosted {
 
 void observe(bool condition, std::source_location where) {
   if (!condition) {
@@ -25,10 +25,10 @@ void observe_count(std::size_t actual, std::size_t expected,
                    std::source_location where) {
   observe(actual == expected, where);
 }
-} // namespace sched_flow_test::hosted
+} // namespace flow_test::hosted
 
 int main() {
-  using namespace sched_flow_test::hosted;
+  using namespace flow_test::hosted;
   inline_completes_in_start();
   manual_limits_and_clock();
   manual_closes_and_reports_overflow();

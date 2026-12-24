@@ -5,7 +5,7 @@
 #include <expected>
 #include <span>
 
-namespace sched_flow::native_detail {
+namespace flow::native_detail {
 
 namespace detail {
 struct static_preparation;
@@ -284,4 +284,4 @@ template <class S>
                                                 std::forward<S>(source));
 }
 
-} // namespace sched_flow::native_detail
+} // namespace flow::native_detail

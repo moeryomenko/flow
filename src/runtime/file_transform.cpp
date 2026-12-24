@@ -2,7 +2,7 @@
 
 #include <fcntl.h>
 
-namespace sched_flow {
+namespace flow {
 auto runtime_file::inspect(int descriptor) noexcept
     -> std::expected<runtime_file, io::io_error> {
   auto const profile = io::files::inspect_file(descriptor);
@@ -32,8 +32,10 @@ constexpr std::size_t vector_node = 1;
 constexpr std::size_t write_node = 2;
 constexpr std::size_t cleanup_node = 3;
 constexpr std::array edges{
-    flow::edge{read_node, vector_node}, flow::edge{vector_node, write_node},
-    flow::edge{write_node, cleanup_node, flow::dependency::after_terminal}};
+    ::flow::graph::edge{read_node, vector_node},
+    ::flow::graph::edge{vector_node, write_node},
+    ::flow::graph::edge{write_node, cleanup_node,
+                        ::flow::graph::dependency::after_terminal}};
 
 auto stage_name(std::size_t node) noexcept -> file_transform_stage {
   return static_cast<file_transform_stage>(node);
@@ -101,25 +103,28 @@ auto state::accept(file_transform_request &request, inplace_stop_token token,
 
   using enum memory::access_mode;
 
-  const std::array read_access{flow::access{0, 0, size, read_write}};
-  const std::array vector_access{flow::access{0, 0, size, read_only},
-                                 flow::access{1, 0, size, read_write}};
-  const std::array write_access{flow::access{1, 0, size, read_only}};
-  const std::array nodes{flow::node{routes[0], read_access},
-                         flow::node{routes[1], vector_access},
-                         flow::node{routes[0], write_access},
-                         flow::node{routes[2], {}, flow::stage_kind::cleanup}};
+  const std::array read_access{::flow::graph::access{0, 0, size, read_write}};
+  const std::array vector_access{::flow::graph::access{0, 0, size, read_only},
+                                 ::flow::graph::access{1, 0, size, read_write}};
+  const std::array write_access{::flow::graph::access{1, 0, size, read_only}};
+  const std::array nodes{
+      ::flow::graph::node{routes[0], read_access},
+      ::flow::graph::node{routes[1], vector_access},
+      ::flow::graph::node{routes[0], write_access},
+      ::flow::graph::node{routes[2], {}, ::flow::graph::stage_kind::cleanup}};
 
   const std::array bindings{
-      flow::binding{&request.read_buffer, request.read_buffer.identity()},
-      flow::binding{&request.output_buffer, request.output_buffer.identity()}};
+      ::flow::graph::binding{&request.read_buffer,
+                             request.read_buffer.identity()},
+      ::flow::graph::binding{&request.output_buffer,
+                             request.output_buffer.identity()}};
 
   auto accepted = roots.try_accept(work.slot, {nodes, edges, bindings, {}},
                                    work.graph_scratch);
   if (!accepted) {
     managed_occupied.store(false, std::memory_order_release);
 
-    return accepted.error() == flow::flow_error::contended
+    return accepted.error() == ::flow::graph::flow_error::contended
                ? runtime_error::busy
                : runtime_error::invalid_request;
   }
@@ -223,15 +228,15 @@ bool state::advance_pipeline(io::stop_reason reason) noexcept {
     item.transfer.reset();
     item.transfer_stop.reset();
 
-    auto outcome = flow::outcome::stopped;
+    auto outcome = ::flow::graph::outcome::stopped;
 
     if (auto *value = std::get_if<io::transfer_result>(&result)) {
       (item.next == read_node ? item.read : item.written) = *value;
-      outcome = flow::outcome::success;
+      outcome = ::flow::graph::outcome::success;
     } else if (auto *error = std::get_if<io::io_error>(&result)) {
       item.failure.emplace(stage_name(item.next), *error);
 
-      outcome = flow::outcome::failed;
+      outcome = ::flow::graph::outcome::failed;
     } else {
       item.failure.emplace(stage_name(item.next), reason);
     }
@@ -253,11 +258,11 @@ bool state::advance_pipeline(io::stop_reason reason) noexcept {
     item.kernel.reset();
     item.vector_result.store(0, std::memory_order_relaxed);
 
-    const auto outcome =
-        result == 1 ? flow::outcome::success : flow::outcome::stopped;
+    const auto outcome = result == 1 ? ::flow::graph::outcome::success
+                                     : ::flow::graph::outcome::stopped;
 
     item.active_stage().finish(outcome);
-    if (outcome == flow::outcome::stopped) {
+    if (outcome == ::flow::graph::outcome::stopped) {
       // The acquire of vector_result also observes the CPU's cancel decision,
       // even when this I/O turn entered with an older shutdown snapshot.
       const auto stop = item.cancel.reason();
@@ -284,14 +289,14 @@ bool state::advance_pipeline(io::stop_reason reason) noexcept {
   if (!item.stage) {
     auto stage = roots.try_start(item.accepted, item.next);
     if (!stage) {
-      if (stage.error() != flow::flow_error::skipped)
+      if (stage.error() != ::flow::graph::flow_error::skipped)
         std::terminate();
 
       if (!item.failure)
         item.failure.emplace(stage_name(item.next), reason);
 
       item.observed.nodes[item.next].terminal_stop = reason;
-      item.observed.terminal(item.next, flow::outcome::stopped, true);
+      item.observed.terminal(item.next, ::flow::graph::outcome::stopped, true);
       ++item.next;
 
       return true;
@@ -304,9 +309,9 @@ bool state::advance_pipeline(io::stop_reason reason) noexcept {
     if (!item.failure)
       item.failure.emplace(stage_name(item.next), reason);
 
-    item.stage->finish(flow::outcome::stopped);
+    item.stage->finish(::flow::graph::outcome::stopped);
     item.observed.nodes[item.next].terminal_stop = reason;
-    item.observed.terminal(item.next, flow::outcome::stopped);
+    item.observed.terminal(item.next, ::flow::graph::outcome::stopped);
     item.stage.reset();
     ++item.next;
 
@@ -423,9 +428,9 @@ void state::finish_pipeline() noexcept {
     item.files[index].reset();
   }
 
-  item.active_stage().finish(flow::outcome::success);
+  item.active_stage().finish(::flow::graph::outcome::success);
   item.observed.nodes[cleanup_node].emit(runtime_transition::execution_ended);
-  item.observed.terminal(cleanup_node, flow::outcome::success);
+  item.observed.terminal(cleanup_node, ::flow::graph::outcome::success);
   item.stage.reset();
 
   if (!roots.try_retire(item.accepted))
@@ -468,4 +473,4 @@ void state::finish_pipeline() noexcept {
   managed_occupied.store(false, std::memory_order_release);
 }
 } // namespace runtime_detail
-} // namespace sched_flow
+} // namespace flow

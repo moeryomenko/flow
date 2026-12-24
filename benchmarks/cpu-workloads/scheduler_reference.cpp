@@ -8,7 +8,7 @@
 #include <stdexcept>
 #include <string_view>
 
-#ifdef SCHED_FLOW_COMPARE_TBB
+#ifdef FLOW_COMPARE_TBB
 #include <oneapi/tbb/task_arena.h>
 #include <oneapi/tbb/version.h>
 #else
@@ -31,7 +31,7 @@ struct result {
   int cpu{-1};
 };
 
-#ifdef SCHED_FLOW_COMPARE_TBB
+#ifdef FLOW_COMPARE_TBB
 class executor {
 public:
   static constexpr std::string_view name = "onetbb";
@@ -78,13 +78,13 @@ public:
   explicit executor(unsigned workers) : pool_{workers, workers} {}
   template <typename Body>
   result execute(Body body, cf::clock_type::time_point deadline) {
-    namespace ex = sched_flow::native_detail;
+    namespace ex = flow::native_detail;
 
     for (;;) {
       try {
         auto source = ex::then(ex::schedule(pool_.get_scheduler()), body);
 
-        auto completed = sched_flow::wait_detail::sync_wait(std::move(source));
+        auto completed = flow::wait_detail::sync_wait(std::move(source));
         if (!completed)
           throw std::runtime_error("hosted schedule stopped");
 
@@ -106,7 +106,7 @@ public:
   static void write_library() {}
 
 private:
-  sched_flow::native_detail::fixed_thread_pool pool_;
+  flow::native_detail::fixed_thread_pool pool_;
 };
 #endif
 
@@ -163,7 +163,7 @@ void run(unsigned count, unsigned seed, std::span<const int> placement) {
   if (elapsed.failed)
     throw std::runtime_error("scheduler reference qualification failed");
   std::cout << "{\"schema_version\":1,\"scheduler\":\"" << executor::name
-            << "\",\"scheduler_version\":\"" << SCHED_FLOW_REFERENCE_VERSION
+            << "\",\"scheduler_version\":\"" << FLOW_REFERENCE_VERSION
             << "\",\"operations_per_worker\":" << count << ",\"seed\":" << seed
             << ",\"wall_ns\":" << elapsed.wall.count();
   executor::write_library();

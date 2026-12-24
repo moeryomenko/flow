@@ -15,8 +15,8 @@ extern bool fail_ordinary_allocation;
 
 namespace {
 
-namespace ex = sched_flow::native_detail;
-namespace ext = sched_flow::ext;
+namespace ex = flow::native_detail;
+namespace ext = flow::ext;
 
 void check(bool condition) {
   if (!condition) {
@@ -35,17 +35,16 @@ struct sink {
 };
 
 struct property {
-  static constexpr bool query(const sched_flow::forwarding_query_t &) noexcept {
+  static constexpr bool query(const flow::forwarding_query_t &) noexcept {
     return true;
   }
   int operator()(const auto &env) const noexcept { return env.query(*this); }
 };
 
 struct base_env {
-  sched_flow::inplace_stop_token stop;
+  flow::inplace_stop_token stop;
   int query(property) const noexcept { return 7; }
-  sched_flow::inplace_stop_token
-  query(sched_flow::get_stop_token_t) const noexcept {
+  flow::inplace_stop_token query(flow::get_stop_token_t) const noexcept {
     return stop;
   }
 };
@@ -90,7 +89,7 @@ struct caches_query {
 };
 
 struct token_sink : sink {
-  sched_flow::inplace_stop_token token;
+  flow::inplace_stop_token token;
   base_env get_env() const noexcept { return {token}; }
 };
 
@@ -124,7 +123,7 @@ void run(S work, R receiver, Check while_live) {
 
 struct read_mask {
   int operator()(const auto &env) const noexcept {
-    check(!sched_flow::get_stop_token(env).stop_requested());
+    check(!flow::get_stop_token(env).stop_requested());
 
     static_assert(!requires { ex::get_scheduler(env); });
 
@@ -133,7 +132,7 @@ struct read_mask {
 };
 
 void environment_overrides() {
-  sched_flow::inplace_stop_source source;
+  flow::inplace_stop_source source;
   source.request_stop();
 
   int result = 0;
@@ -259,9 +258,9 @@ struct release_sender {
     operation(operation &&) = delete;
 
     void start() & noexcept {
-      static_assert(std::same_as<decltype(sched_flow::get_stop_token(
-                                     ex::get_env(output))),
-                                 sched_flow::never_stop_token>);
+      static_assert(
+          std::same_as<decltype(flow::get_stop_token(ex::get_env(output))),
+                       flow::never_stop_token>);
 
       auto &log = *std::exchange(resource->trace, nullptr);
       check(log.phase == 4);
@@ -291,7 +290,7 @@ auto release_factory(bool fail) noexcept {
 }
 
 void resource_outcomes() {
-  sched_flow::inplace_stop_source source;
+  flow::inplace_stop_source source;
   source.request_stop();
 
   for (const auto outcome :

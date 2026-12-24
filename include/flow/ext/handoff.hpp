@@ -14,7 +14,7 @@
 #include <utility>
 #include <variant>
 
-namespace sched_flow::ext {
+namespace flow::ext {
 
 namespace handoff_detail {
 template <class S, class R> struct control;
@@ -327,4 +327,4 @@ struct deliver_on_preserving_t {
 
 inline constexpr deliver_on_preserving_t deliver_on_preserving{};
 
-} // namespace sched_flow::ext
+} // namespace flow::ext

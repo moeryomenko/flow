@@ -12,7 +12,7 @@
 #include <utility>
 #include <variant>
 
-#if defined(SCHED_FLOW_EXECUTION_CXX26_PACKS)
+#if defined(FLOW_EXECUTION_CXX26_PACKS)
 #if defined(_MSVC_LANG)
 #if _MSVC_LANG <= 202302L
 #error "The selected Flow execution profile requires C++26"
@@ -25,22 +25,21 @@
 namespace flow::execution {
 
 namespace detail {
-#if defined(SCHED_FLOW_EXECUTION_STRICT_CXX26) &&                              \
-    !defined(SCHED_FLOW_EXECUTION_CXX26_PACKS)
+#if defined(FLOW_EXECUTION_STRICT_CXX26) && !defined(FLOW_EXECUTION_CXX26_PACKS)
 #error "The strict execution profile requires C++26 packs"
 #endif
-#if defined(SCHED_FLOW_EXECUTION_STRICT_CXX26)
+#if defined(FLOW_EXECUTION_STRICT_CXX26)
 int require_strict_execution_profile() noexcept;
-#elif defined(SCHED_FLOW_EXECUTION_CXX26_PACKS)
+#elif defined(FLOW_EXECUTION_CXX26_PACKS)
 int require_compat_execution_profile() noexcept;
 #else
 int require_portable_execution_profile() noexcept;
 #endif
-#if !defined(SCHED_FLOW_EXECUTION_PROFILE_PROBE)
-#if defined(SCHED_FLOW_EXECUTION_STRICT_CXX26)
+#if !defined(FLOW_EXECUTION_PROFILE_PROBE)
+#if defined(FLOW_EXECUTION_STRICT_CXX26)
 [[maybe_unused]] static const int execution_profile_guard =
     require_strict_execution_profile();
-#elif defined(SCHED_FLOW_EXECUTION_CXX26_PACKS)
+#elif defined(FLOW_EXECUTION_CXX26_PACKS)
 [[maybe_unused]] static const int execution_profile_guard =
     require_compat_execution_profile();
 #else
@@ -112,8 +111,7 @@ template <class S, class... E> consteval auto checked_static_signatures() {
 
   constexpr bool status = std::same_as<Result, dependent_signatures> ||
                           std::same_as<Result, unavailable_signatures>;
-#if defined(SCHED_FLOW_EXECUTION_CXX26_PACKS) &&                               \
-    !defined(SCHED_FLOW_EXECUTION_STRICT_CXX26)
+#if defined(FLOW_EXECUTION_CXX26_PACKS) && !defined(FLOW_EXECUTION_STRICT_CXX26)
   // A transparent relay can expose a failed query's type even when
   // evaluating that query would be ill-formed in a constant expression.
   constexpr bool relay =
@@ -131,7 +129,7 @@ template <class S, class... E> consteval auto checked_static_signatures() {
     return std::remove_reference_t<S>::template get_completion_signatures<
         S, E...>();
   } else {
-#if defined(SCHED_FLOW_EXECUTION_STRICT_CXX26)
+#if defined(FLOW_EXECUTION_STRICT_CXX26)
     // CHECKED-COMPLSIGS: evaluate the rejected expression first. In
     // particular, preserve the exception (and its dynamic type) it throws.
     static_cast<void>(
@@ -183,7 +181,7 @@ consteval auto discover_signatures() {
   }
 }
 
-#if defined(SCHED_FLOW_EXECUTION_CXX26_PACKS)
+#if defined(FLOW_EXECUTION_CXX26_PACKS)
 // Unary mapping is intentionally distinct from ordered multi-discovery.
 template <class F, class Result>
 consteval auto map_signatures(F map, Result result) {
@@ -221,7 +219,7 @@ consteval auto map_signature_queries(F, Queries...) {
   return ordered_signatures<F, Queries...>::template run<0>();
 }
 
-#if !defined(SCHED_FLOW_EXECUTION_STRICT_CXX26)
+#if !defined(FLOW_EXECUTION_STRICT_CXX26)
 // Deliberately non-constexpr. An evaluated failed public query must not
 // succeed, even though its type carries the status through auto-return relays.
 [[noreturn]] inline void signature_discovery_requires_environment() noexcept {
@@ -248,11 +246,11 @@ consteval auto map_signatures(F map, Results... results) {
 
 } // namespace detail
 
-#if !defined(SCHED_FLOW_EXECUTION_STRICT_CXX26)
+#if !defined(FLOW_EXECUTION_STRICT_CXX26)
 template <class S, class... E>
   requires(sizeof...(E) <= 1)
 consteval auto get_completion_signatures() {
-#if defined(SCHED_FLOW_EXECUTION_CXX26_PACKS)
+#if defined(FLOW_EXECUTION_CXX26_PACKS)
   auto result = detail::discover_signatures<S, E...>();
   if constexpr (std::same_as<decltype(result), detail::dependent_signatures>) {
     detail::signature_discovery_requires_environment();
@@ -284,7 +282,7 @@ consteval auto get_completion_signatures() -> detail::valid_signatures auto {
 
 namespace detail {
 template <class S> consteval bool has_dependent_signatures() {
-#if !defined(SCHED_FLOW_EXECUTION_STRICT_CXX26)
+#if !defined(FLOW_EXECUTION_STRICT_CXX26)
   return std::same_as<decltype(discover_signatures<S>()), dependent_signatures>;
 #else
   try {

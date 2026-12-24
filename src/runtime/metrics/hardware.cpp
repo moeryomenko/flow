@@ -10,7 +10,7 @@
 #include <sys/syscall.h>
 #include <unistd.h>
 
-namespace sched_flow {
+namespace flow {
 namespace {
 enum index : std::uint8_t {
   flags,
@@ -328,4 +328,4 @@ auto runtime_hardware_sampler::latest() const noexcept
           .cache_misses = counter(cache_fields),
           .last_level_read_misses = counter(llc_fields)};
 }
-} // namespace sched_flow
+} // namespace flow

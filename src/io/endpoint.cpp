@@ -6,7 +6,7 @@
 #include <optional>
 #include <system_error>
 
-namespace sched_flow::net {
+namespace flow::net {
 namespace {
 
 auto parse_number(std::string_view text, auto &value, int base = 10) noexcept
@@ -277,4 +277,4 @@ auto endpoint_hash::operator()(endpoint const &value) const noexcept
   return static_cast<std::size_t>(hash);
 }
 
-} // namespace sched_flow::net
+} // namespace flow::net

@@ -110,7 +110,7 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
   target_compile_definitions(
     flow-resource-test
     PRIVATE
-    SCHED_FLOW_TEST_LINUX_VM
+    FLOW_TEST_LINUX_VM
   )
   add_executable(flow-extent-test extent.cpp)
   target_include_directories(
@@ -248,7 +248,7 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     flow-owner-free-lifetime-test
     PRIVATE LINKER:--wrap=pthread_mutex_lock
   )
-  if(SCHED_FLOW_STANDARD_LIBRARY MATCHES "libc[+][+]")
+  if(FLOW_STANDARD_LIBRARY MATCHES "libc[+][+]")
     target_link_options(
       flow-owner-free-lifetime-test
       PRIVATE LINKER:--wrap=_ZNSt3__15mutex4lockEv

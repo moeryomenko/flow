@@ -13,7 +13,7 @@
 #include <semaphore>
 #include <thread>
 
-namespace memory = sched_flow::memory;
+namespace memory = flow::memory;
 namespace detail = memory::detail;
 namespace vm = memory::linux_vm;
 using namespace std::chrono_literals;

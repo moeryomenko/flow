@@ -9,11 +9,11 @@
 #include <span>
 #include <vector>
 
-namespace sched_flow::net {
+namespace flow::net {
 class hardware_receive_service;
 }
 
-namespace sched_flow::io::uring::nic {
+namespace flow::io::uring::nic {
 
 enum class receive_error : std::uint8_t {
   unexpected_identity,
@@ -49,7 +49,7 @@ public:
 
 private:
   friend class receive_area;
-  friend class sched_flow::net::hardware_receive_service;
+  friend class flow::net::hardware_receive_service;
   receive_lease(std::atomic<bool> &held,
                 std::span<std::byte const> bytes) noexcept;
   void reset() noexcept;
@@ -132,4 +132,4 @@ private:
   bool detached_{};
 };
 
-} // namespace sched_flow::io::uring::nic
+} // namespace flow::io::uring::nic

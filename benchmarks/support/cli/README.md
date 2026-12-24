@@ -6,7 +6,7 @@ compiler. The following offline build uses unpacked dependency archives.
 
 ```sh
 cmake -S . -B build/bench -G Ninja -DCMAKE_BUILD_TYPE=Release \
-  -DBUILD_TESTING=OFF -DSCHED_FLOW_BUILD_BENCHMARKS=ON \
+  -DBUILD_TESTING=OFF -DFLOW_BUILD_BENCHMARKS=ON \
   -DFETCHCONTENT_FULLY_DISCONNECTED=ON \
   -DFETCHCONTENT_SOURCE_DIR_GOOGLEBENCHMARK=/path/to/benchmark-1.9.4 \
   -DFETCHCONTENT_SOURCE_DIR_NANOBENCH=/path/to/nanobench-4.3.11
@@ -85,7 +85,7 @@ The default `smoke` suite runs the queue and scheduler cases. Use
 
 The vector case requires a certified pinned vector worker. File and TCP use
 the optional Linux provider. For the tested provider build, add
-`-DSCHED_FLOW_BUILD_URING=ON -DSCHED_FLOW_LIBURING_VERSION=2.15` to the
+`-DFLOW_BUILD_URING=ON -DFLOW_LIBURING_VERSION=2.15` to the
 configure command. A missing provider or unsupported vector capability
 produces an unavailable row with a reason in the core suite. Explicitly
 requesting an unavailable case exits with code 2. A failed operation or

@@ -13,7 +13,7 @@
 #include <utility>
 #include <vector>
 
-namespace mem = sched_flow::memory;
+namespace mem = flow::memory;
 class failing final : public mem::memory_resource {
 public:
   void *try_allocate(std::size_t, std::size_t,
@@ -153,7 +153,7 @@ int test_concurrent_shared_slab_resource() {
   return valid.load(std::memory_order_relaxed) ? 0 : 41;
 }
 
-#ifdef SCHED_FLOW_TEST_LINUX_VM
+#ifdef FLOW_TEST_LINUX_VM
 int test_shared_slab_grant() {
   constexpr std::size_t slab = 16 * 1024;
   constexpr std::array grants{mem::cache_budget_slot{slab, slab, slab}};
@@ -292,7 +292,7 @@ int test_resources() {
     return 36;
 
   auto pressure = extent->relieve_pressure(1);
-#ifdef SCHED_FLOW_TEST_LINUX_VM
+#ifdef FLOW_TEST_LINUX_VM
   if (!pressure.supported || pressure.inspected != 1)
     return 30;
 #endif
@@ -300,7 +300,7 @@ int test_resources() {
   if (!extent_live)
     return 31;
 
-#ifdef SCHED_FLOW_TEST_LINUX_VM
+#ifdef FLOW_TEST_LINUX_VM
   if (extent->origin(extent_live) != mem::allocation_origin::extent)
     return 37;
 #else
@@ -332,7 +332,7 @@ int test_resources() {
   auto fixed = mem::make_scheduler_resource(65536);
   if (fixed->relieve_pressure(1).supported)
     return 34;
-#ifdef SCHED_FLOW_TEST_LINUX_VM
+#ifdef FLOW_TEST_LINUX_VM
   if (!fixed->fixed_available())
     return 20;
 #endif
@@ -475,7 +475,7 @@ int main(int argc, const char **argv) {
     "resource/concurrent shared slabs"_test = [] {
       expect(eq(test_concurrent_shared_slab_resource(), 0));
     };
-#ifdef SCHED_FLOW_TEST_LINUX_VM
+#ifdef FLOW_TEST_LINUX_VM
     "resource/shared slab grant"_test = [] {
       expect(eq(test_shared_slab_grant(), 0));
     };

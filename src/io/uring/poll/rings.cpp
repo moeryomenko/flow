@@ -4,7 +4,7 @@
 
 #include <cerrno>
 
-namespace sched_flow::io::uring {
+namespace flow::io::uring {
 std::expected<void, startup_error>
 ring_owner::start_storage(ring_manifest &manifest) noexcept {
   io_uring_params params{};
@@ -73,4 +73,4 @@ bool ring_owner::can_cancel(std::uint64_t ticket) const noexcept {
   return !(ticket & storage_lane_bit);
 }
 
-} // namespace sched_flow::io::uring
+} // namespace flow::io::uring

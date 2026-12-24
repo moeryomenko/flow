@@ -15,7 +15,7 @@
 #include <type_traits>
 #include <utility>
 
-namespace sched_flow::control {
+namespace flow::control {
 
 // Only a bounded runtime flag publication/wake belongs in this thunk.
 struct stop_notification {
@@ -216,4 +216,4 @@ private:
   std::jthread worker_;
 };
 
-} // namespace sched_flow::control
+} // namespace flow::control

@@ -111,7 +111,7 @@ if(TARGET flow::runtime)
   target_sources(static-runtime PRIVATE native-audit.cpp)
   target_link_libraries(static-runtime PRIVATE flow::runtime)
   target_link_options(static-runtime PRIVATE
-    "LINKER:--wrap=_ZN10sched_flow14runtime_detail5state9flow_turnEj")
+    "LINKER:--wrap=_ZN4flow14runtime_detail5state9flow_turnEj")
   foreach(symbol IN ITEMS eventfd close io_uring_queue_init_params io_uring_queue_exit mmap mmap64 munmap)
     target_link_options(static-runtime PRIVATE "LINKER:--wrap=${symbol}")
   endforeach()

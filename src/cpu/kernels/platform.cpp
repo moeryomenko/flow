@@ -1,6 +1,6 @@
 #include "platform.hpp"
 
-#if SCHED_FLOW_NATIVE_VECTOR
+#if FLOW_NATIVE_VECTOR
 #include <cpuid.h>
 #include <sched.h>
 
@@ -9,7 +9,7 @@
 #include <string>
 #endif
 
-namespace sched_flow::cpu::kernels {
+namespace flow::cpu::kernels {
 namespace {
 constexpr std::uint32_t avx_state = (1U << 26U) | (1U << 27U) | (1U << 28U);
 } // namespace
@@ -47,7 +47,7 @@ auto intersect(capabilities left, capabilities right) noexcept -> capabilities {
 }
 
 auto distinct_cpus(std::size_t count) -> std::vector<int> {
-#if SCHED_FLOW_NATIVE_VECTOR
+#if FLOW_NATIVE_VECTOR
   cpu_set_t allowed{};
   if (sched_getaffinity(0, sizeof(allowed), &allowed) != 0)
     return {};
@@ -79,7 +79,7 @@ auto distinct_cpus(std::size_t count) -> std::vector<int> {
 }
 
 auto pin_worker(int cpu) noexcept -> std::optional<capabilities> {
-#if SCHED_FLOW_NATIVE_VECTOR
+#if FLOW_NATIVE_VECTOR
   if (cpu < 0 || cpu >= CPU_SETSIZE)
     return std::nullopt;
   cpu_set_t requested{};
@@ -93,7 +93,7 @@ auto pin_worker(int cpu) noexcept -> std::optional<capabilities> {
 }
 
 auto inspect_pinned_worker(int cpu) noexcept -> std::optional<capabilities> {
-#if SCHED_FLOW_NATIVE_VECTOR
+#if FLOW_NATIVE_VECTOR
   if (cpu < 0 || cpu >= CPU_SETSIZE)
     return std::nullopt;
   cpu_set_t effective{};
@@ -119,4 +119,4 @@ auto inspect_pinned_worker(int cpu) noexcept -> std::optional<capabilities> {
 #endif
 }
 
-} // namespace sched_flow::cpu::kernels
+} // namespace flow::cpu::kernels

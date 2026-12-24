@@ -1,7 +1,7 @@
 # TIME extension
 
 Include `<flow/ext/time.hpp>` and link `flow::extensions`.
-The declarations below are in `sched_flow::ext` and use the standard
+The declarations below are in `flow::ext` and use the standard
 Flow [sender/receiver protocol](execution.md). The installed feature
 manifest identifies the timed providers and supported STATIC forms.
 

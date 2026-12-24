@@ -6,8 +6,8 @@
 
 #include <array>
 
-namespace cpu = sched_flow::cpu;
-namespace obs = sched_flow::perf_obs02;
+namespace cpu = flow::cpu;
+namespace obs = flow::perf_obs02;
 
 int main() {
   using namespace boost::ut;

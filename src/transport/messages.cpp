@@ -4,7 +4,7 @@
 #include <limits>
 #include <utility>
 
-namespace sched_flow::transport {
+namespace flow::transport {
 namespace detail {
 
 auto valid_messages(message_limits const &value) noexcept -> bool {
@@ -381,4 +381,4 @@ auto connection::shutdown_send() noexcept -> progress<io::end_condition> {
   return io::end_condition::end_of_stream;
 }
 
-} // namespace sched_flow::transport
+} // namespace flow::transport

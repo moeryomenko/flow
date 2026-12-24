@@ -11,7 +11,7 @@
 
 namespace {
 
-namespace ex = sched_flow::native_detail;
+namespace ex = flow::native_detail;
 
 struct failure {
   int code;
@@ -48,7 +48,7 @@ struct read_key {
     return env.query(*this);
   }
 
-  static constexpr bool query(sched_flow::forwarding_query_t) noexcept {
+  static constexpr bool query(flow::forwarding_query_t) noexcept {
     return true;
   }
 };

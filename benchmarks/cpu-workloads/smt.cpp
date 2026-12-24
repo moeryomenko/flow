@@ -12,7 +12,7 @@
 #include <string_view>
 #include <thread>
 
-namespace sf = sched_flow;
+namespace sf = flow;
 namespace dev = sf::runtime_detail;
 namespace kernels = sf::cpu::kernels;
 namespace workers = sf::cpu::workers;

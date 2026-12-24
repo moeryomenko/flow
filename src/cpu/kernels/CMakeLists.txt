@@ -12,13 +12,13 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND
    CMAKE_SIZEOF_VOID_P EQUAL 8 AND
    CMAKE_CXX_COMPILER_ID MATCHES "^(GNU|Clang)$" AND
    CMAKE_CXX_COMPILER_FRONTEND_VARIANT STREQUAL "GNU")
-  target_compile_definitions(flow-hosted PRIVATE SCHED_FLOW_NATIVE_VECTOR=1)
+  target_compile_definitions(flow-hosted PRIVATE FLOW_NATIVE_VECTOR=1)
   target_compile_options(flow-hosted PRIVATE
     -march=x86-64 -mno-avx -mno-avx2 -mno-fma -mno-avx512f -fno-lto)
   set_target_properties(flow-hosted PROPERTIES
     INTERPROCEDURAL_OPTIMIZATION OFF)
 
-  function(add_sched_flow_isa name source)
+  function(add_flow_isa name source)
     set(target "flow-kernel-${name}")
     add_library("${target}" OBJECT "${source}")
     set_target_properties("${target}" PROPERTIES
@@ -34,9 +34,9 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND
     target_sources(flow-hosted PRIVATE $<TARGET_OBJECTS:${target}>)
   endfunction()
 
-  add_sched_flow_isa(avx2 avx2.cpp -mavx2 -mno-fma -mno-avx512f)
-  add_sched_flow_isa(fma fma.cpp -mavx2 -mfma -mno-avx512f)
-  add_sched_flow_isa(avx512 avx512.cpp -mno-fma -mavx512f)
+  add_flow_isa(avx2 avx2.cpp -mavx2 -mno-fma -mno-avx512f)
+  add_flow_isa(fma fma.cpp -mavx2 -mfma -mno-avx512f)
+  add_flow_isa(avx512 avx512.cpp -mno-fma -mavx512f)
 else()
-  target_compile_definitions(flow-hosted PRIVATE SCHED_FLOW_NATIVE_VECTOR=0)
+  target_compile_definitions(flow-hosted PRIVATE FLOW_NATIVE_VECTOR=0)
 endif()

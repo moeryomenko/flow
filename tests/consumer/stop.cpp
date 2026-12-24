@@ -2,7 +2,7 @@
 
 namespace {
 
-namespace sf = sched_flow;
+namespace sf = flow;
 
 struct ordinary_query {};
 struct forwarding_by_base : sf::forwarding_query_t {};

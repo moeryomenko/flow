@@ -2,7 +2,7 @@
 
 #include "commands.hpp"
 
-namespace sched_flow::io::uring {
+namespace flow::io::uring {
 
 class ring_owner;
 
@@ -55,4 +55,4 @@ class block_discard_provider final : public device_command_provider {
   bool release_ready_ = false;
 };
 
-} // namespace sched_flow::io::uring
+} // namespace flow::io::uring

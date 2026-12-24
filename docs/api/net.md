@@ -2,7 +2,7 @@
 
 Include `<flow/linux_uring/net.hpp>` for the ordinary Linux socket
 senders. Request the `linux_uring` component and link `flow::linux_uring`
-from a package built with `SCHED_FLOW_BUILD_URING=ON`. For portable endpoint
+from a package built with `FLOW_BUILD_URING=ON`. For portable endpoint
 and datagram values alone, use `<flow/net.hpp>` and the
 [`io` component](io.md).
 
@@ -13,7 +13,7 @@ target_link_libraries(app PRIVATE flow::linux_uring)
 
 ### Consumer entry
 
-`sched_flow::net::linux_uring_context::start_with_capabilities()` checks the
+`flow::net::linux_uring_context::start_with_capabilities()` checks the
 linked liburing version and mandatory ring capabilities, including ordinary
 provided-buffer registration. `start(release, build)` additionally checks both strings
 against the running kernel. `start_development_probe()` remains an explicit

@@ -51,9 +51,9 @@ target_compile_options(
   "$<$<CXX_COMPILER_FRONTEND_VARIANT:MSVC>:/W4>"
 )
 
-if(SCHED_FLOW_PERF_OBS_02)
-  target_compile_definitions(flow-hosted PRIVATE SCHED_FLOW_PERF_OBS_02)
-  target_compile_definitions(flow-fabric PRIVATE SCHED_FLOW_PERF_OBS_02)
+if(FLOW_PERF_OBS_02)
+  target_compile_definitions(flow-hosted PRIVATE FLOW_PERF_OBS_02)
+  target_compile_definitions(flow-fabric PRIVATE FLOW_PERF_OBS_02)
 endif()
 target_sources(flow-hosted PRIVATE $<TARGET_OBJECTS:flow-fabric>)
 

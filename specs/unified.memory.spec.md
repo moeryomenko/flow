@@ -40,7 +40,7 @@ Data plane SHALL avoid policy computation, expensive counter collection and unbo
 
 ## 4. API contracts
 
-MEM-API-001: Verify repository naming conventions before adopting the proposed namespace `sched_flow::memory`.
+MEM-API-001: Use `flow::memory` for the public memory API in `<flow/memory.hpp>`.
 
 ```cpp
 enum class lifetime { task, batch, operation, flow, persistent, unspecified };

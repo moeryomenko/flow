@@ -1,6 +1,6 @@
 #include <flow/memory.hpp>
 
-#if defined(SCHED_FLOW_PERF_OBS_02)
+#if defined(FLOW_PERF_OBS_02)
 #include "diagnostic/perf.hpp"
 #endif
 
@@ -14,7 +14,7 @@
 #error The memory component must be compiled with exceptions disabled
 #endif
 
-namespace sched_flow::memory {
+namespace flow::memory {
 namespace {
 
 constexpr auto promised = std::uint64_t{1} << 32U;
@@ -300,7 +300,7 @@ auto root_account::try_import(unit_slot &destination,
   lease result;
 
   result.unit_ = &destination;
-#if defined(SCHED_FLOW_PERF_OBS_02)
+#if defined(FLOW_PERF_OBS_02)
   perf_obs02::record(perf_obs02::event::lease_acquisitions);
   perf_obs02::mark_current_first(perf_obs02::phase_point::lease_acquire);
 #endif
@@ -313,7 +313,7 @@ auto root_account::try_import(unit_slot &destination,
 lease::lease(lease const &other) noexcept
     : unit_(other.unit_), range_(other.range_), mode_(other.mode_) {
   if (unit_ != nullptr) {
-#if defined(SCHED_FLOW_PERF_OBS_02)
+#if defined(FLOW_PERF_OBS_02)
     perf_obs02::record(perf_obs02::event::lease_acquisitions);
     perf_obs02::mark_current_first(perf_obs02::phase_point::lease_acquire);
 #endif
@@ -408,7 +408,7 @@ auto const_buffer_lease::slice(buffer_lease const &source, std::size_t offset,
 void lease::reset() noexcept {
   auto *unit = std::exchange(unit_, nullptr);
 
-#if defined(SCHED_FLOW_PERF_OBS_02)
+#if defined(FLOW_PERF_OBS_02)
   if (unit != nullptr) {
     perf_obs02::record(perf_obs02::event::lease_releases);
     perf_obs02::mark_current_last(perf_obs02::phase_point::lease_release);
@@ -445,7 +445,7 @@ auto reservation::materialize() noexcept -> lease {
   lease result;
 
   if (auto *unit = std::exchange(unit_, nullptr); unit != nullptr) {
-#if defined(SCHED_FLOW_PERF_OBS_02)
+#if defined(FLOW_PERF_OBS_02)
     perf_obs02::record(perf_obs02::event::lease_acquisitions);
     perf_obs02::mark_current_first(perf_obs02::phase_point::lease_acquire);
 #endif
@@ -476,4 +476,4 @@ void unit_slot::retire() noexcept {
   }
 }
 
-} // namespace sched_flow::memory
+} // namespace flow::memory

@@ -10,8 +10,8 @@ using provider_test::check;
 using provider_test::check_error;
 using provider_test::completion;
 using provider_test::plan;
-namespace sf = sched_flow;
-namespace fl = sf::flow;
+namespace sf = flow;
+namespace fl = sf::graph;
 
 void registration() {
   using enum sf::provider_error;
@@ -25,7 +25,7 @@ void registration() {
   check_error(control.register_task(+[]() noexcept -> void const * {
     // Supply only readable header bytes, with no callback field.
     static constexpr std::array<std::uint32_t, 2> short_header{
-        SCHED_FLOW_TASK_PROVIDER_ABI_V1, sizeof(short_header)};
+        FLOW_TASK_PROVIDER_ABI_V1, sizeof(short_header)};
     return short_header.data();
   }),
               invalid_manifest);
@@ -36,19 +36,19 @@ void registration() {
   }),
               unsupported_abi);
   check_error(control.register_task(+[]() noexcept -> void const * {
-    static constexpr sched_flow_task_provider_manifest_v1 missing{
-        SCHED_FLOW_TASK_PROVIDER_ABI_V1, sizeof(missing), nullptr};
+    static constexpr flow_task_provider_manifest_v1 missing{
+        FLOW_TASK_PROVIDER_ABI_V1, sizeof(missing), nullptr};
     return &missing;
   }),
               invalid_manifest);
   check(control
             .register_task(+[]() noexcept -> void const * {
               struct extended {
-                sched_flow_task_provider_manifest_v1 base;
+                flow_task_provider_manifest_v1 base;
                 std::uint32_t extra;
               };
               static constexpr extended manifest{
-                  {SCHED_FLOW_TASK_PROVIDER_ABI_V1, sizeof(manifest),
+                  {FLOW_TASK_PROVIDER_ABI_V1, sizeof(manifest),
                    +[](void *, std::uint32_t) noexcept -> std::uint32_t {
                      return 0;
                    }},
@@ -67,13 +67,12 @@ void registration() {
   check(control.try_close() == sf::provider_close::closed);
   check(control.try_close() == sf::provider_close::already_closed);
   check_error(control.acquire(), closed);
-  check_error(control.register_task(&sched_flow_task_provider_query_v1),
-              closed);
+  check_error(control.register_task(&flow_task_provider_query_v1), closed);
 }
 
 void linked(sf::runtime &runtime) {
   sf::provider_control control;
-  check(control.register_task(&sched_flow_task_provider_query_v1).has_value());
+  check(control.register_task(&flow_task_provider_query_v1).has_value());
   std::array<std::uint32_t, 2> state{};
   auto task = control.acquire(state.data());
   check(task.has_value());
@@ -118,8 +117,8 @@ void linked(sf::runtime &runtime) {
   }
 
   for (const auto &[status, outcome] :
-       {std::pair{SCHED_FLOW_TASK_PROVIDER_FAILED, fl::outcome::failed},
-        std::pair{SCHED_FLOW_TASK_PROVIDER_STOPPED, fl::outcome::stopped},
+       {std::pair{FLOW_TASK_PROVIDER_FAILED, fl::outcome::failed},
+        std::pair{FLOW_TASK_PROVIDER_STOPPED, fl::outcome::stopped},
         std::pair{UINT32_C(99), fl::outcome::failed}}) {
     state[1] = status;
     completion result{control};
@@ -129,7 +128,7 @@ void linked(sf::runtime &runtime) {
     check(result.outcome == outcome);
   }
   check(state[0] == 3);
-  state[1] = SCHED_FLOW_TASK_PROVIDER_SUCCESS;
+  state[1] = FLOW_TASK_PROVIDER_SUCCESS;
   check(runtime.try_submit_provider_task(plan, *task, done.receiver())
             .has_value());
   check_error(runtime.try_submit_provider_task(plan, *task, done.receiver()),

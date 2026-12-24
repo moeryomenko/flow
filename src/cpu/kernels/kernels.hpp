@@ -8,7 +8,7 @@
 #include <cstddef>
 #include <span>
 
-namespace sched_flow::cpu::detail {
+namespace flow::cpu::detail {
 
 struct kernel_access {
   static bool belongs_to(vector_scheduler const &scheduler,
@@ -46,9 +46,9 @@ struct kernel_access {
   static bool step(void *context) noexcept;
 };
 
-} // namespace sched_flow::cpu::detail
+} // namespace flow::cpu::detail
 
-namespace sched_flow::cpu::kernels {
+namespace flow::cpu::kernels {
 
 inline constexpr std::size_t affine_elements = 4096;
 inline constexpr std::size_t line_bytes = 64;
@@ -72,4 +72,4 @@ bool probe_avx2(std::span<std::byte const> input,
                 detail::kernel_work::probe_state &state, std::uint8_t rounds,
                 bool prefetch) noexcept;
 
-} // namespace sched_flow::cpu::kernels
+} // namespace flow::cpu::kernels

@@ -7,7 +7,7 @@
 
 namespace {
 
-using namespace sched_flow::memory::detail;
+using namespace flow::memory::detail;
 using namespace boost::ut;
 
 void test_debt_and_shrink() {

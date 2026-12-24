@@ -18,9 +18,9 @@
 
 namespace {
 
-using sched_flow::control::admission;
-using sched_flow::control::operation_control;
-using sched_flow::control::progress;
+using flow::control::admission;
+using flow::control::operation_control;
+using flow::control::progress;
 
 [[noreturn]] void fail(std::source_location where) {
   std::fprintf(stderr, "%s:%u: operation-control check failed\n",

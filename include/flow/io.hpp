@@ -8,7 +8,7 @@
 #include <span>
 #include <system_error>
 
-namespace sched_flow::io {
+namespace flow::io {
 
 using const_buffer = std::span<std::byte const>;
 using mutable_buffer = std::span<std::byte>;
@@ -105,4 +105,4 @@ struct owned_read_result {
   view() const && -> std::expected<const_buffer, memory::memory_error> = delete;
 };
 
-} // namespace sched_flow::io
+} // namespace flow::io

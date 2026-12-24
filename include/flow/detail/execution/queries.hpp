@@ -12,10 +12,10 @@
 
 namespace flow::execution {
 
-using sched_flow::inplace_stop_callback;
-using sched_flow::inplace_stop_source;
-using sched_flow::inplace_stop_token;
-using sched_flow::never_stop_token;
+using flow::inplace_stop_callback;
+using flow::inplace_stop_source;
+using flow::inplace_stop_token;
+using flow::never_stop_token;
 using std::nostopstate;
 using std::nostopstate_t;
 using std::stop_callback;
@@ -44,10 +44,10 @@ using stop_callback_for_t = detail::callback_type<Token>::template type<Fn>;
 
 template <class Token>
 concept stoppable_token =
-    std::same_as<Token, std::stop_token> || sched_flow::stoppable_token<Token>;
+    std::same_as<Token, std::stop_token> || flow::stoppable_token<Token>;
 
 template <class Token>
-concept unstoppable_token = sched_flow::unstoppable_token<Token>;
+concept unstoppable_token = flow::unstoppable_token<Token>;
 
 struct forwarding_query_t {
   template <class Q> constexpr bool operator()(Q &&q) const noexcept;

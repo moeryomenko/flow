@@ -10,7 +10,7 @@
 
 namespace {
 
-namespace ex = sched_flow::native_detail;
+namespace ex = flow::native_detail;
 
 [[maybe_unused]] void check(bool condition) {
   if (!condition) {

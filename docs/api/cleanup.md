@@ -3,7 +3,7 @@
 Include `<flow/ext/cleanup.hpp>` and link `flow::extensions`
 from the `extensions` package component. The factories and their function
 object types (`write_env_t`, `unstoppable_t`, `finally_t`, `finally_always_t`,
-and `with_resource_t`) are in `sched_flow::ext`.
+and `with_resource_t`) are in `flow::ext`.
 
 ## Environment overrides
 
@@ -17,7 +17,7 @@ local or downstream environment still require their original owners to live
 long enough.
 
 `unstoppable(sender)` is `write_env` with only the stop token overridden by
-`sched_flow::never_stop_token`. It leaves unrelated queries available. This
+`flow::never_stop_token`. It leaves unrelated queries available. This
 does not convert a stopped completion caused by the child itself. Neither
 factory supplies a default scheduler, changes the channels the child
 declares in the joined environment, or schedules a hop.
@@ -25,9 +25,9 @@ declares in the joined environment, or schedules a hop.
 ## Cleanup after completion
 
 ```cpp
-auto guarded = sched_flow::ext::finally_always(
+auto guarded = flow::ext::finally_always(
     std::move(primary),
-    sched_flow::ext::unstoppable(std::move(cleanup)));
+    flow::ext::unstoppable(std::move(cleanup)));
 ```
 
 `finally(primary, cleanup)` and `finally_always(primary, cleanup)` connect

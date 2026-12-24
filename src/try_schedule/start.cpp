@@ -2,7 +2,7 @@
 
 #include "abi.hpp"
 
-namespace sched_flow::native_detail::detail {
+namespace flow::native_detail::detail {
 
 static_assert(std::atomic<bool>::is_always_lock_free);
 static_assert(std::atomic<signal_schedule_result>::is_always_lock_free);
@@ -17,4 +17,4 @@ void signal_schedule_operation::start() noexcept {
   }
 }
 
-} // namespace sched_flow::native_detail::detail
+} // namespace flow::native_detail::detail

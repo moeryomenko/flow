@@ -42,13 +42,12 @@ private:
   Token token_;
 };
 
-namespace native = ::sched_flow::native_detail;
+namespace native = ::flow::native_detail;
 
 // Preserve the original environment through native forwarding layers.
 // Query the receiver each time so reference environments are never copied.
 struct parent_environment {
-  static constexpr bool
-  query(const ::sched_flow::forwarding_query_t &) noexcept {
+  static constexpr bool query(const ::flow::forwarding_query_t &) noexcept {
     return true;
   }
 };
@@ -78,7 +77,7 @@ template <class E> struct child_environment {
     if constexpr (requires { environment.query(execution::get_stop_token); }) {
       return execution::get_stop_token(environment);
     } else {
-      return original_token(::sched_flow::get_stop_token(environment));
+      return original_token(::flow::get_stop_token(environment));
     }
   }
 
@@ -216,7 +215,7 @@ template <class R> struct native_poll_environment {
         execution::get_scheduler(execution::get_env(*receiver))};
   }
 
-  auto query(::sched_flow::get_allocator_t) const noexcept
+  auto query(::flow::get_allocator_t) const noexcept
     requires requires(const R &r) {
       { auto(execution::get_allocator(execution::get_env(r))) } noexcept;
     }
@@ -224,11 +223,11 @@ template <class R> struct native_poll_environment {
     return execution::get_allocator(execution::get_env(*receiver));
   }
 
-  auto query(sched_flow::get_stop_token_t) const noexcept {
+  auto query(flow::get_stop_token_t) const noexcept {
     using Token = stop_token_of_t<env_of_t<R>>;
     if constexpr (unstoppable_token<Token>) {
-      return sched_flow::never_stop_token{};
-    } else if constexpr (sched_flow::stoppable_token<Token>) {
+      return flow::never_stop_token{};
+    } else if constexpr (flow::stoppable_token<Token>) {
       return auto(execution::get_stop_token(execution::get_env(*receiver)));
     } else {
       return native_poll_token<Token>(
@@ -238,7 +237,7 @@ template <class R> struct native_poll_environment {
 };
 
 template <class R, bool Assist> struct native_poll_receiver {
-  using receiver_concept = ::sched_flow::native_detail::receiver_t;
+  using receiver_concept = ::flow::native_detail::receiver_t;
 
   R *receiver;
 
@@ -273,8 +272,8 @@ private:
 
 template <class Native, class R, bool Assist>
 concept native_poll_connectable = requires(Native &&source) {
-  ::sched_flow::native_detail::connect(std::forward<Native>(source),
-                                       native_poll_receiver<R, Assist>{});
+  ::flow::native_detail::connect(std::forward<Native>(source),
+                                 native_poll_receiver<R, Assist>{});
 };
 
 template <class Native, class R, bool Assist = false>
@@ -288,19 +287,18 @@ public:
   template <class Receiver>
   native_poll_operation(Native &&source, Receiver &&receiver) noexcept(
       std::is_nothrow_constructible_v<R, Receiver> &&
-      noexcept(::sched_flow::native_detail::connect(std::declval<Native>(),
-                                                    Proxy{})))
+      noexcept(::flow::native_detail::connect(std::declval<Native>(), Proxy{})))
       : receiver_(std::forward<Receiver>(receiver)),
-        child_(::sched_flow::native_detail::connect(
-            std::forward<Native>(source), Proxy{&receiver_})) {}
+        child_(::flow::native_detail::connect(std::forward<Native>(source),
+                                              Proxy{&receiver_})) {}
 
   native_poll_operation(native_poll_operation &&) = delete;
 
-  void start() & noexcept { ::sched_flow::native_detail::start(child_); }
+  void start() & noexcept { ::flow::native_detail::start(child_); }
 
 private:
   R receiver_;
-  ::sched_flow::native_detail::connect_result_t<Native, Proxy> child_;
+  ::flow::native_detail::connect_result_t<Native, Proxy> child_;
 };
 
 template <class Native, class Sigs, bool Assist, class Attrs>
@@ -418,13 +416,13 @@ private:
 struct native_managed_environment {
   inplace_stop_token token;
 
-  inplace_stop_token query(sched_flow::get_stop_token_t) const noexcept {
+  inplace_stop_token query(flow::get_stop_token_t) const noexcept {
     return token;
   }
 };
 
 template <class R> struct managed_stop_receiver {
-  using receiver_concept = ::sched_flow::native_detail::receiver_t;
+  using receiver_concept = ::flow::native_detail::receiver_t;
 
   managed_stop_state<R> *state;
 
@@ -452,20 +450,20 @@ public:
   template <class Receiver>
   managed_stop_operation(Native &&source, Receiver &&receiver)
       : stop_(std::forward<Receiver>(receiver)),
-        child_(::sched_flow::native_detail::connect(std::move(source),
-                                                    Proxy{&stop_})) {}
+        child_(
+            ::flow::native_detail::connect(std::move(source), Proxy{&stop_})) {}
 
   managed_stop_operation(managed_stop_operation &&) = delete;
 
   void start() & noexcept {
     // Native publication can complete before its submitting frame returns.
     auto keep_source = stop_.retain_source();
-    ::sched_flow::native_detail::start(child_);
+    ::flow::native_detail::start(child_);
   }
 
 private:
   managed_stop_state<R> stop_;
-  ::sched_flow::native_detail::connect_result_t<Native, Proxy> child_;
+  ::flow::native_detail::connect_result_t<Native, Proxy> child_;
 };
 
 template <class Native, class Sigs> class managed_sender {

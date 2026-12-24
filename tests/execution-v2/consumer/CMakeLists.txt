@@ -111,14 +111,14 @@ endif()
 string(JSON feature_profile GET "${features}" execution language_profile)
 get_target_property(
   target_profile flow::execution
-  INTERFACE_SCHED_FLOW_EXECUTION_PROFILE
+  INTERFACE_FLOW_EXECUTION_PROFILE
 )
 get_target_property(
   profile_compatibility flow::execution
   COMPATIBLE_INTERFACE_STRING
 )
 
-if(NOT target_profile STREQUAL recorded_profile OR NOT "SCHED_FLOW_EXECUTION_PROFILE" IN_LIST profile_compatibility)
+if(NOT target_profile STREQUAL recorded_profile OR NOT "FLOW_EXECUTION_PROFILE" IN_LIST profile_compatibility)
   message(FATAL_ERROR "Execution target profile requirement is missing")
 endif()
 
@@ -143,7 +143,7 @@ execute_process(
   ERROR_VARIABLE graph_error
 )
 
-if(graph_result EQUAL 0 OR NOT "${graph_output}\n${graph_error}" MATCHES "INTERFACE_SCHED_FLOW_EXECUTION_PROFILE" OR NOT "${graph_output}\n${graph_error}" MATCHES "not agree with the value of SCHED_FLOW_EXECUTION_PROFILE")
+if(graph_result EQUAL 0 OR NOT "${graph_output}\n${graph_error}" MATCHES "INTERFACE_FLOW_EXECUTION_PROFILE" OR NOT "${graph_output}\n${graph_error}" MATCHES "not agree with the value of FLOW_EXECUTION_PROFILE")
   message(
     FATAL_ERROR
     "Incompatible transitive execution profiles were not diagnosed:\n${graph_output}\n${graph_error}"
@@ -163,10 +163,10 @@ string(
   GET "${features}" execution signature_discovery
 )
 
-if("SCHED_FLOW_EXECUTION_CXX26_PACKS=1" IN_LIST execution_definitions)
+if("FLOW_EXECUTION_CXX26_PACKS=1" IN_LIST execution_definitions)
   set(execution_consumer_standard 26)
 
-  if("SCHED_FLOW_EXECUTION_STRICT_CXX26=1" IN_LIST execution_definitions)
+  if("FLOW_EXECUTION_STRICT_CXX26=1" IN_LIST execution_definitions)
     if(signature_profile_error STREQUAL "NOTFOUND")
       message(FATAL_ERROR "Strict execution reports incompatible discovery")
     endif()
@@ -248,25 +248,21 @@ require_retired(
   int main() {}
 ]=]
 )
-require_retired(
-  old_execution_namespace
-  [=[
-  #include <flow/execution/hosted.hpp>
-  int main() { (void)sched_flow::execution::just(42); }
-]=]
-)
+string(CONCAT retired_root "sched" "_" "flow")
+require_retired(old_execution_namespace
+  "#include <flow/execution/hosted.hpp>\nint main() { (void)::${retired_root}::execution::just(42); }")
 require_retired(
   old_v2_namespace
   [=[
   #include <flow/execution/hosted.hpp>
-  int main() { (void)sched_flow::v2::execution::just(42); }
+  int main() { (void)flow::v2::execution::just(42); }
 ]=]
 )
 require_retired(
   old_wait_namespace
   [=[
   #include <flow/execution/hosted.hpp>
-  int main() { (void)sched_flow::this_thread::sync_wait; }
+  int main() { (void)flow::this_thread::sync_wait; }
 ]=]
 )
 unset(CMAKE_REQUIRED_LIBRARIES)
@@ -275,7 +271,7 @@ enable_testing()
 
 get_target_property(registry_type flow::_execution_profile_registry TYPE)
 
-if(NOT registry_type STREQUAL "SHARED_LIBRARY" OR execution_definitions MATCHES "SCHED_FLOW_EXECUTION_PROFILE_PROBE")
+if(NOT registry_type STREQUAL "SHARED_LIBRARY" OR execution_definitions MATCHES "FLOW_EXECUTION_PROFILE_PROBE")
   message(FATAL_ERROR "Invalid installed registry or profile probe usage")
 endif()
 
@@ -583,7 +579,7 @@ function(check_domain_transform name diagnostic)
   try_compile(
     accepted
     SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/domain-transform-${name}.cpp"
-    COMPILE_DEFINITIONS -DSCHED_FLOW_TEST_INVALID_DOMAIN_TRANSFORM
+    COMPILE_DEFINITIONS -DFLOW_TEST_INVALID_DOMAIN_TRANSFORM
     LINK_LIBRARIES flow::execution
     CXX_STANDARD ${execution_consumer_standard}
     CXX_STANDARD_REQUIRED

@@ -15,7 +15,7 @@
 #include <cstdio>
 #include <utility>
 
-namespace sched_flow::io::uring {
+namespace flow::io::uring {
 #ifdef BLKGETDISKSEQ
 namespace {
 std::optional<std::uint64_t> read_number(int directory,
@@ -232,4 +232,4 @@ std::optional<device_event> block_discard_provider::poll() noexcept {
   return std::nullopt;
 }
 
-} // namespace sched_flow::io::uring
+} // namespace flow::io::uring

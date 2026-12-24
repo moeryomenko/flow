@@ -24,8 +24,8 @@
 #include <vector>
 
 namespace {
-namespace sf = sched_flow;
-namespace fl = sf::flow;
+namespace sf = flow;
+namespace fl = sf::graph;
 namespace mem = sf::memory;
 using clock = std::chrono::steady_clock;
 using ns = std::chrono::nanoseconds;

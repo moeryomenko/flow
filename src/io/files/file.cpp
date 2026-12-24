@@ -11,7 +11,7 @@
 #include <exception>
 #include <limits>
 
-namespace sched_flow::io {
+namespace flow::io {
 namespace detail {
 struct file_control {
   uring::native_service &service;
@@ -378,4 +378,4 @@ auto attach(uring::native_service &service, int fd, bool require_direct)
   return detail::file_access::handle(std::move(control));
 }
 } // namespace files
-} // namespace sched_flow::io
+} // namespace flow::io

@@ -10,7 +10,7 @@
 #include <unistd.h>
 #include <utility>
 
-namespace sched_flow::transport::detail {
+namespace flow::transport::detail {
 namespace {
 
 auto would_block() noexcept -> bool {
@@ -288,4 +288,4 @@ void channel::reset() noexcept {
   fd.reset();
 }
 
-} // namespace sched_flow::transport::detail
+} // namespace flow::transport::detail

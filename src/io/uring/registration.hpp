@@ -13,7 +13,7 @@
 #include <thread>
 #include <vector>
 
-namespace sched_flow::io::uring {
+namespace flow::io::uring {
 
 class native_resource;
 class native_service;
@@ -124,4 +124,4 @@ private:
   bool sealed_{};
 };
 
-} // namespace sched_flow::io::uring
+} // namespace flow::io::uring

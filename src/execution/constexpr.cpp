@@ -1,4 +1,4 @@
-#define SCHED_FLOW_EXECUTION_PROFILE_PROBE 1
+#define FLOW_EXECUTION_PROFILE_PROBE 1
 #include <flow/execution.hpp>
 #include <flow/detail/native-execution.hpp>
 
@@ -10,7 +10,7 @@
 namespace {
 struct dependent : std::exception {};
 
-#if defined(SCHED_FLOW_EXECUTION_CXX26_PACKS)
+#if defined(FLOW_EXECUTION_CXX26_PACKS)
 template <class Aggregate> consteval auto first(Aggregate value) {
   auto &&[... members] = value;
   return members...[0];
@@ -40,19 +40,17 @@ struct no_default_token {
   constexpr bool stop_possible() const noexcept { return false; }
   bool operator==(const no_default_token &) const = default;
 };
-static_assert(sched_flow::unstoppable_token<no_default_token>);
+static_assert(flow::unstoppable_token<no_default_token>);
 
 struct no_default_query {
   no_default_query() = delete;
-  constexpr bool query(sched_flow::forwarding_query_t) const noexcept {
-    return true;
-  }
+  constexpr bool query(flow::forwarding_query_t) const noexcept { return true; }
 };
-static_assert(sched_flow::unstoppable_token<sched_flow::never_stop_token>);
+static_assert(flow::unstoppable_token<flow::never_stop_token>);
 static_assert(
-    sched_flow::native_detail::detail::forwarding_query_type<no_default_query>);
+    flow::native_detail::detail::forwarding_query_type<no_default_query>);
 
-#if defined(SCHED_FLOW_CHECK_CONSTEXPR)
+#if defined(FLOW_CHECK_CONSTEXPR)
 consteval int discover(bool absent) {
   if (absent) {
     throw dependent{};

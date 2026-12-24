@@ -5,7 +5,7 @@
 #include <exception>
 #include <functional>
 
-namespace sched_flow::native_detail {
+namespace flow::native_detail {
 
 namespace detail {
 
@@ -579,6 +579,6 @@ template <> inline constexpr bool inline_sender_tag<upon_stopped_t> = true;
 
 } // namespace detail
 
-} // namespace sched_flow::native_detail
+} // namespace flow::native_detail
 
 #include <flow/detail/normalization.hpp>

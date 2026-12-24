@@ -15,8 +15,8 @@
 #include <new>
 #include <utility>
 
-namespace sched_flow::io::uring {
-#ifdef SCHED_FLOW_TEST_BATCH_SELECTION
+namespace flow::io::uring {
+#ifdef FLOW_TEST_BATCH_SELECTION
 void test_before_reverse_park() noexcept;
 void test_after_reverse_progress() noexcept;
 #endif
@@ -185,10 +185,10 @@ std::expected<ring_manifest, startup_error> ring_owner::start_impl(
   manifest.development = development;
   manifest.liburing_major = io_uring_major_version();
   manifest.liburing_minor = io_uring_minor_version();
-  if (IO_URING_VERSION_MAJOR != SCHED_FLOW_URING_MAJOR ||
-      IO_URING_VERSION_MINOR != SCHED_FLOW_URING_MINOR ||
-      manifest.liburing_major != SCHED_FLOW_URING_MAJOR ||
-      manifest.liburing_minor != SCHED_FLOW_URING_MINOR) {
+  if (IO_URING_VERSION_MAJOR != FLOW_URING_MAJOR ||
+      IO_URING_VERSION_MINOR != FLOW_URING_MINOR ||
+      manifest.liburing_major != FLOW_URING_MAJOR ||
+      manifest.liburing_minor != FLOW_URING_MINOR) {
     return std::unexpected(startup_error{startup_stage::liburing_identity});
   }
 
@@ -659,7 +659,7 @@ void ring_owner::batch_progress(void *owner) noexcept {
   // Release even without a write, so a later acquire arm sees that progress.
   if (ring.batch_owner_armed_.exchange(false, std::memory_order_acq_rel))
     ring.signal(false);
-#ifdef SCHED_FLOW_TEST_BATCH_SELECTION
+#ifdef FLOW_TEST_BATCH_SELECTION
   test_after_reverse_progress();
 #endif
 }
@@ -960,7 +960,7 @@ turn_result ring_owner::run_one(owner_work &work, bool *did_work) noexcept {
     in_turn_ = false;
     return turn_result::active;
   }
-#ifdef SCHED_FLOW_TEST_BATCH_SELECTION
+#ifdef FLOW_TEST_BATCH_SELECTION
   if (batch_)
     test_before_reverse_park();
 #endif
@@ -1144,4 +1144,4 @@ close_result ring_owner::try_close() noexcept {
   return close_result::closed;
 }
 
-} // namespace sched_flow::io::uring
+} // namespace flow::io::uring

@@ -7,8 +7,8 @@
 #include <chrono>
 #include <thread>
 
-namespace cpu = sched_flow::cpu;
-namespace obs = sched_flow::perf_obs02;
+namespace cpu = flow::cpu;
+namespace obs = flow::perf_obs02;
 using namespace std::chrono_literals;
 
 int main() {

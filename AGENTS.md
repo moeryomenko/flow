@@ -122,8 +122,9 @@ force pushes, or `git commit --no-verify`.
   the contract, including macros, inline functions, default arguments, and
   template specializations.
 - Use `#pragma once` in headers. The opt-in execution API uses
-  `flow::execution`. Resource and graph APIs retain their existing
-  `sched_flow` namespaces. Prefix public macros with `SCHED_FLOW_`.
+  `flow::execution`. Resources use `flow` and its subsystem namespaces.
+  The graph API uses `flow::graph` in `<flow/graph.hpp>`. Prefix public
+  macros with `FLOW_`.
 - Do not expose third-party types, build-specific switches, or standard
   library implementation details in public headers. Wrap a dependency in a
   first-party type before it becomes part of the API.
@@ -133,6 +134,9 @@ force pushes, or `git commit --no-verify`.
 - Deprecate before removing. Mark the entry point with
   `[[deprecated("use X")]]`, document the replacement, and keep it for at
   least one minor release before removal.
+- The owner approved a one-time exception for the Flow naming migration
+  before external adoption. Replace the old names directly and rebuild all
+  clients and plugins together.
 - Document thread-safety, error reporting, ownership, and lifetime rules for
   every public type and function. Do not leave concurrency guarantees
   implicit.

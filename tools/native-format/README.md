@@ -19,9 +19,9 @@ The tracked pre-commit hook builds the private executable in
 `build/native-format-hook` on demand using CMake and Ninja when C/C++ is
 staged. This private cache is separate from standalone test builds.
 The hook checks staged C and C++ changes with the strict driver.
-The formatter path comes from `SCHED_FLOW_FORMATTER` or `schedflow.formatter`
+The formatter path comes from `FLOW_FORMATTER` or `flow.formatter`
 in Git configuration.
-`SCHED_FLOW_FORMAT_BUILD_DIRS` and `SCHED_FLOW_FORMAT_HEADER_TUS` accept JSON
+`FLOW_FORMAT_BUILD_DIRS` and `FLOW_FORMAT_HEADER_TUS` accept JSON
 arrays of compilation database directories and `HEADER=SOURCE` mappings. An
 explicit directory list replaces the default `build/format`, so include that
 directory in the list when both default and standalone contexts are needed.
@@ -63,12 +63,12 @@ dependencies are not part of Flow's installed interface.
 The self-hosted format CI runner needs `boost/ut.hpp` from Boost.UT commit
 `f923e6fe4b7542d75e0c4ee54ad0af6a5382a87c` (Boost Software License 1.0) on
 CMake's include search path. The optional repository variable
-`SCHED_FLOW_UT_INCLUDE` selects a directory explicitly. CI verifies the
+`FLOW_UT_INCLUDE` selects a directory explicitly. CI verifies the
 header's SHA-256 before building and uses this
 same header for the standalone native tests and the formatting preset. It
 copies the verified header into the build tree so formatter snapshots can
 capture the test compilation context.
-It also needs the pinned formatter configured by `SCHED_FLOW_FORMATTER`,
+It also needs the pinned formatter configured by `FLOW_FORMATTER`,
 CMake, Ninja, Git, a C++23 compiler, OpenSSL Crypto, and zlib. The native
 tests include the real staged-check fixture and partial staging checks.
 

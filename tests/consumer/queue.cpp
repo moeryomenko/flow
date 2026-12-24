@@ -12,13 +12,13 @@
 
 namespace {
 
-namespace ex = sched_flow::native_detail;
-using sched_flow::bounded_queue;
-using sched_flow::queue_delivery_cause;
-using sched_flow::queue_delivery_error;
-using sched_flow::queue_limits;
-using sched_flow::queue_resource_error;
-using sched_flow::queue_status;
+namespace ex = flow::native_detail;
+using flow::bounded_queue;
+using flow::queue_delivery_cause;
+using flow::queue_delivery_error;
+using flow::queue_limits;
+using flow::queue_resource_error;
+using flow::queue_status;
 
 void check(bool condition) {
   if (!condition)
@@ -37,10 +37,10 @@ template <class T> struct result {
 
 template <class Scheduler> struct environment {
   Scheduler scheduler;
-  sched_flow::inplace_stop_token stop;
+  flow::inplace_stop_token stop;
 
   auto query(ex::get_scheduler_t) const noexcept { return scheduler; }
-  auto query(sched_flow::get_stop_token_t) const noexcept { return stop; }
+  auto query(flow::get_stop_token_t) const noexcept { return stop; }
 };
 
 template <class T, class Scheduler = ex::inline_scheduler> struct receiver {
@@ -118,7 +118,7 @@ void waiting_stop_and_close() {
   bounded_queue<int> queue(1);
   check(queue.push(1));
 
-  sched_flow::inplace_stop_source source;
+  flow::inplace_stop_source source;
 
   result<int> stopped, closed;
   auto canceled = ex::connect(
@@ -356,7 +356,7 @@ void stop_racing_commit() {
 
   std::barrier phase(2);
 
-  std::optional<sched_flow::inplace_stop_source> source;
+  std::optional<flow::inplace_stop_source> source;
 
   std::jthread peer([&] {
     for (int i = 0; i != 2000; ++i) {

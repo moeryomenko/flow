@@ -159,6 +159,25 @@ foreach(test IN LISTS required_tests)
 endforeach()
 
 producer_toolchain_args("${producer_build}" "${config}" toolchain_args)
+if(evidence_suite STREQUAL "graph")
+  # Use a separate configure so the positive lookup cannot supply a cached result.
+  set(retired_source "${work_dir}/retired-component")
+  file(MAKE_DIRECTORY "${retired_source}")
+  file(WRITE "${retired_source}/CMakeLists.txt" [=[
+cmake_minimum_required(VERSION 4.4)
+project(retired_component LANGUAGES CXX)
+set(retired_component flow)
+find_package(flow CONFIG REQUIRED COMPONENTS ${retired_component})
+]=])
+  record_command(retired-component
+    "${CMAKE_COMMAND}" -S "${retired_source}" -B "${work_dir}/retired-build"
+    ${generator_args} "-DCMAKE_CXX_COMPILER=${compiler}" ${toolchain_args}
+    "${consumer_config_arg}" "-Dflow_DIR=${moved_prefix}/${producer_libdir}/cmake/flow")
+  file(READ "${evidence_dir}/retired-component.stderr" diagnostic)
+  if(command_result STREQUAL "0" OR NOT diagnostic MATCHES "flow_FOUND.*FALSE")
+    message(FATAL_ERROR "Expected rejection of the retired component: ${diagnostic}")
+  endif()
+endif()
 record_command(
   configure
   "${CMAKE_COMMAND}"

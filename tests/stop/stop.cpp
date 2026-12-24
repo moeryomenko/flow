@@ -17,7 +17,7 @@
 
 namespace {
 
-namespace sf = sched_flow;
+namespace sf = flow;
 
 struct callback {
   int &count;

@@ -5,7 +5,7 @@
 #include <string_view>
 
 namespace {
-using namespace sched_flow::io::linux_uring;
+using namespace flow::io::linux_uring;
 
 void check(bool condition) {
   if (!condition)

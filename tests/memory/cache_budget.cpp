@@ -4,7 +4,7 @@
 #include <span>
 #include <stdexcept>
 
-using namespace sched_flow::memory;
+using namespace flow::memory;
 
 int main() {
   using namespace boost::ut;

@@ -149,9 +149,8 @@ static_assert(
     std::same_as<
         ex::completion_signatures_of_t<explicit_mixed_awaitable, ex::env<>>,
         await_signatures<long>>);
-#if defined(SCHED_FLOW_CHECK_CONSTEXPR) ||                                     \
-    defined(__cpp_constexpr_exceptions) ||                                     \
-    !defined(SCHED_FLOW_EXECUTION_STRICT_CXX26)
+#if defined(FLOW_CHECK_CONSTEXPR) || defined(__cpp_constexpr_exceptions) ||    \
+    !defined(FLOW_EXECUTION_STRICT_CXX26)
 static_assert(ex::dependent_sender<stopped_awaitable>);
 static_assert(ex::dependent_sender<explicit_mixed_awaitable>);
 #endif
@@ -631,9 +630,8 @@ bool task_scheduler_bulk() {
   auto selected = ex::bulk_unchunked(
       environment_selected_bulk_source{&original, scheduler},
       std::execution::par, 1, [](int, int &value) noexcept { ++value; });
-#if defined(SCHED_FLOW_CHECK_CONSTEXPR) ||                                     \
-    defined(__cpp_constexpr_exceptions) ||                                     \
-    !defined(SCHED_FLOW_EXECUTION_STRICT_CXX26)
+#if defined(FLOW_CHECK_CONSTEXPR) || defined(__cpp_constexpr_exceptions) ||    \
+    !defined(FLOW_EXECUTION_STRICT_CXX26)
   static_assert(ex::dependent_sender<decltype(selected)>);
 #endif
   static_assert(std::same_as<

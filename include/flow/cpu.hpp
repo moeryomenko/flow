@@ -11,7 +11,7 @@
 #include <type_traits>
 #include <utility>
 
-namespace sched_flow::cpu {
+namespace flow::cpu {
 
 enum class kernel_kind : std::uint8_t { affine_f32, probe_u32 };
 enum class vector_isa : std::uint8_t { avx2, avx2_fma, avx512f };
@@ -221,4 +221,4 @@ private:
                                std::move(bindings), options);
 }
 
-} // namespace sched_flow::cpu
+} // namespace flow::cpu

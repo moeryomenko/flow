@@ -8,7 +8,7 @@
 #include <unistd.h>
 #include <utility>
 
-namespace sched_flow::memory::linux_vm {
+namespace flow::memory::linux_vm {
 extent_manager::~extent_manager() { std::free(pages_); }
 auto extent_manager::initialize(std::size_t bytes,
                                 std::size_t alignment) noexcept -> bool {
@@ -206,4 +206,4 @@ auto extent_manager::statistics() noexcept -> extent_statistics {
           mapping_.mapped_bytes() - capacity,
           capacity - live_};
 }
-} // namespace sched_flow::memory::linux_vm
+} // namespace flow::memory::linux_vm

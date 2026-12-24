@@ -7,7 +7,7 @@
 #include <cstdlib>
 #include <string_view>
 
-namespace sf = sched_flow;
+namespace sf = flow;
 using sf::runtime_detail::prefetch_controller;
 using namespace std::chrono_literals;
 using reason = sf::runtime_prefetch_reason;

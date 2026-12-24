@@ -6,7 +6,7 @@
 #include <cstdlib>
 #include <utility>
 
-namespace ex = sched_flow::native_detail;
+namespace ex = flow::native_detail;
 
 namespace {
 
@@ -21,8 +21,8 @@ using signatures =
 static_assert(ex::try_scheduler<ex::signal_scheduler>);
 static_assert(ex::sender_to<sender, receiver>);
 static_assert(std::same_as<ex::completion_signatures_of_t<sender>, signatures>);
-static_assert(std::same_as<sched_flow::stop_token_of_t<ex::env_of_t<receiver>>,
-                           sched_flow::never_stop_token>);
+static_assert(std::same_as<flow::stop_token_of_t<ex::env_of_t<receiver>>,
+                           flow::never_stop_token>);
 static_assert(
     std::same_as<decltype(ex::start(std::declval<operation &>())), void>);
 static_assert(noexcept(ex::start(std::declval<operation &>())));
@@ -36,8 +36,7 @@ struct lookalike_receiver {
 
 struct stoppable_receiver : lookalike_receiver {
   struct environment {
-    sched_flow::inplace_stop_token
-    query(sched_flow::get_stop_token_t) const noexcept {
+    flow::inplace_stop_token query(flow::get_stop_token_t) const noexcept {
       return {};
     }
   };
@@ -53,7 +52,7 @@ static_assert(!ex::try_scheduler<int>);
 constinit std::atomic<operation *> pending{nullptr};
 static_assert(decltype(pending)::is_always_lock_free);
 
-extern "C" void sched_flow_test_signal_handler(int) noexcept {
+extern "C" void flow_test_signal_handler(int) noexcept {
   ex::start(*pending.load(std::memory_order_acquire));
 }
 
@@ -67,7 +66,7 @@ class signal_handler {
 public:
   signal_handler() {
     struct sigaction action{};
-    action.sa_handler = sched_flow_test_signal_handler;
+    action.sa_handler = flow_test_signal_handler;
     check(sigemptyset(&action.sa_mask) == 0);
     check(sigaction(SIGUSR1, &action, &previous_) == 0);
 

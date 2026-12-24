@@ -9,15 +9,15 @@ direct-link support.
 
 ## Module entry point
 
-The provider defines and exports `sched_flow_task_provider_query_v1` with
+The provider defines and exports `flow_task_provider_query_v1` with
 the C calling convention. The application either resolves
-`SCHED_FLOW_TASK_PROVIDER_QUERY_V1_SYMBOL` in an explicitly loaded local
-module or passes `&sched_flow_task_provider_query_v1` from directly linked
+`FLOW_TASK_PROVIDER_QUERY_V1_SYMBOL` in an explicitly loaded local
+module or passes `&flow_task_provider_query_v1` from directly linked
 code. The runtime has no module loader or discovery mechanism.
 
 The query returns an immutable, module-owned manifest or null. Initialize
-`sched_flow_task_provider_manifest_v1` with ABI version
-`SCHED_FLOW_TASK_PROVIDER_ABI_V1`, its byte size (`sizeof`), and the `run`
+`flow_task_provider_manifest_v1` with ABI version
+`FLOW_TASK_PROVIDER_ABI_V1`, its byte size (`sizeof`), and the `run`
 function. The returned pointer must address readable native C ABI storage
 with at least the two fixed `uint32_t` header fields. Its reported size and
 function pointer must be truthful. Registering an unsupported version fails
@@ -30,7 +30,7 @@ exceptions cross the ABI. The task runs on the CPU lane under the normal task
 permit. It receives the application context and the FLOW node ID (zero in
 V1). It must finish in bounded time, must not block a runtime lane or start
 provider-owned deferred work, and must not keep borrowed data after return.
-The three `SCHED_FLOW_TASK_PROVIDER_*` outcome constants map to FLOW success,
+The three `FLOW_TASK_PROVIDER_*` outcome constants map to FLOW success,
 failure and stopped; an unknown outcome is reported as failure.
 
 No allocation changes owner across this ABI. The application owns and
@@ -59,7 +59,7 @@ linked provider.
    with its use; distinct references can be released concurrently. Keep the
    control alive through all calls and references.
 3. Pass the handle to `runtime::try_submit_provider_task`. Provide a
-   `flow::description` with one useful CPU node, no edges, access ranges,
+   `::flow::graph::description` with one useful CPU node, no edges, access ranges,
    resources, or future requests, and a host completion callback. A malformed
    provider plan or moved-from handle reports `invalid_binding`; a missing
    completion reports `invalid_description`. Retain contention and exhaustion

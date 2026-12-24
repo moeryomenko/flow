@@ -14,7 +14,7 @@
 #include <stdexcept>
 #include <utility>
 
-namespace sched_flow::net::linux_native {
+namespace flow::net::linux_native {
 using io::linux_native::decode_endpoint;
 using io::linux_native::encode_endpoint;
 using io::linux_native::native_endpoint;
@@ -1914,4 +1914,4 @@ unsigned socket_service::send_notification_capacity() const noexcept {
   return limits_.send_notifications;
 }
 
-} // namespace sched_flow::net::linux_native
+} // namespace flow::net::linux_native

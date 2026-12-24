@@ -2,7 +2,7 @@
 
 #include <string_view>
 
-namespace sched_flow::io::uring {
+namespace flow::io::uring {
 
 inline constexpr std::string_view baseline_machine = "@uring_baseline_machine@";
 inline constexpr std::string_view baseline_release = "@uring_fixture_release@";
@@ -10,4 +10,4 @@ inline constexpr std::string_view baseline_build = "@uring_fixture_build@";
 inline constexpr int baseline_liburing_major = @uring_baseline_major@;
 inline constexpr int baseline_liburing_minor = @uring_baseline_minor@;
 
-} // namespace sched_flow::io::uring
+} // namespace flow::io::uring

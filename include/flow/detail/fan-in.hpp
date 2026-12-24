@@ -6,7 +6,7 @@
 #include <cassert>
 #include <cstdint>
 
-namespace sched_flow::native_detail {
+namespace flow::native_detail {
 
 namespace detail {
 
@@ -444,4 +444,4 @@ public:
 
 inline constexpr when_all_with_variant_t when_all_with_variant{};
 
-} // namespace sched_flow::native_detail
+} // namespace flow::native_detail

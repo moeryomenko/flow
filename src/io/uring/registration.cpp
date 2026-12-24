@@ -8,7 +8,7 @@
 #include <new>
 #include <utility>
 
-namespace sched_flow::io::uring {
+namespace flow::io::uring {
 namespace {
 std::atomic<std::uint64_t> next_generation{1};
 constexpr unsigned index_bits = 20;
@@ -567,4 +567,4 @@ registration_shutdown registration_table::shutdown() noexcept {
   return registration_shutdown::complete;
 }
 
-} // namespace sched_flow::io::uring
+} // namespace flow::io::uring

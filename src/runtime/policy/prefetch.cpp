@@ -2,7 +2,7 @@
 
 #include <algorithm>
 
-namespace sched_flow::runtime_detail {
+namespace flow::runtime_detail {
 namespace {
 bool grew_by(std::chrono::nanoseconds current,
              std::chrono::nanoseconds previous,
@@ -236,4 +236,4 @@ auto prefetch_controller::snapshot() const noexcept
       .deadline_eligible = eligible};
 }
 
-} // namespace sched_flow::runtime_detail
+} // namespace flow::runtime_detail

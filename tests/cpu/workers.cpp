@@ -19,7 +19,7 @@
 #include <thread>
 #include <utility>
 
-namespace sched_flow::cpu::workers {
+namespace flow::cpu::workers {
 
 struct fabric_test_access {
   static auto identity_bucket(fabric const &owner, void const *context)
@@ -187,11 +187,11 @@ struct fabric_test_access {
     owner.publication_order_ = std::numeric_limits<std::uint64_t>::max();
   }
 };
-} // namespace sched_flow::cpu::workers
+} // namespace flow::cpu::workers
 
 namespace {
 
-using namespace sched_flow::cpu;
+using namespace flow::cpu;
 using namespace std::chrono_literals;
 
 void check(bool value) {
@@ -306,7 +306,7 @@ void yielded_segments_reacquire_admission() {
     unsigned steps{};
     unsigned completions{};
     workers::outcome result{workers::outcome::rejected};
-    std::optional<sched_flow::control::operation_control::drain_ref> ack{};
+    std::optional<flow::control::operation_control::drain_ref> ack{};
   } state;
   workers::work item{
       .plan = {admission::service_class::normal, {1, 0, 0, 0}, {}},
@@ -342,7 +342,7 @@ void yielded_segments_reacquire_admission() {
   state.completions = 0;
   item.retire =
       +[](void *context,
-          sched_flow::control::operation_control::drain_ref &&ack) noexcept {
+          flow::control::operation_control::drain_ref &&ack) noexcept {
         static_cast<observation *>(context)->ack.emplace(std::move(ack));
       };
 
@@ -2320,7 +2320,7 @@ void refreshed_control_and_claim() {
 void retirement_queue_handshake(bool early) {
   using enum admission::service_class;
 
-  using sched_flow::control::operation_control;
+  using flow::control::operation_control;
 
   std::array cores{admission::core_state{1}};
 
@@ -3223,9 +3223,9 @@ void permit_turn_and_retirement() {
   check(fabric.publish(vector) == workers::publication::accepted);
   check(!fabric.drive(1, admission::tick{1ns}).progressed);
 
-  using sched_flow::control::callback_retirement_service;
+  using flow::control::callback_retirement_service;
 
-  using sched_flow::control::operation_control;
+  using flow::control::operation_control;
 
   callback_retirement_service<128, alignof(std::max_align_t)> retirement(1);
 
@@ -3234,7 +3234,7 @@ void permit_turn_and_retirement() {
   auto reservation = retirement.try_reserve();
   check(reservation.has_value());
 
-  sched_flow::inplace_stop_source source;
+  flow::inplace_stop_source source;
   reservation->register_callback(source.get_token(),
                                  {nullptr, +[](void *) noexcept {}});
   struct cancelled_entry {
@@ -3706,24 +3706,23 @@ void recall_during_active_vector_segment() {
 
 struct allocation_probe {
   std::binary_semaphore done{0};
-  sched_flow::memory::worker_resource *expected{};
+  flow::memory::worker_resource *expected{};
   void *allocation{};
 };
 
 struct allocation_receiver {
-  using receiver_concept = sched_flow::native_detail::receiver_t;
+  using receiver_concept = flow::native_detail::receiver_t;
   allocation_probe *probe;
   bool *busy;
   void set_value() && noexcept {
-    auto *resource = sched_flow::memory::current_worker_resource();
+    auto *resource = flow::memory::current_worker_resource();
     check(resource == probe->expected);
     probe->allocation = resource->try_allocate(32, 16);
     probe->done.release();
   }
   void set_stopped() && noexcept { std::abort(); }
-  void
-  set_error(sched_flow::native_detail::fixed_pool_error error) && noexcept {
-    check(error == sched_flow::native_detail::fixed_pool_error::busy);
+  void set_error(flow::native_detail::fixed_pool_error error) && noexcept {
+    check(error == flow::native_detail::fixed_pool_error::busy);
 
     *busy = true;
   }
@@ -3731,9 +3730,9 @@ struct allocation_receiver {
 
 void idle_hosted_remote_collection() {
 #if defined(__linux__)
-  namespace mem = sched_flow::memory;
+  namespace mem = flow::memory;
 
-  namespace ex = sched_flow::native_detail;
+  namespace ex = flow::native_detail;
 
   check(mem::current_worker_resource() == nullptr);
 
@@ -3788,7 +3787,7 @@ void idle_hosted_remote_collection() {
 
 void busy_fabric_remote_collection() {
 #if defined(__linux__)
-  namespace mem = sched_flow::memory;
+  namespace mem = flow::memory;
 
   admission::configuration_policy policy{};
 
@@ -3877,11 +3876,10 @@ void busy_fabric_remote_collection() {
 
 void hosted_resource_lifetime() {
 #if defined(__linux__)
-  auto resource = std::make_shared<sched_flow::memory::worker_resource>();
+  auto resource = std::make_shared<flow::memory::worker_resource>();
   std::array resources{resource};
-  sched_flow::native_detail::fixed_thread_pool pool{
-      1, 1, sched_flow::native_detail::fixed_pool_placement::portable,
-      resources};
+  flow::native_detail::fixed_thread_pool pool{
+      1, 1, flow::native_detail::fixed_pool_placement::portable, resources};
 
   check(!resource->bind());
 

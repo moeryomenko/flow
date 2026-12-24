@@ -346,7 +346,7 @@ int main(int argc, char **argv) try {
     return 2;
   }
 
-  auto const lock_path = metadata / "sched-flow-format.lock";
+  auto const lock_path = metadata / "flow-format.lock";
   lock_file const lock{
       open(lock_path.c_str(), O_CREAT | O_RDWR | O_CLOEXEC | O_NOFOLLOW, 0600)};
   if (lock.get() < 0) {
@@ -373,7 +373,7 @@ int main(int argc, char **argv) try {
     std::this_thread::sleep_for(std::chrono::milliseconds{10});
   }
 
-  auto const recovery = metadata / "sched-flow-format.recovery.json";
+  auto const recovery = metadata / "flow-format.recovery.json";
 
   auto const recovery_exists = std::filesystem::exists(recovery, error);
   if (error || recovery_exists) {
@@ -448,7 +448,7 @@ int main(int argc, char **argv) try {
       }
 
       for (auto const *name :
-           {"SCHED_FLOW_FORMAT_BUILD_DIRS", "SCHED_FLOW_FORMAT_HEADER_TUS"}) {
+           {"FLOW_FORMAT_BUILD_DIRS", "FLOW_FORMAT_HEADER_TUS"}) {
         auto const *raw = std::getenv(name);
         if (!raw)
           continue;
@@ -460,7 +460,7 @@ int main(int argc, char **argv) try {
           return 2;
         }
         for (auto const &value : *values) {
-          if (std::string_view{name} == "SCHED_FLOW_FORMAT_BUILD_DIRS")
+          if (std::string_view{name} == "FLOW_FORMAT_BUILD_DIRS")
             build_directories.emplace_back(value);
           else if (!add_mapping(value)) {
             std::cerr << "format: invalid header translation unit mapping\n";
@@ -474,13 +474,12 @@ int main(int argc, char **argv) try {
         build_directories.emplace_back("build/format");
 
       if (formatter.empty()) {
-        if (auto const *environment = std::getenv("SCHED_FLOW_FORMATTER"))
+        if (auto const *environment = std::getenv("FLOW_FORMATTER"))
           formatter = environment;
       }
       if (formatter.empty()) {
         std::array config{std::string{"config"}, std::string{"--path"},
-                          std::string{"--get"},
-                          std::string{"schedflow.formatter"}};
+                          std::string{"--get"}, std::string{"flow.formatter"}};
 
         auto configured = git(config, {});
         if (configured && !configured->empty() && configured->back() == '\n') {
@@ -490,7 +489,7 @@ int main(int argc, char **argv) try {
       }
       if (formatter.empty()) {
         std::cerr
-            << "format: set schedflow.formatter to the pinned formatter path\n";
+            << "format: set flow.formatter to the pinned formatter path\n";
 
         return 2;
       }

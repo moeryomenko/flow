@@ -19,15 +19,15 @@
 
 namespace flow::execution {
 
-using ::sched_flow::bounded_queue;
-using ::sched_flow::queue_delivery_cause;
-using ::sched_flow::queue_delivery_error;
-using ::sched_flow::queue_limits;
-using ::sched_flow::queue_resource_error;
-using ::sched_flow::queue_status;
-using ::sched_flow::queue_storage_error;
-using ::sched_flow::ext::indexed_result;
-using ::sched_flow::ext::timeout_error;
+using ::flow::bounded_queue;
+using ::flow::queue_delivery_cause;
+using ::flow::queue_delivery_error;
+using ::flow::queue_limits;
+using ::flow::queue_resource_error;
+using ::flow::queue_status;
+using ::flow::queue_storage_error;
+using ::flow::ext::indexed_result;
+using ::flow::ext::timeout_error;
 
 namespace detail {
 
@@ -60,30 +60,28 @@ template <auto &Adaptor> struct extension_adaptor {
 
 } // namespace detail
 
-inline constexpr detail::extension_adaptor<::sched_flow::ext::finally>
-    finally{};
-inline constexpr detail::extension_adaptor<::sched_flow::ext::finally_always>
+inline constexpr detail::extension_adaptor<::flow::ext::finally> finally{};
+inline constexpr detail::extension_adaptor<::flow::ext::finally_always>
     finally_always{};
-inline constexpr detail::extension_adaptor<::sched_flow::ext::when_any>
-    when_any{};
+inline constexpr detail::extension_adaptor<::flow::ext::when_any> when_any{};
 inline constexpr detail::extension_adaptor<detail::native::split> split{};
 
 template <sender S, class Use, class Release>
 auto with_resource(S &&source, Use use, Release release) {
-  return detail::extension_sender{::sched_flow::ext::with_resource(
-      detail::capture_child(std::forward<S>(source)),
-      detail::child_factory{std::move(use)},
-      detail::child_factory{std::move(release)})};
+  return detail::extension_sender{
+      ::flow::ext::with_resource(detail::capture_child(std::forward<S>(source)),
+                                 detail::child_factory{std::move(use)},
+                                 detail::child_factory{std::move(release)})};
 }
 
 template <class F> auto repeat_n(F factory, std::size_t count) {
-  return detail::extension_sender{::sched_flow::ext::repeat_n(
-      detail::child_factory{std::move(factory)}, count)};
+  return detail::extension_sender{
+      ::flow::ext::repeat_n(detail::child_factory{std::move(factory)}, count)};
 }
 
 template <sender S, scheduler Sch>
 auto deliver_on_preserving(S &&source, Sch scheduler) {
-  return detail::extension_sender{::sched_flow::ext::deliver_on_preserving(
+  return detail::extension_sender{::flow::ext::deliver_on_preserving(
       detail::capture_child(std::forward<S>(source)),
       detail::delivery_scheduler{std::move(scheduler)})};
 }
@@ -109,17 +107,17 @@ auto schedule_at(const Sch &scheduler, D deadline) noexcept(
 template <sender S, scheduler Sch, class D>
   requires requires(const Sch &s, D d) { schedule_after(s, d); }
 auto timeout_after(S &&source, Sch scheduler, D delay) {
-  return detail::extension_sender{::sched_flow::ext::timeout_after(
+  return detail::extension_sender{::flow::ext::timeout_after(
       detail::capture_child(std::forward<S>(source)),
       detail::delivery_scheduler{std::move(scheduler)}, delay)};
 }
 
-using ::sched_flow::ext::erased_queries;
-using ::sched_flow::ext::erased_storage_error;
-using ::sched_flow::ext::erased_storage_requirements;
 using detail::native::static_operation_storage;
 using detail::native::static_storage_error;
 using detail::native::static_storage_requirements;
+using ::flow::ext::erased_queries;
+using ::flow::ext::erased_storage_error;
+using ::flow::ext::erased_storage_requirements;
 
 namespace detail {
 
@@ -176,7 +174,7 @@ concept static_pair =
 using static_operation =
     detail::prepared_operation<detail::native::static_operation>;
 using erased_operation =
-    detail::prepared_operation<::sched_flow::ext::erased_operation>;
+    detail::prepared_operation<::flow::ext::erased_operation>;
 
 template <class S, class R>
   requires detail::static_pair<S, R>
@@ -204,8 +202,9 @@ try_prepare_static_connection(static_operation_storage &storage, S &&source,
 }
 
 template <class Signatures, class Queries = erased_queries<>> class any_sender {
-  using Model = ::sched_flow::ext::any_sender<
-      decltype(detail::native_signatures(Signatures{})), Queries>;
+  using Model =
+      ::flow::ext::any_sender<decltype(detail::native_signatures(Signatures{})),
+                              Queries>;
   Model model_;
 
 public:
@@ -276,8 +275,8 @@ class any_receiver;
 template <class... Sigs, class Queries>
 class any_receiver<completion_signatures<Sigs...>, Queries> {
   template <class Sig>
-  using entry = ::sched_flow::ext::erased_detail::completion_entry<Sig>;
-  using Environment = ::sched_flow::ext::erased_detail::environment<Queries>;
+  using entry = ::flow::ext::erased_detail::completion_entry<Sig>;
+  using Environment = ::flow::ext::erased_detail::environment<Queries>;
   void *target_;
   Environment environment_;
   std::tuple<entry<typename entry<Sigs>::dispatch_signature>...> channels_;
@@ -302,22 +301,22 @@ public:
   auto get_env() const noexcept { return environment_; }
 
   template <class... A>
-    requires ::sched_flow::ext::erased_detail::declares_dispatch<
-        set_value_t(A &&...), Sigs...>
+    requires ::flow::ext::erased_detail::declares_dispatch<set_value_t(A &&...),
+                                                           Sigs...>
   void set_value(A &&...args) && noexcept {
     complete<set_value_t>(std::forward<A>(args)...);
   }
 
   template <class T>
-    requires ::sched_flow::ext::erased_detail::declares_dispatch<
-        set_error_t(T &&), Sigs...>
+    requires ::flow::ext::erased_detail::declares_dispatch<set_error_t(T &&),
+                                                           Sigs...>
   void set_error(T &&error) && noexcept {
     complete<set_error_t>(std::forward<T>(error));
   }
 
   void set_stopped() && noexcept
-    requires ::sched_flow::ext::erased_detail::declares_dispatch<
-        set_stopped_t(), Sigs...>
+    requires ::flow::ext::erased_detail::declares_dispatch<set_stopped_t(),
+                                                           Sigs...>
   {
     complete<set_stopped_t>();
   }

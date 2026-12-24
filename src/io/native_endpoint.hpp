@@ -8,7 +8,7 @@
 #include <span>
 #include <sys/socket.h>
 
-namespace sched_flow::io::linux_native {
+namespace flow::io::linux_native {
 
 struct native_endpoint {
   sockaddr_storage storage{};
@@ -30,4 +30,4 @@ enum class native_endpoint_error : std::uint8_t {
 [[nodiscard]] auto decode_endpoint(std::span<std::byte const> bytes) noexcept
     -> std::expected<net::endpoint, native_endpoint_error>;
 
-} // namespace sched_flow::io::linux_native
+} // namespace flow::io::linux_native

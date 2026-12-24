@@ -1,6 +1,6 @@
 # Transport services
 
-Build the Linux provider with `-DSCHED_FLOW_ENABLE_TRANSPORT=ON`. Use
+Build the Linux provider with `-DFLOW_ENABLE_TRANSPORT=ON`. Use
 `find_package(flow CONFIG REQUIRED COMPONENTS transport)`, link
 `flow::transport`, and include `<flow/transport.hpp>`. The target
 uses the portable NET endpoint and I/O lease types. Its connections own Linux

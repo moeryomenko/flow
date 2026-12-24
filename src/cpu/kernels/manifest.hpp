@@ -2,7 +2,7 @@
 
 #include <flow/cpu.hpp>
 
-namespace sched_flow::cpu::kernels {
+namespace flow::cpu::kernels {
 
 inline constexpr unsigned max_probe_rounds = 8;
 
@@ -33,4 +33,4 @@ inline constexpr bool valid_manifest(kernel_manifest manifest) noexcept {
   return false;
 }
 
-} // namespace sched_flow::cpu::kernels
+} // namespace flow::cpu::kernels

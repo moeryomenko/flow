@@ -12,7 +12,7 @@
 #include <utility>
 #include <variant>
 
-namespace sched_flow::io {
+namespace flow::io {
 namespace linux_uring {
 struct fixed_buffer_registration {
   unsigned index{};
@@ -159,7 +159,7 @@ private:
     if constexpr (std::is_void_v<Result>)
       return {};
     else
-      return sched_flow::get_stop_token(native_detail::get_env(receiver_));
+      return flow::get_stop_token(native_detail::get_env(receiver_));
   }
 
   file_stop_binding bind_stop() noexcept {
@@ -265,4 +265,4 @@ private:
 [[nodiscard]] auto close(file_handle const &) noexcept
     -> detail::file_sender<void>;
 
-} // namespace sched_flow::io
+} // namespace flow::io

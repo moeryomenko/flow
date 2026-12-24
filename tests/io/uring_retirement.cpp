@@ -24,8 +24,8 @@
 
 namespace {
 
-using namespace sched_flow::io;
-using namespace sched_flow::io::uring;
+using namespace flow::io;
+using namespace flow::io::uring;
 
 void hard_check(bool value, const char *reason) {
   if (!value) {
@@ -171,7 +171,7 @@ void callback_acknowledgement_uses_only_the_port() {
   native_resource file;
   check(service.attach(file, {61, descriptor_kind::ordinary}), "attach file");
 
-  sched_flow::inplace_stop_source source;
+  flow::inplace_stop_source source;
   check(source.request_stop(), "could not request precommit stop");
 
   std::array<std::byte, 4> payload{};
@@ -661,7 +661,7 @@ void precommit_deadline_and_close_recovery() {
       0,
       transfer_done,
       &timeout_result,
-      {.deadline = sched_flow::io::uring::clock::time_point::min()}};
+      {.deadline = flow::io::uring::clock::time_point::min()}};
   native_transfer impossible{file, mutable_buffer{payload}, 0, transfer_done,
                              &impossible_result};
   check(service.post(timeout) == start_result::accepted &&
@@ -961,7 +961,7 @@ std::array<registration_script, 2> registrations;
 int clone_error{};
 
 void fixed_generations_and_retirement() {
-  using namespace sched_flow::memory;
+  using namespace flow::memory;
   auto owned_file = [] {
     char path[] = "./flow-retirement-XXXXXX";
     const int fd = ::mkostemp(path, O_CLOEXEC);
@@ -1194,7 +1194,7 @@ void fixed_generations_and_retirement() {
 void clone_access_retirement(registration_table &source, fixed_buffer original,
                              registration_table &destination,
                              fixed_buffer copied,
-                             sched_flow::memory::buffer_lease const &lease) {
+                             flow::memory::buffer_lease const &lease) {
   const auto close = [](std::FILE *file) { std::fclose(file); };
   std::unique_ptr<std::FILE, decltype(close)> fixture{temporary_file(), close};
   check(fixture != nullptr, "could not create access-retirement fixture");
@@ -1319,7 +1319,7 @@ void clone_access_retirement(registration_table &source, fixed_buffer original,
 }
 
 void clone_failure_and_delayed_release() {
-  using namespace sched_flow::memory;
+  using namespace flow::memory;
 
   root_account root;
   unit_slot slot{root};

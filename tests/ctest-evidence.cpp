@@ -53,7 +53,7 @@ int run(const fs::path &output, const std::string &phase,
 
     close(stderr_fd);
 
-    setenv("SCHED_FLOW_TEST_EVIDENCE_DIR", (output / "children").c_str(), 1);
+    setenv("FLOW_TEST_EVIDENCE_DIR", (output / "children").c_str(), 1);
 
     std::vector<char *> args;
     for (const auto &arg : command)
@@ -88,9 +88,9 @@ int run(const fs::path &output, const std::string &phase,
     throw std::runtime_error("cannot redirect process output");
   _close(stdout_fd);
   _close(stderr_fd);
-  const auto *previous = _wgetenv(L"SCHED_FLOW_TEST_EVIDENCE_DIR");
+  const auto *previous = _wgetenv(L"FLOW_TEST_EVIDENCE_DIR");
   const std::wstring old_environment = previous ? previous : L"";
-  _wputenv_s(L"SCHED_FLOW_TEST_EVIDENCE_DIR", (output / "children").c_str());
+  _wputenv_s(L"FLOW_TEST_EVIDENCE_DIR", (output / "children").c_str());
   // The Microsoft CRT parses a command line, so quote each argument using
   // its backslash-before-quote rules before passing it to _wspawnvp.
   const auto quote = [](const std::wstring &value) {
@@ -126,7 +126,7 @@ int run(const fs::path &output, const std::string &phase,
   args.push_back(nullptr);
   const auto executable = fs::path(command.front()).wstring();
   const auto result = _wspawnvp(_P_WAIT, executable.c_str(), args.data());
-  _wputenv_s(L"SCHED_FLOW_TEST_EVIDENCE_DIR", old_environment.c_str());
+  _wputenv_s(L"FLOW_TEST_EVIDENCE_DIR", old_environment.c_str());
   _dup2(old_stdout, 1);
   _dup2(old_stderr, 2);
   _close(old_stdout);

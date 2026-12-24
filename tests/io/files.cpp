@@ -147,9 +147,9 @@ __wrap_io_uring_wait_cqes_min_timeout(io_uring *ring, io_uring_cqe **entry,
 
 namespace {
 
-using namespace sched_flow;
-using namespace sched_flow::io;
-using namespace sched_flow::io::uring;
+using namespace flow;
+using namespace flow::io;
+using namespace flow::io::uring;
 using namespace std::chrono_literals;
 
 void hard_check(bool value, char const *message) {
@@ -236,7 +236,7 @@ int make_file() {
 }
 
 void polling_configuration() {
-  using namespace sched_flow::io::linux_uring;
+  using namespace flow::io::linux_uring;
 
   const auto combined = file_context::start_polling_development_probe(
       {.sqpoll_idle = 1ms, .iopoll = true});
@@ -283,7 +283,7 @@ void polling_configuration() {
 }
 
 bool polling_live(std::string_view mode, std::optional<baseline_pin> pin = {}) {
-  using namespace sched_flow::io::linux_uring;
+  using namespace flow::io::linux_uring;
 
   const bool storage = mode.starts_with("poll-iopoll");
   const bool sqpoll = mode.starts_with("poll-sqpoll");

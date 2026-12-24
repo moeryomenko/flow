@@ -8,7 +8,7 @@
 #include <type_traits>
 #include <utility>
 
-namespace sched_flow {
+namespace flow {
 
 namespace detail {
 
@@ -301,4 +301,4 @@ template <class CallbackFn>
 inplace_stop_callback(inplace_stop_token, CallbackFn)
     -> inplace_stop_callback<CallbackFn>;
 
-} // namespace sched_flow
+} // namespace flow

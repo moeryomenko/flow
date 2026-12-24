@@ -6,7 +6,7 @@
 #include <optional>
 #include <utility>
 
-namespace sched_flow::io::linux_uring {
+namespace flow::io::linux_uring {
 namespace {
 class polling_work final : public uring::owner_work {
 public:
@@ -260,4 +260,4 @@ void file_context::wait_until(uring::clock::time_point deadline) noexcept {
   static_cast<void>(state_->ring.run_one(work));
 }
 
-} // namespace sched_flow::io::linux_uring
+} // namespace flow::io::linux_uring

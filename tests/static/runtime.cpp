@@ -33,9 +33,9 @@
 #error "The STATIC runtime consumer must compile without exceptions"
 #endif
 
-namespace sf = sched_flow;
+namespace sf = flow;
 namespace ex = sf::native_detail;
-namespace fl = sf::flow;
+namespace fl = sf::graph;
 using namespace std::chrono_literals;
 using static_test::check;
 using static_test::native_snapshot;
@@ -1683,9 +1683,9 @@ bool run(fixture &test, work exercise = nullptr,
 // Interpose one existing I/O edge. Forward the real object and its original
 // mode after the CPU retires; clocks, submission and CQ processing are real.
 extern "C" bool real_flow_turn(void *, unsigned) asm(
-    "__real__ZN10sched_flow14runtime_detail5state9flow_turnEj");
+    "__real__ZN4flow14runtime_detail5state9flow_turnEj");
 extern "C" bool wrap_flow_turn(void *, unsigned) asm(
-    "__wrap__ZN10sched_flow14runtime_detail5state9flow_turnEj");
+    "__wrap__ZN4flow14runtime_detail5state9flow_turnEj");
 bool wrap_flow_turn(void *state, unsigned mode) {
   unsigned armed = 1;
   if (io_snapshot_barrier.compare_exchange_strong(armed, 2)) {

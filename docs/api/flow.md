@@ -1,8 +1,8 @@
 # Caller-backed managed flow frontiers
 
-Include `<flow/flow.hpp>` and link `flow::flow` from
-`find_package(flow CONFIG REQUIRED COMPONENTS flow)`. The namespace is
-`sched_flow::flow`. The installed manifest lists a partial `FLOW` module.
+Include `<flow/graph.hpp>` and link `flow::graph` from
+`find_package(flow CONFIG REQUIRED COMPONENTS graph)`. The namespace is
+`flow::graph`. The installed manifest lists a partial `FLOW` module.
 The [optional Clang analyzer](../compiler.md) can generate the same
 description types from a checked recipe.
 

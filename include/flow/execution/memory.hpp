@@ -16,11 +16,11 @@ struct get_memory_resource_t : forwarding_query_t {
     requires requires(const Env &environment, get_memory_resource_t query) {
       { environment.query(query) } noexcept;
       requires std::is_nothrow_constructible_v<
-          std::shared_ptr<::sched_flow::memory::memory_resource>,
+          std::shared_ptr<::flow::memory::memory_resource>,
           decltype(environment.query(query))>;
     }
   auto operator()(const Env &environment) const noexcept
-      -> std::shared_ptr<::sched_flow::memory::memory_resource> {
+      -> std::shared_ptr<::flow::memory::memory_resource> {
     return environment.query(*this);
   }
 };
@@ -30,12 +30,12 @@ inline constexpr get_memory_resource_t get_memory_resource{};
 namespace detail {
 
 struct memory_resource_environment {
-  std::shared_ptr<::sched_flow::memory::memory_resource> resource;
+  std::shared_ptr<::flow::memory::memory_resource> resource;
 
   auto query(get_memory_resource_t) const noexcept { return resource; }
 
   auto query(get_allocator_t) const noexcept {
-    return ::sched_flow::memory::retained_allocator<std::byte>{resource};
+    return ::flow::memory::retained_allocator<std::byte>{resource};
   }
 };
 
@@ -82,7 +82,7 @@ public:
   using sender_concept = sender_tag;
 
   explicit resource_schedule_sender(
-      S source, std::shared_ptr<::sched_flow::memory::memory_resource>
+      S source, std::shared_ptr<::flow::memory::memory_resource>
                     resource) noexcept(std::is_nothrow_move_constructible_v<S>)
       : source_(std::move(source)), resource_{std::move(resource)} {}
 
@@ -115,7 +115,7 @@ template <class Env>
   requires std::constructible_from<std::decay_t<Env>, Env>
 auto with_memory_resource(
     Env &&environment,
-    std::shared_ptr<::sched_flow::memory::memory_resource>
+    std::shared_ptr<::flow::memory::memory_resource>
         resource) noexcept(std::is_nothrow_constructible_v<std::decay_t<Env>,
                                                            Env>) {
   return env{detail::memory_resource_environment{std::move(resource)},
@@ -127,7 +127,7 @@ auto with_memory_resource(
 template <scheduler Scheduler>
 auto schedule_with_resource(
     Scheduler &&resource,
-    std::shared_ptr<::sched_flow::memory::memory_resource>
+    std::shared_ptr<::flow::memory::memory_resource>
         memory) noexcept(noexcept(detail::resource_schedule_sender{
     schedule(std::forward<Scheduler>(resource)), std::move(memory)})) {
   return detail::resource_schedule_sender{

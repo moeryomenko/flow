@@ -6,18 +6,18 @@
 #include <stdexcept>
 #include <string_view>
 
-#ifdef SCHED_FLOW_COMPARE_HIGHWAY
+#ifdef FLOW_COMPARE_HIGHWAY
 #include <hwy/targets.h>
 namespace affine_reference {
 std::size_t highway_affine(const float *, float *, std::size_t, float, float);
 }
 #else
 #include <flow/cpu.hpp>
-namespace sched_flow::cpu::kernels {
+namespace flow::cpu::kernels {
 // Private implementation symbol in the exact installed hosted archive.
 void affine_avx2(std::span<const std::byte>, std::span<std::byte>,
                  dispatch_options, store_mode) noexcept;
-} // namespace sched_flow::cpu::kernels
+} // namespace flow::cpu::kernels
 #endif
 
 namespace {
@@ -31,7 +31,7 @@ struct result {
 };
 
 void run(unsigned rounds, unsigned seed, std::span<const int> placement) {
-#ifndef SCHED_FLOW_COMPARE_HIGHWAY
+#ifndef FLOW_COMPARE_HIGHWAY
   if (!__builtin_cpu_supports("avx2"))
     throw cpu_fixture::unsupported("Flow AVX2 kernel unavailable");
 #endif
@@ -56,15 +56,14 @@ void run(unsigned rounds, unsigned seed, std::span<const int> placement) {
 
           const auto &input = buffers[round % 2];
           auto &output = buffers[1 - round % 2];
-#ifdef SCHED_FLOW_COMPARE_HIGHWAY
+#ifdef FLOW_COMPARE_HIGHWAY
           results[id].lanes = affine_reference::highway_affine(
               input.data(), output.data(), elements, 1.0F, 1.0F);
 #else
-          sched_flow::cpu::kernels::affine_avx2(
+          flow::cpu::kernels::affine_avx2(
               std::as_bytes(std::span{input}),
               std::as_writable_bytes(std::span{output}),
-              {.scale = 1.0F, .bias = 1.0F},
-              sched_flow::cpu::store_mode::temporal);
+              {.scale = 1.0F, .bias = 1.0F}, flow::cpu::store_mode::temporal);
 
           results[id].lanes = 8;
 #endif
@@ -83,16 +82,16 @@ void run(unsigned rounds, unsigned seed, std::span<const int> placement) {
 
       results[id].witness += static_cast<std::uint64_t>(value);
     }
-#ifdef SCHED_FLOW_COMPARE_HIGHWAY
+#ifdef FLOW_COMPARE_HIGHWAY
   constexpr auto name = "highway";
 #else
   constexpr auto name = "flow";
 #endif
   std::cout << "{\"schema_version\":1,\"vector\":\"" << name
-            << "\",\"vector_version\":\"" << SCHED_FLOW_REFERENCE_VERSION
+            << "\",\"vector_version\":\"" << FLOW_REFERENCE_VERSION
             << "\",\"rounds\":" << rounds << ",\"seed\":" << seed
             << ",\"wall_ns\":" << elapsed.wall.count();
-#ifdef SCHED_FLOW_COMPARE_HIGHWAY
+#ifdef FLOW_COMPARE_HIGHWAY
   Dl_info info{};
   if (!dladdr(reinterpret_cast<const void *>(&hwy::SupportedTargets), &info) ||
       !info.dli_fname)

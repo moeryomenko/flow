@@ -9,8 +9,8 @@
 #include <span>
 #include <utility>
 
-namespace ex = sched_flow::native_detail;
-namespace ext = sched_flow::ext;
+namespace ex = flow::native_detail;
+namespace ext = flow::ext;
 
 namespace erased_test {
 extern bool fail_ordinary_allocation;

@@ -7,7 +7,7 @@
 #include <time.h>
 #include <unistd.h>
 
-namespace sched_flow::perf_obs02 {
+namespace flow::perf_obs02 {
 namespace {
 struct slot {
   std::atomic<std::int64_t> tid{};
@@ -229,4 +229,4 @@ auto collect() noexcept -> snapshot {
 
   return result;
 }
-} // namespace sched_flow::perf_obs02
+} // namespace flow::perf_obs02

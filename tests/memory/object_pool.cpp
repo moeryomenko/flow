@@ -6,7 +6,7 @@
 #include <cstdlib>
 #include <stdexcept>
 
-namespace mem = sched_flow::memory;
+namespace mem = flow::memory;
 
 void check(bool condition) {
   if (!condition)

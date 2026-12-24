@@ -5,7 +5,7 @@
 #include <utility>
 #include <vector>
 
-namespace sched_flow::memory {
+namespace flow::memory {
 struct cache_budget_domain::state {
   std::mutex mutex;
   std::vector<std::size_t> grants;
@@ -79,4 +79,4 @@ void cache_budget_domain::lease::reset() noexcept {
 
   state_.reset();
 }
-} // namespace sched_flow::memory
+} // namespace flow::memory

@@ -46,8 +46,8 @@ __wrap_io_uring_submit(io_uring *ring) noexcept {
 }
 
 namespace {
-namespace sf = sched_flow;
-namespace io = sched_flow::io;
+namespace sf = flow;
+namespace io = flow::io;
 using context = io::linux_uring::file_context;
 using namespace std::chrono_literals;
 
@@ -149,7 +149,7 @@ void check_pending_access(context &first, context &second, auto first_sender,
 void fixed_consumer(char const *release, char const *build) {
   namespace fixed = io::linux_uring;
 
-  using namespace sched_flow::memory;
+  using namespace flow::memory;
 
   root_account root;
   unit_slot first{root}, second{root};
@@ -270,7 +270,7 @@ void fixed_consumer(char const *release, char const *build) {
 void clone_consumer(char const *release, char const *build, bool source_first) {
   namespace fixed = io::linux_uring;
 
-  using namespace sched_flow::memory;
+  using namespace flow::memory;
 
   auto baseline = release ? context::start(release, build) : context::start();
 

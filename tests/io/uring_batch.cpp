@@ -34,14 +34,14 @@
 
 namespace {
 
-using namespace sched_flow;
-using namespace sched_flow::io;
-using namespace sched_flow::io::linux_uring;
+using namespace flow;
+using namespace flow::io;
+using namespace flow::io::linux_uring;
 using namespace std::chrono_literals;
-namespace execution = sched_flow::native_detail;
-using time = sched_flow::io::uring::clock;
-using sched_flow::io::uring::stopped;
-using sched_flow_test::test_latch;
+namespace execution = flow::native_detail;
+using time = flow::io::uring::clock;
+using flow::io::uring::stopped;
+using flow_test::test_latch;
 constexpr auto requests = 4;
 
 void fatal(bool value,
@@ -256,7 +256,7 @@ time::time_point observe_kernel_wait(const fixture &state, const char *phase,
 }
 } // namespace
 
-namespace sched_flow::io::uring {
+namespace flow::io::uring {
 
 void test_before_reverse_park() noexcept {
   if (!reverse || !reverse->force_before)
@@ -281,9 +281,9 @@ void test_after_reverse_progress() noexcept {
   if (reverse)
     reverse->progress.release();
 }
-} // namespace sched_flow::io::uring
+} // namespace flow::io::uring
 
-namespace sched_flow::io::uring::poll {
+namespace flow::io::uring::poll {
 
 void test_before_batch_selection() noexcept {
   if (selection && selection->first_wait && !selection->selection_paused &&
@@ -294,7 +294,7 @@ void test_before_batch_selection() noexcept {
     selection->resume_selection.wait();
   }
 }
-} // namespace sched_flow::io::uring::poll
+} // namespace flow::io::uring::poll
 
 extern "C" int __real_io_uring_get_events(io_uring *) noexcept;
 extern "C" int __wrap_io_uring_get_events(io_uring *ring) noexcept {
@@ -433,7 +433,7 @@ __wrap_io_uring_wait_cqe_timeout(io_uring *ring, io_uring_cqe **entry,
 // success CQEs are skipped; all reported data CQEs come from the real READs.
 extern "C" int __real_io_uring_submit(io_uring *) noexcept;
 extern "C" int __wrap_io_uring_submit(io_uring *ring) noexcept {
-  using sched_flow::io::uring::native_id_bit;
+  using flow::io::uring::native_id_bit;
   if (short_submit && std::this_thread::get_id() != short_submit->owner) {
     auto &sq = ring->sq;
     const unsigned head = sq.sqe_head, tail = sq.sqe_tail;
@@ -612,12 +612,12 @@ extern "C" int __wrap_io_uring_wait_cqes_min_timeout(
     // The CQ walk can see entries published after liburing returns.
     active->wait_returned_data =
         rc == 0 && *entry &&
-        ((*entry)->user_data & sched_flow::io::uring::native_id_bit);
+        ((*entry)->user_data & flow::io::uring::native_id_bit);
     active->real_wait_returned.store(true);
   }
   unsigned head;
   io_uring_for_each_cqe(ring, head, *entry) {
-    if ((*entry)->user_data & sched_flow::io::uring::native_id_bit)
+    if ((*entry)->user_data & flow::io::uring::native_id_bit)
       active->data_cqes.fetch_add(1);
     else
       active->wake_cqes.fetch_add(1);
@@ -630,7 +630,7 @@ extern "C" int __wrap_io_uring_wait_cqes_min_timeout(
 namespace {
 
 void run_ack_short() {
-  using namespace sched_flow::io::uring;
+  using namespace flow::io::uring;
   short_fixture state;
   short_submit = &state;
 
@@ -708,8 +708,7 @@ void run_reverse(std::string_view mode) {
   reverse = &state;
   {
     auto started = file_context::start_polling(
-        sched_flow::io::uring::baseline_release,
-        sched_flow::io::uring::baseline_build,
+        flow::io::uring::baseline_release, flow::io::uring::baseline_build,
         {.minimum_wait = {requests, 1ms}, .separate_batch_issuer = true});
     check(started.has_value());
     auto &context = *started;
@@ -821,8 +820,8 @@ void run_reverse(std::string_view mode) {
 }
 
 void run_grant_selection() {
-  using namespace sched_flow::io::uring;
-  using sched_flow::io::uring::poll::batch_issuer;
+  using namespace flow::io::uring;
+  using flow::io::uring::poll::batch_issuer;
 
   grant_fixture state;
   selection = &state;
@@ -884,8 +883,8 @@ void run_grant_selection() {
 }
 
 void run_park(std::string_view mode) {
-  using namespace sched_flow::io::uring;
-  using sched_flow::io::uring::poll::batch_issuer;
+  using namespace flow::io::uring;
+  using flow::io::uring::poll::batch_issuer;
 
   park_fixture state{.before_arm = mode == "publish-before-park",
                      .idle_close = mode == "idle-close"};
@@ -961,7 +960,7 @@ void run(bool retire, bool kernel_progress) {
   {
     const polling_options options{.minimum_wait = {requests, 1ms},
                                   .separate_batch_issuer = true};
-    using namespace sched_flow::io::uring;
+    using namespace flow::io::uring;
     auto started =
         file_context::start_polling(baseline_release, baseline_build, options);
     check(started.has_value());
@@ -1173,7 +1172,7 @@ int main(int argc, char **argv) try {
     "setup failure"_test = [] {
       fixture state{.retire = false, .fail_setup = true};
       active = &state;
-      using namespace sched_flow::io::uring;
+      using namespace flow::io::uring;
       auto refused = file_context::start_polling(
           baseline_release, baseline_build,
           {.minimum_wait = {requests, 1ms}, .separate_batch_issuer = true});

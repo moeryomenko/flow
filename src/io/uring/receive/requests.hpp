@@ -7,7 +7,7 @@
 #include <cstdint>
 #include <optional>
 
-namespace sched_flow::io::uring::receive {
+namespace flow::io::uring::receive {
 
 // Bound native bursts independently of the smaller delivery reservation.
 inline constexpr unsigned incremental_bytes = 64;
@@ -100,4 +100,4 @@ struct publication {
 // provider has neither published buffers nor accepted a caller's receive yet.
 [[nodiscard]] bool probe(bool incremental) noexcept;
 
-} // namespace sched_flow::io::uring::receive
+} // namespace flow::io::uring::receive

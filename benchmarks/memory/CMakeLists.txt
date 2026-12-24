@@ -15,11 +15,11 @@ set_target_properties(
 include(CTest)
 
 option(
-  SCHED_FLOW_MEMORY_SCHEDULER_BENCH "Build installed-package scheduler fixture"
+  FLOW_MEMORY_SCHEDULER_BENCH "Build installed-package scheduler fixture"
   OFF
 )
 
-if(SCHED_FLOW_MEMORY_SCHEDULER_BENCH)
+if(FLOW_MEMORY_SCHEDULER_BENCH)
   find_package(flow CONFIG REQUIRED)
 
   add_executable(flow-memory-scheduler scheduler.cpp)
@@ -129,11 +129,11 @@ if(SCHED_FLOW_MEMORY_SCHEDULER_BENCH)
 endif()
 
 option(
-  SCHED_FLOW_MEMORY_PRESSURE_BENCH "Build installed-package pressure fixture"
+  FLOW_MEMORY_PRESSURE_BENCH "Build installed-package pressure fixture"
   OFF
 )
 
-if(SCHED_FLOW_MEMORY_PRESSURE_BENCH)
+if(FLOW_MEMORY_PRESSURE_BENCH)
   find_package(flow CONFIG REQUIRED)
 
   find_package(Threads REQUIRED)
@@ -155,12 +155,12 @@ if(SCHED_FLOW_MEMORY_PRESSURE_BENCH)
 endif()
 
 option(
-  SCHED_FLOW_MEMORY_CREDIT_DIAGNOSTIC
+  FLOW_MEMORY_CREDIT_DIAGNOSTIC
   "Build the private capacity-controller replay"
   OFF
 )
 
-if(SCHED_FLOW_MEMORY_CREDIT_DIAGNOSTIC)
+if(FLOW_MEMORY_CREDIT_DIAGNOSTIC)
   find_package(Threads REQUIRED)
 
   add_executable(
@@ -197,31 +197,31 @@ if(SCHED_FLOW_MEMORY_CREDIT_DIAGNOSTIC)
 endif()
 
 option(
-  SCHED_FLOW_MEMORY_ALLOCATOR_REFERENCE "Build matched allocator workloads"
+  FLOW_MEMORY_ALLOCATOR_REFERENCE "Build matched allocator workloads"
   OFF
 )
 set(
-  SCHED_FLOW_JEMALLOC_REFERENCE_VERSION ""
+  FLOW_JEMALLOC_REFERENCE_VERSION ""
   CACHE
   STRING "Exact installed jemalloc version"
 )
 set(
-  SCHED_FLOW_TCMALLOC_REFERENCE_VERSION ""
+  FLOW_TCMALLOC_REFERENCE_VERSION ""
   CACHE
   STRING "Exact installed gperftools version"
 )
 
-if(SCHED_FLOW_MEMORY_ALLOCATOR_REFERENCE AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
+if(FLOW_MEMORY_ALLOCATOR_REFERENCE AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
   find_package(flow CONFIG REQUIRED)
 
   find_package(Threads REQUIRED)
 
-  function(sched_flow_allocator_reference name version)
+  function(flow_allocator_reference name version)
     add_executable(flow-allocator-${name} allocator_reference.cpp)
     target_compile_features(flow-allocator-${name} PRIVATE cxx_std_23)
     target_compile_definitions(
       flow-allocator-${name}
-      PRIVATE SCHED_FLOW_REFERENCE_VERSION="${version}"
+      PRIVATE FLOW_REFERENCE_VERSION="${version}"
     )
     target_compile_options(
       flow-allocator-${name}
@@ -240,21 +240,21 @@ if(SCHED_FLOW_MEMORY_ALLOCATOR_REFERENCE AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
     )
   endfunction()
 
-  sched_flow_allocator_reference(flow installed-package)
+  flow_allocator_reference(flow installed-package)
   target_link_libraries(flow-allocator-flow PRIVATE flow::memory)
 
-  if(SCHED_FLOW_JEMALLOC_REFERENCE_VERSION)
+  if(FLOW_JEMALLOC_REFERENCE_VERSION)
     find_package(PkgConfig REQUIRED)
     pkg_check_modules(
       Jemalloc
       REQUIRED
-      IMPORTED_TARGET "jemalloc=${SCHED_FLOW_JEMALLOC_REFERENCE_VERSION}"
+      IMPORTED_TARGET "jemalloc=${FLOW_JEMALLOC_REFERENCE_VERSION}"
     )
-    sched_flow_allocator_reference(jemalloc "${Jemalloc_VERSION}")
+    flow_allocator_reference(jemalloc "${Jemalloc_VERSION}")
     target_compile_definitions(
       flow-allocator-jemalloc
       PRIVATE
-      SCHED_FLOW_COMPARE_JEMALLOC
+      FLOW_COMPARE_JEMALLOC
     )
     target_link_libraries(
       flow-allocator-jemalloc
@@ -262,18 +262,18 @@ if(SCHED_FLOW_MEMORY_ALLOCATOR_REFERENCE AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
     )
   endif()
 
-  if(SCHED_FLOW_TCMALLOC_REFERENCE_VERSION)
+  if(FLOW_TCMALLOC_REFERENCE_VERSION)
     find_package(PkgConfig REQUIRED)
     pkg_check_modules(
       TCMalloc
       REQUIRED
-      IMPORTED_TARGET "libtcmalloc=${SCHED_FLOW_TCMALLOC_REFERENCE_VERSION}"
+      IMPORTED_TARGET "libtcmalloc=${FLOW_TCMALLOC_REFERENCE_VERSION}"
     )
-    sched_flow_allocator_reference(tcmalloc "${TCMalloc_VERSION}")
+    flow_allocator_reference(tcmalloc "${TCMalloc_VERSION}")
     target_compile_definitions(
       flow-allocator-tcmalloc
       PRIVATE
-      SCHED_FLOW_COMPARE_TCMALLOC
+      FLOW_COMPARE_TCMALLOC
     )
     target_link_libraries(
       flow-allocator-tcmalloc

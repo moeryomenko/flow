@@ -15,7 +15,7 @@ target_include_directories(
   SYSTEM
   PRIVATE "${flow_frontier_ut_include}"
 )
-target_link_libraries(flow-frontier-test PRIVATE flow::flow)
+target_link_libraries(flow-frontier-test PRIVATE flow::graph)
 set_target_properties(
   flow-frontier-test
   PROPERTIES
@@ -43,10 +43,10 @@ set_tests_properties(
 
 get_property(consumer_multi_config GLOBAL PROPERTY GENERATOR_IS_MULTI_CONFIG)
 add_test(
-  NAME flow.flow-installed-consumer
+  NAME flow.graph-installed-consumer
   COMMAND
   "${CMAKE_COMMAND}"
-  -Devidence_suite=flow
+  -Devidence_suite=graph
   "-Devidence_runner=$<TARGET_FILE:flow-ctest-evidence>"
   "-Dproducer_build=${PROJECT_BINARY_DIR}"
   "-Dproducer_libdir=${CMAKE_INSTALL_LIBDIR}"
@@ -63,7 +63,7 @@ add_test(
   "${CMAKE_CURRENT_SOURCE_DIR}/../installed-consumer.cmake"
 )
 set_tests_properties(
-  flow.flow-installed-consumer
+  flow.graph-installed-consumer
   PROPERTIES
   LABELS consumer
   TIMEOUT

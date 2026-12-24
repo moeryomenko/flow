@@ -6,14 +6,14 @@
 
 namespace {
 
-namespace sf = sched_flow;
+namespace sf = flow;
 thread_local unsigned *observed = nullptr;
 thread_local std::binary_semaphore *accepted = nullptr;
 
 } // namespace
 
-#define IO_SUBMIT_SYMBOL                                                      \
-  "_ZN10sched_flow15runtime_control6submitERKNS_14runtime_detail7io_workE"
+#define IO_SUBMIT_SYMBOL                                                       \
+  "_ZN4flow15runtime_control6submitERKNS_14runtime_detail7io_workE"
 std::optional<sf::runtime_error>
 actual_submit(sf::runtime_control *,
               const sf::runtime_detail::io_work &) noexcept

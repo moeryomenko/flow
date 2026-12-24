@@ -9,12 +9,12 @@ for the current public bindings and outstanding integrations.
 Include `<flow/ext/bulk.hpp>` and link `flow::extensions` from
 `find_package(flow CONFIG REQUIRED COMPONENTS bulk)`. The optional
 BULK module is enabled by default; configure the producer with
-`-DSCHED_FLOW_ENABLE_BULK=OFF` to omit the component and its installed
+`-DFLOW_ENABLE_BULK=OFF` to omit the component and its installed
 header. The installed feature manifest lists the available forms and their
 default execution and storage limits. The `extensions` component still
 provides queues and cleanup when BULK is disabled.
 
-The following objects and tag types are in `sched_flow::ext`. Each object
+The following objects and tag types are in `flow::ext`. Each object
 accepts `(predecessor, policy, shape, callable)`, or
 `(policy, shape, callable)` to make a pipeable sender adaptor closure.
 
@@ -25,8 +25,8 @@ accepts `(predecessor, policy, shape, callable)`, or
 | `bulk_unchunked`, `bulk_unchunked_t` | `(index, values&...)` as a separate unit of work for each index |
 
 ```cpp
-namespace ex = sched_flow::execution;
-namespace ext = sched_flow::ext;
+namespace ex = flow::execution;
+namespace ext = flow::ext;
 
 auto work = ex::just(0U) |
             ext::bulk_chunked(std::execution::seq, 1000U,

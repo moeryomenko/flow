@@ -14,8 +14,8 @@
 #include <system_error>
 #include <utility>
 
-namespace sched_flow::io::uring::poll {
-#ifdef SCHED_FLOW_TEST_BATCH_SELECTION
+namespace flow::io::uring::poll {
+#ifdef FLOW_TEST_BATCH_SELECTION
 void test_before_batch_selection() noexcept;
 #endif
 
@@ -392,7 +392,7 @@ void batch_issuer::run() noexcept {
     io_uring_cqe *entry{};
 
     int waited;
-#ifdef SCHED_FLOW_TEST_BATCH_SELECTION
+#ifdef FLOW_TEST_BATCH_SELECTION
     if (eligible)
       test_before_batch_selection();
 #endif
@@ -448,4 +448,4 @@ void batch_issuer::run() noexcept {
   }
 }
 
-} // namespace sched_flow::io::uring::poll
+} // namespace flow::io::uring::poll

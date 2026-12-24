@@ -2,7 +2,7 @@
 
 #include <flow/runtime.hpp>
 
-namespace sched_flow::runtime_detail {
+namespace flow::runtime_detail {
 
 // Sole writer: I/O owner. Readers copy the published status without locking.
 class prefetch_controller {
@@ -85,4 +85,4 @@ private:
   detail::observation<11> published_;
 };
 
-} // namespace sched_flow::runtime_detail
+} // namespace flow::runtime_detail

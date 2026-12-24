@@ -4,7 +4,7 @@
 #include <memory>
 #include <flow/memory/resource.hpp>
 
-namespace sched_flow::memory {
+namespace flow::memory {
 
 class cache_budget_domain;
 class worker_resource;
@@ -50,4 +50,4 @@ private:
   struct implementation;
   std::unique_ptr<implementation> impl_;
 };
-} // namespace sched_flow::memory
+} // namespace flow::memory

@@ -17,10 +17,10 @@
 
 namespace {
 
-using namespace sched_flow::cpu::admission;
+using namespace flow::cpu::admission;
 using namespace boost::ut;
-using sched_flow::control::operation_control;
-using sched_flow::control::progress;
+using flow::control::operation_control;
+using flow::control::progress;
 
 constexpr auto scale = credit_per_unit;
 constexpr auto normal = service_class::normal;

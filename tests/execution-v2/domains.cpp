@@ -465,7 +465,7 @@ struct aggregate_seventeen {
 };
 static_assert(std::same_as<ex::tag_of_t<aggregate_four>, aggregate_tag>);
 static_assert(std::same_as<ex::tag_of_t<aggregate_sixteen>, aggregate_tag>);
-#if !defined(SCHED_FLOW_EXECUTION_CXX26_PACKS)
+#if !defined(FLOW_EXECUTION_CXX26_PACKS)
 static_assert(!has_expression_tag<aggregate_seventeen>);
 #else
 static_assert(std::same_as<ex::tag_of_t<aggregate_seventeen>, aggregate_tag>);

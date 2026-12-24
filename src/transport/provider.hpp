@@ -14,7 +14,7 @@
 #include <span>
 #include <string>
 
-namespace sched_flow::transport::detail {
+namespace flow::transport::detail {
 
 auto fail(errc code) noexcept -> std::unexpected<error>;
 auto interruption(operation_options const &) noexcept -> std::optional<errc>;
@@ -95,4 +95,4 @@ struct connection_state {
   auto abort(errc) noexcept -> std::unexpected<error>;
 };
 
-} // namespace sched_flow::transport::detail
+} // namespace flow::transport::detail

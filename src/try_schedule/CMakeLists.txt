@@ -1,6 +1,6 @@
 if(CMAKE_CROSSCOMPILING OR NOT CMAKE_SYSTEM_NAME STREQUAL "Linux"
    OR NOT CMAKE_SYSTEM_PROCESSOR STREQUAL "x86_64"
-   OR NOT CMAKE_SIZEOF_VOID_P EQUAL 8 OR NOT SCHED_FLOW_STANDARD_LIBRARY STREQUAL "libstdc++"
+   OR NOT CMAKE_SIZEOF_VOID_P EQUAL 8 OR NOT FLOW_STANDARD_LIBRARY STREQUAL "libstdc++"
    OR CMAKE_CONFIGURATION_TYPES OR NOT CMAKE_BUILD_TYPE STREQUAL "Release"
    OR NOT CMAKE_CXX_COMPILER_FRONTEND_VARIANT STREQUAL "GNU"
    OR NOT CMAKE_CXX_COMPILER_ID MATCHES "^(GNU|Clang)$")
@@ -18,7 +18,7 @@ if(NOT try_schedule_abi)
   message(FATAL_ERROR "TRY-SCHEDULE requires the selected libc and C++ library ABI.\n${abi_probe}")
 endif()
 
-find_program(SCHED_FLOW_TRY_OBJDUMP NAMES objdump REQUIRED)
+find_program(FLOW_TRY_OBJDUMP NAMES objdump REQUIRED)
 add_library(flow-try-schedule-start OBJECT start.cpp)
 set_target_properties(flow-try-schedule-start PROPERTIES
   CXX_EXTENSIONS OFF
@@ -39,7 +39,7 @@ set(try_schedule_audit_stamp "${audit_stamp}" PARENT_SCOPE)
 add_custom_command(OUTPUT "${audit_stamp}"
   COMMAND "${CMAKE_COMMAND}" -E rm -f "${feature_manifest}"
   COMMAND "${CMAKE_COMMAND}"
-    "-Dobjdump=${SCHED_FLOW_TRY_OBJDUMP}" "-Dartifact=$<TARGET_OBJECTS:flow-try-schedule-start>"
+    "-Dobjdump=${FLOW_TRY_OBJDUMP}" "-Dartifact=$<TARGET_OBJECTS:flow-try-schedule-start>"
     -P "${audit_script}"
   COMMAND "${CMAKE_COMMAND}" -E touch "${audit_stamp}"
   DEPENDS flow-try-schedule-start

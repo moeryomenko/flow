@@ -14,7 +14,7 @@ set(bulk_available FALSE)
 set(bulk_module "")
 set(bulk_header "")
 set(bulk_details "")
-if(SCHED_FLOW_ENABLE_BULK)
+if(FLOW_ENABLE_BULK)
   set(bulk_available TRUE)
   set(bulk_module [=[, "BULK"]=])
   set(bulk_header [=[, "flow/ext/bulk.hpp"]=])
@@ -49,8 +49,8 @@ if(TARGET flow-transport)
   string(CONCAT transport_details
     ",\n    \"TRANSPORT\": {\n"
     "      \"facilities\": [\"resolve\", \"initiate\", \"listen\", \"accept\", \"framed_messages\"],\n"
-    "      \"openssl\": \"${SCHED_FLOW_TRANSPORT_OPENSSL_VERSION}\",\n"
-    "      \"c_ares\": \"${SCHED_FLOW_TRANSPORT_CARES_VERSION}\",\n"
+    "      \"openssl\": \"${FLOW_TRANSPORT_OPENSSL_VERSION}\",\n"
+    "      \"c_ares\": \"${FLOW_TRANSPORT_CARES_VERSION}\",\n"
     "      \"authenticated_tls_default\": true,\n"
     "      \"early_data\": false,\n"
     "      \"rendezvous\": false\n"
@@ -61,14 +61,14 @@ if(TARGET flow-linux-uring)
   set(linux_uring_target [=[, "flow::linux_uring"]=])
   set(linux_uring_headers [=[, "flow/files.hpp", "flow/linux_uring.hpp", "flow/linux_uring/net.hpp"]=])
   set(uring_polling_options [=[["SQPOLL", "IOPOLL", "minimum-wait", "io-wq-limits"]]=])
-  get_target_property(zcrx_interface flow-linux-uring SCHED_FLOW_URING_HAS_ZCRX)
+  get_target_property(zcrx_interface flow-linux-uring FLOW_URING_HAS_ZCRX)
   set(zcrx_interface_json false)
   if(zcrx_interface)
     set(zcrx_interface_json true)
   endif()
   string(CONCAT linux_liburing_manifest
     "{\"interface_baseline\": \"Linux io_uring\", "
-    "\"build_version_pin\": \"${SCHED_FLOW_LIBURING_VERSION}\", "
+    "\"build_version_pin\": \"${FLOW_LIBURING_VERSION}\", "
     "\"runtime_validation\": \"live_capabilities_with_optional_kernel_pin\", "
     "\"installed_provider\": true, "
     "\"facilities\": [\"FILE\", \"NET\", \"STREAM\"], "
@@ -157,7 +157,7 @@ if(TARGET flow-kernel-avx2)
   set(vector_numeric "\"explicit split or fused affine with scoped MXCSR\"")
 endif()
 
-set(install_targets flow flow-memory flow-flow flow-io
+set(install_targets flow flow-memory flow-graph flow-io
                      flow-hosted flow-cpu flow-extensions)
 set(execution_targets "")
 set(execution_headers "")
@@ -195,11 +195,11 @@ if(TARGET flow-execution)
                    "deliver_on_preserving", "any_sender", "static_connection"]
   }]=])
   string(JSON execution_capabilities SET "${execution_capabilities}"
-    language_profile "\"${SCHED_FLOW_EXECUTION_PROFILE}\"")
-  if(SCHED_FLOW_EXECUTION_PROFILE STREQUAL "clang-compat")
+    language_profile "\"${FLOW_EXECUTION_PROFILE}\"")
+  if(FLOW_EXECUTION_PROFILE STREQUAL "clang-compat")
     string(JSON execution_capabilities SET "${execution_capabilities}"
       signature_discovery [=["clang-compat"]=])
-  elseif(SCHED_FLOW_EXECUTION_PROFILE STREQUAL "portable")
+  elseif(FLOW_EXECUTION_PROFILE STREQUAL "portable")
     string(JSON execution_capabilities SET "${execution_capabilities}"
       signature_discovery [=["type-based"]=])
   endif()
@@ -219,9 +219,9 @@ set(try_schedule_header "")
 set(try_schedule_details "")
 set(compiler_assistance "null")
 if(TARGET flow-compiler)
-  set(compiler_assistance "{\"frontend\": \"Clang LibTooling ${SCHED_FLOW_CLANG_LIBRARY_VERSION}\", \"annotation_schema\": 2, \"evidence_level\": \"compiler_local\", \"installed\": false}")
+  set(compiler_assistance "{\"frontend\": \"Clang LibTooling ${FLOW_CLANG_LIBRARY_VERSION}\", \"annotation_schema\": 2, \"evidence_level\": \"compiler_local\", \"installed\": false}")
 endif()
-if(SCHED_FLOW_ENABLE_TRY_SCHEDULE)
+if(FLOW_ENABLE_TRY_SCHEDULE)
   list(APPEND install_targets flow-try-schedule)
   set(try_schedule_profile [=[, "TRY-SCHEDULE"]=])
   set(try_schedule_provider "\"linux_x86_64_signal_slot\"")
@@ -242,7 +242,7 @@ if(SCHED_FLOW_ENABLE_TRY_SCHEDULE)
       "standard_library": "libstdc++ 16 (20260810)"
     }]=])
 endif()
-if(SCHED_FLOW_ENABLE_TRY_SCHEDULE)
+if(FLOW_ENABLE_TRY_SCHEDULE)
   # Publish the opt-in manifest only after the provider's machine-code audit.
   set(selected_manifest "${package_build_dir}/features-selected.json")
   configure_file("${CMAKE_CURRENT_LIST_DIR}/features.json.in" "${selected_manifest}" @ONLY)
@@ -250,7 +250,7 @@ if(SCHED_FLOW_ENABLE_TRY_SCHEDULE)
   add_custom_command(OUTPUT "${feature_manifest}"
     COMMAND "${CMAKE_COMMAND}" -E rm -f "${feature_manifest}"
     COMMAND "${CMAKE_COMMAND}"
-      "-Dobjdump=${SCHED_FLOW_TRY_OBJDUMP}" "-Dartifact=$<TARGET_FILE:flow-try-schedule>"
+      "-Dobjdump=${FLOW_TRY_OBJDUMP}" "-Dartifact=$<TARGET_FILE:flow-try-schedule>"
       -P "${try_schedule_audit}"
     COMMAND "${CMAKE_COMMAND}" -E copy "${selected_manifest}" "${feature_manifest}"
     DEPENDS flow-try-schedule "${try_schedule_audit_stamp}" "${selected_manifest}"
@@ -271,7 +271,7 @@ if(SCHED_FLOW_ENABLE_TRY_SCHEDULE)
         \"$<TARGET_OBJECTS:flow-try-schedule-start>\"
         \"$<TARGET_FILE:flow-try-schedule>\")
       execute_process(COMMAND \"${CMAKE_COMMAND}\"
-        \"-Dobjdump=${SCHED_FLOW_TRY_OBJDUMP}\" \"-Dartifact=\${artifact}\"
+        \"-Dobjdump=${FLOW_TRY_OBJDUMP}\" \"-Dartifact=\${artifact}\"
         -P \"${try_schedule_audit}\" RESULT_VARIABLE audit_result)
       if(NOT audit_result STREQUAL \"0\")
         file(REMOVE \"${feature_manifest}\")
@@ -284,7 +284,7 @@ else()
 endif()
 set(toolchain_schema_version 1)
 set(toolchain_diagnostic_marker "")
-if(SCHED_FLOW_PERF_OBS_02)
+if(FLOW_PERF_OBS_02)
   # The release artifact validator requires schema 1. Instrumented builds
   # have a distinct, explicitly non-release identity without changing it.
   set(toolchain_schema_version 0)
@@ -294,13 +294,13 @@ if(SCHED_FLOW_PERF_OBS_02)
 endif()
 set(toolchain_execution_component "")
 if(TARGET flow-execution)
-  if(SCHED_FLOW_EXECUTION_PROFILE STREQUAL "portable")
+  if(FLOW_EXECUTION_PROFILE STREQUAL "portable")
     set(execution_minimum_standard 23)
   else()
     set(execution_minimum_standard 26)
   endif()
   set(toolchain_execution_component
-    ",\n    \"execution\": {\"minimum_cxx_standard\": ${execution_minimum_standard}, \"profile\": \"${SCHED_FLOW_EXECUTION_PROFILE}\", \"profile_registry\": \"shared\", \"exceptions\": true, \"rtti\": true}")
+    ",\n    \"execution\": {\"minimum_cxx_standard\": ${execution_minimum_standard}, \"profile\": \"${FLOW_EXECUTION_PROFILE}\", \"profile_registry\": \"shared\", \"exceptions\": true, \"rtti\": true}")
 endif()
 configure_file("${CMAKE_CURRENT_LIST_DIR}/toolchain.json.in" "${package_build_dir}/toolchain.json" @ONLY)
 

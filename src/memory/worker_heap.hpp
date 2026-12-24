@@ -16,7 +16,7 @@
 #include <optional>
 #include <span>
 #include <utility>
-namespace sched_flow::memory::detail {
+namespace flow::memory::detail {
 
 struct remote_backlog {
   using clock = std::chrono::steady_clock;
@@ -684,7 +684,7 @@ private:
     return slab;
   }
   friend class worker_heap;
-  friend class ::sched_flow::memory::scheduler_resource;
+  friend class ::flow::memory::scheduler_resource;
   std::mutex ownership_mutex_;
   bool reclaiming_{};
   void *owner_{};
@@ -766,4 +766,4 @@ public:
 private:
   worker_heap_control *control_{};
 };
-} // namespace sched_flow::memory::detail
+} // namespace flow::memory::detail

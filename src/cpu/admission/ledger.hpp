@@ -12,7 +12,7 @@
 #include <optional>
 #include <span>
 
-namespace sched_flow::cpu::admission {
+namespace flow::cpu::admission {
 
 // Private CPU admission contract. See README.md for storage and ordering.
 enum class mode : std::uint8_t { fixed, observe };
@@ -446,4 +446,4 @@ private:
   std::size_t live_grants_{};
 };
 
-} // namespace sched_flow::cpu::admission
+} // namespace flow::cpu::admission

@@ -31,12 +31,12 @@
       "inherits": "clang",
       "cacheVariables": {
         "CMAKE_EXPORT_COMPILE_COMMANDS": "ON",
-        "SCHED_FLOW_ENABLE_EXECUTION": "ON",
-        "SCHED_FLOW_BUILD_URING": "ON",
-        "SCHED_FLOW_LIBURING_VERSION": "2.15",
-        "SCHED_FLOW_ENABLE_TRANSPORT": "ON",
-        "SCHED_FLOW_ENABLE_TRY_SCHEDULE": "ON",
-        "SCHED_FLOW_ENABLE_COMPILER": "ON"
+        "FLOW_ENABLE_EXECUTION": "ON",
+        "FLOW_BUILD_URING": "ON",
+        "FLOW_LIBURING_VERSION": "2.15",
+        "FLOW_ENABLE_TRANSPORT": "ON",
+        "FLOW_ENABLE_TRY_SCHEDULE": "ON",
+        "FLOW_ENABLE_COMPILER": "ON"
       }
     }
   ],

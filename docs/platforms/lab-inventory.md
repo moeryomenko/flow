@@ -132,7 +132,7 @@ and kernel-thread CPU time when relevant.
 ## Portable consumer configurations (§34)
 
 The specification calls for `find_package(flow CONFIG REQUIRED)` and
-imported `sched_flow::` targets. A portable core consumer links
+imported `flow::` targets. A portable core consumer links
 `flow::core` and builds ordinary C++23 headers without Linux/x86-only
 headers or liburing. Test `extensions`, `memory` and `io` with only their
 documented public dependencies; keep `cpu`, `linux_uring`, `runtime` and

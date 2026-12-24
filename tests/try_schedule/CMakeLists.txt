@@ -7,7 +7,7 @@ if(CMAKE_GENERATOR STREQUAL "Ninja")
       COMMAND "${CMAKE_COMMAND}"
         "-Dcase=${case}" "-Dsource=${PROJECT_SOURCE_DIR}"
         "-Dcompiler=${CMAKE_CXX_COMPILER}" "-Dwork_root=${CMAKE_CURRENT_BINARY_DIR}"
-        "-Dproducer_build=${PROJECT_BINARY_DIR}" "-Dobjdump=${SCHED_FLOW_TRY_OBJDUMP}"
+        "-Dproducer_build=${PROJECT_BINARY_DIR}" "-Dobjdump=${FLOW_TRY_OBJDUMP}"
         "-Daudit_script=${try_schedule_audit_script}"
         -P "${CMAKE_CURRENT_SOURCE_DIR}/package-regressions.cmake"
     )

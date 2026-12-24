@@ -6,7 +6,7 @@
 #include <flow/memory/adaptive.hpp>
 #include <stdexcept>
 
-namespace sched_flow::memory {
+namespace flow::memory {
 struct adaptive_cache::state final : detail::adaptive_epoch_hook {
   using clock = std::chrono::steady_clock;
 
@@ -207,4 +207,4 @@ adaptive_cache_usage adaptive_cache::usage() const noexcept {
 
   return result;
 }
-} // namespace sched_flow::memory
+} // namespace flow::memory

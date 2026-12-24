@@ -5,7 +5,7 @@
 #include <cstddef>
 #include <cstdint>
 
-namespace sched_flow::perf_obs02 {
+namespace flow::perf_obs02 {
 
 enum class event : std::size_t {
   submission_attempts,
@@ -89,4 +89,4 @@ void kernel_end(bool started) noexcept;
 void disable() noexcept;
 void record(event which) noexcept;
 [[nodiscard]] auto collect() noexcept -> snapshot;
-} // namespace sched_flow::perf_obs02
+} // namespace flow::perf_obs02

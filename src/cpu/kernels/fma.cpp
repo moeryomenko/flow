@@ -1,6 +1,6 @@
 #include "affine.hpp"
 
-namespace sched_flow::cpu::kernels {
+namespace flow::cpu::kernels {
 
 void affine_fma(std::span<std::byte const> input, std::span<std::byte> output,
                 dispatch_options params, store_mode stores) noexcept {
@@ -13,4 +13,4 @@ void affine_fma(std::span<std::byte const> input, std::span<std::byte> output,
       [](float *dst, __m256 x) noexcept { _mm256_stream_ps(dst, x); });
 }
 
-} // namespace sched_flow::cpu::kernels
+} // namespace flow::cpu::kernels

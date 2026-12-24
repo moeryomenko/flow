@@ -6,7 +6,7 @@
 #include <cstdint>
 #include <optional>
 
-namespace sched_flow::detail {
+namespace flow::detail {
 // One serialized writer. Readers leave no ownership behind and give up if
 // publication overlaps their copy. All cells participate in the SC order.
 template <std::size_t N> class observation {
@@ -41,4 +41,4 @@ private:
   std::atomic<std::uint64_t> sequence_{};
   std::array<std::atomic<std::uint64_t>, N> cells_{};
 };
-} // namespace sched_flow::detail
+} // namespace flow::detail

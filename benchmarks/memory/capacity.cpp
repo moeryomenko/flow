@@ -14,7 +14,7 @@
 #include <vector>
 
 namespace {
-namespace mem = sched_flow::memory;
+namespace mem = flow::memory;
 namespace cf = contention_fixture;
 
 struct allocation {

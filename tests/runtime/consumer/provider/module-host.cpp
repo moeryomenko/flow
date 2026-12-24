@@ -11,8 +11,8 @@ using provider_test::check;
 using provider_test::check_error;
 using provider_test::completion;
 using provider_test::plan;
-namespace sf = sched_flow;
-namespace fl = sf::flow;
+namespace sf = flow;
+namespace fl = sf::graph;
 
 struct module_owner {
   explicit module_owner(char const *path)
@@ -21,8 +21,8 @@ struct module_owner {
       std::fprintf(stderr, "dlopen: %s\n", ::dlerror());
       std::abort();
     }
-    const auto query = reinterpret_cast<sched_flow_task_provider_query_v1_fn>(
-        ::dlsym(handle, SCHED_FLOW_TASK_PROVIDER_QUERY_V1_SYMBOL));
+    const auto query = reinterpret_cast<flow_task_provider_query_v1_fn>(
+        ::dlsym(handle, FLOW_TASK_PROVIDER_QUERY_V1_SYMBOL));
     check(control.register_task(query).has_value());
   }
 

@@ -12,7 +12,7 @@ if(NOT IS_DIRECTORY "${Clang_DIR}")
   )
 endif()
 find_package(Clang REQUIRED CONFIG PATHS "${Clang_DIR}" NO_DEFAULT_PATH)
-set(SCHED_FLOW_CLANG_LIBRARY_VERSION "${LLVM_PACKAGE_VERSION}" PARENT_SCOPE)
+set(FLOW_CLANG_LIBRARY_VERSION "${LLVM_PACKAGE_VERSION}" PARENT_SCOPE)
 
 add_executable(flow-compiler analysis.cpp main.cpp)
 target_link_libraries(flow-compiler PRIVATE clang-cpp LLVM flow::core)

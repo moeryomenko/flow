@@ -11,8 +11,8 @@
 #include <source_location>
 
 namespace provider_test {
-namespace sf = sched_flow;
-namespace fl = sf::flow;
+namespace sf = flow;
+namespace fl = sf::graph;
 using namespace std::chrono_literals;
 
 inline void

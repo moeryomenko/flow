@@ -21,7 +21,7 @@
 #include <utility>
 #include <variant>
 
-namespace sched_flow::net {
+namespace flow::net {
 
 namespace detail {
 struct socket_control;
@@ -435,7 +435,7 @@ public:
 private:
   auto select_token() const noexcept -> token_type {
     if constexpr (Stoppable)
-      return sched_flow::get_stop_token(native_detail::get_env(receiver_));
+      return flow::get_stop_token(native_detail::get_env(receiver_));
     else
       return {};
   }
@@ -577,4 +577,4 @@ private:
 [[nodiscard]] auto close(accept_stream const &) noexcept
     -> detail::socket_sender<void, false>;
 
-} // namespace sched_flow::net
+} // namespace flow::net

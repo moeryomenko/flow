@@ -2,7 +2,7 @@
 
 Include `<flow/memory.hpp>` and link `flow::memory` from
 `find_package(flow CONFIG REQUIRED COMPONENTS memory)`. The types are
-in `sched_flow::memory`. This implements the checked setup and storage
+in `flow::memory`. This implements the checked setup and storage
 lifetime boundary of specification §§13.4, 20 and 31.4. The installed
 manifest identifies these facilities under `partial_modules.MEMORY`.
 

@@ -20,7 +20,7 @@
 #error "The installed STATIC TIME test must compile without exceptions"
 #endif
 
-namespace ex = sched_flow::native_detail;
+namespace ex = flow::native_detail;
 using namespace std::chrono_literals;
 
 namespace erased_test {
@@ -29,7 +29,7 @@ extern bool fail_ordinary_allocation;
 
 namespace {
 
-namespace time = sched_flow::ext;
+namespace time = flow::ext;
 
 void check(bool condition) {
   if (!condition) {
@@ -57,12 +57,12 @@ struct receiver {
   using receiver_concept = ex::receiver_t;
 
   struct environment {
-    sched_flow::inplace_stop_token token;
-    auto query(sched_flow::get_stop_token_t) const noexcept { return token; }
+    flow::inplace_stop_token token;
+    auto query(flow::get_stop_token_t) const noexcept { return token; }
   };
 
   observations *seen;
-  sched_flow::inplace_stop_token token{};
+  flow::inplace_stop_token token{};
 
   auto get_env() const noexcept { return environment{token}; }
   void set_value() && noexcept { record(outcome::value); }
@@ -195,7 +195,7 @@ void races() {
   bool late_started = false;
 
   bool late_saw_stop = false;
-  auto late = ex::then(ex::read_env(sched_flow::get_stop_token),
+  auto late = ex::then(ex::read_env(flow::get_stop_token),
                        [&](const auto &token) noexcept {
                          late_started = true;
                          late_saw_stop = token.stop_requested();
@@ -244,7 +244,7 @@ void races() {
 
   check(stopped.result == outcome::stopped);
 
-  sched_flow::inplace_stop_source source;
+  flow::inplace_stop_source source;
   check(source.request_stop());
 
   observations downstream;
@@ -357,7 +357,7 @@ void timeouts() {
 
   check(provider_error.result == outcome::error && !primary_started);
 
-  sched_flow::inplace_stop_source source;
+  flow::inplace_stop_source source;
 
   observations downstream;
   run(time::timeout_after(time::schedule_after(scheduler, 2ms), scheduler, 1ms),
@@ -397,7 +397,7 @@ void repetition() {
 
   ex::manual_execution_context clock;
 
-  sched_flow::inplace_stop_source source;
+  flow::inplace_stop_source source;
 
   observations stopped;
 
@@ -483,7 +483,7 @@ template <bool Repeat, bool Static> void cleanup_waits_for_timed_control() {
   ex::manual_execution_context clock;
   const auto scheduler = clock.get_scheduler();
 
-  sched_flow::inplace_stop_source source;
+  flow::inplace_stop_source source;
 
   observations result;
 

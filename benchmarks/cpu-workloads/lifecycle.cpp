@@ -29,8 +29,8 @@
 #include <vector>
 
 namespace {
-namespace sf = sched_flow;
-namespace ex = sched_flow::native_detail;
+namespace sf = flow;
+namespace ex = flow::native_detail;
 namespace dev = sf::runtime_detail;
 using clock_type = std::chrono::steady_clock;
 using ns = std::chrono::nanoseconds;
@@ -99,8 +99,8 @@ struct stop_receiver {
   using receiver_concept = ex::receiver_t;
 
   struct environment {
-    sched_flow::inplace_stop_token token;
-    auto query(sched_flow::get_stop_token_t) const noexcept { return token; }
+    flow::inplace_stop_token token;
+    auto query(flow::get_stop_token_t) const noexcept { return token; }
   };
 
   environment env;
@@ -296,11 +296,11 @@ auto with_runtime(Execute execute, std::size_t extra_bytes = 0) -> sample {
   return result;
 }
 
-constexpr sf::flow::route flow_cpu{sf::flow::domain::cpu, 0, 0};
+constexpr sf::graph::route flow_cpu{sf::graph::domain::cpu, 0, 0};
 
 void verify_flow_success(
     std::span<const sf::runtime_node_result> nodes) noexcept {
-  if (nodes.size() != 1 || nodes.front().outcome != sf::flow::outcome::success)
+  if (nodes.size() != 1 || nodes.front().outcome != sf::graph::outcome::success)
     std::abort();
 }
 
@@ -362,15 +362,15 @@ struct flow_fixture {
 struct flow_sender_receiver {
   using receiver_concept = ex::receiver_t;
   flow_fixture &fixture;
-  sf::flow::flow_handle &identity;
-  std::optional<sf::flow::flow_error> &rejection;
+  sf::graph::flow_handle &identity;
+  std::optional<sf::graph::flow_error> &rejection;
 
   void set_value(sf::runtime_flow_report &&report) && noexcept {
     fixture.consumer_enter();
     identity = report.identity;
     fixture.publish(report.nodes());
   }
-  void set_error(sf::flow::flow_error error) && noexcept { rejection = error; }
+  void set_error(sf::graph::flow_error error) && noexcept { rejection = error; }
   void set_error(sf::runtime_flow_failure &&) && noexcept {
     std::fputs("managed sender failed after admission\n", stderr);
     std::abort();
@@ -381,10 +381,10 @@ struct flow_sender_receiver {
 auto submit_sender(sf::runtime &runtime, sf::runtime_flow_submission_view view,
                    flow_fixture &fixture, clock_type::time_point deadline,
                    caller_trace *trace)
-    -> std::expected<sf::flow::flow_handle, sf::flow::flow_error> {
-  sf::flow::flow_handle identity;
+    -> std::expected<sf::graph::flow_handle, sf::graph::flow_error> {
+  sf::graph::flow_handle identity;
 
-  std::optional<sf::flow::flow_error> rejection;
+  std::optional<sf::graph::flow_error> rejection;
   auto operation =
       ex::connect(runtime.submit_flow(view),
                   flow_sender_receiver{fixture, identity, rejection});
@@ -437,7 +437,7 @@ auto measure_flow(sf::runtime &runtime, flow_fixture &fixture,
 
   result.generation = dev::observe_managed_lifecycle(runtime, fixture.probe);
 
-  const auto record = [&](caller_trace &row, sf::flow::flow_handle accepted,
+  const auto record = [&](caller_trace &row, sf::graph::flow_handle accepted,
                           clock_type::time_point turn_begin) {
     std::array<sf::runtime_trace_event, sf::runtime_trace_capacity> events{};
     const auto drain = [&](sf::runtime_trace_lane lane, auto receive) {
@@ -476,7 +476,7 @@ auto measure_flow(sf::runtime &runtime, flow_fixture &fixture,
     if (row)
       fixture.current = row;
 
-    sf::flow::flow_handle identity;
+    sf::graph::flow_handle identity;
 
     for (;;) {
       auto accepted = submit(turn, [&](sf::runtime_flow_submission_view view) {
@@ -497,9 +497,9 @@ auto measure_flow(sf::runtime &runtime, flow_fixture &fixture,
         identity = *accepted;
         break;
       }
-      if (accepted.error() == sf::flow::flow_error::contended)
+      if (accepted.error() == sf::graph::flow_error::contended)
         ++result.busy_retries;
-      else if (accepted.error() == sf::flow::flow_error::frontier_exhausted)
+      else if (accepted.error() == sf::graph::flow_error::frontier_exhausted)
         ++result.full_retries;
       else
         throw std::runtime_error("managed graph rejected valid work");
@@ -624,7 +624,7 @@ auto measure_affine(std::string_view path, std::uint32_t count,
                             reservations[1].materialize()};
 
     if (managed_flow) {
-      using namespace sf::flow;
+      using namespace sf::graph;
 
       using enum memory::access_mode;
 
@@ -741,13 +741,13 @@ auto measure_path(std::string_view path, std::uint32_t count,
         std::uint32_t steps;
       } context{0, steps};
 
-      const std::array nodes{sf::flow::node{flow_cpu, {}}};
+      const std::array nodes{sf::graph::node{flow_cpu, {}}};
       const std::array<sf::runtime_stage, 1> stages{sf::runtime_task_stage{
-          &context, +[](void *argument, sf::flow::node_id,
-                        sf::flow::stage const &) noexcept {
+          &context, +[](void *argument, sf::graph::node_id,
+                        sf::graph::stage const &) noexcept {
             auto &work = *static_cast<task *>(argument);
             work.value = kernel(work.value, work.steps);
-            return sf::flow::outcome::success;
+            return sf::graph::outcome::success;
           }}};
 
       return measure_flow(
@@ -828,7 +828,7 @@ auto measure_path(std::string_view path, std::uint32_t count,
     ex::manual_execution_context context;
 
     return measure(count, [&](std::uint64_t seed) {
-      sched_flow::inplace_stop_source source;
+      flow::inplace_stop_source source;
 
       bool stopped = false;
       auto operation =
@@ -851,7 +851,7 @@ auto measure_path(std::string_view path, std::uint32_t count,
                                [=]() noexcept { return direct(seed); });
 
         return std::get<0>(
-            sched_flow::wait_detail::sync_wait(std::move(source)).value());
+            flow::wait_detail::sync_wait(std::move(source)).value());
       });
       context.finish();
 

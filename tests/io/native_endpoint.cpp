@@ -13,8 +13,8 @@
 #include <sys/socket.h>
 
 namespace {
-namespace net = sched_flow::net;
-namespace native = sched_flow::io::linux_native;
+namespace net = flow::net;
+namespace native = flow::io::linux_native;
 using namespace boost::ut;
 
 void verify_ipv4() {

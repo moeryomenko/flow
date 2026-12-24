@@ -4,7 +4,7 @@
 #include <bit>
 #include <limits>
 
-namespace sched_flow::memory::detail {
+namespace flow::memory::detail {
 namespace {
 
 // Compare fractions via Euclidean division without forming cross-products.
@@ -371,4 +371,4 @@ bool propose_capacities(std::span<capacity_slot> slots,
   return true;
 }
 
-} // namespace sched_flow::memory::detail
+} // namespace flow::memory::detail

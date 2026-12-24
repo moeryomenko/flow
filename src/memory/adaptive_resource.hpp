@@ -5,7 +5,7 @@
 #include <chrono>
 #include <flow/memory/adaptive.hpp>
 
-namespace sched_flow::memory {
+namespace flow::memory {
 class scheduler_resource;
 class worker_resource;
 
@@ -44,4 +44,4 @@ struct adaptive_resource_access {
                            std::optional<std::uint64_t>) noexcept;
 };
 } // namespace detail
-} // namespace sched_flow::memory
+} // namespace flow::memory

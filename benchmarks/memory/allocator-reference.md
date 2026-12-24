@@ -9,9 +9,9 @@ Supply the exact pkg-config version of each optional reference.
 ```sh
 cmake -S benchmarks/memory -B /tmp/flow-comparative -G Ninja \
   -DCMAKE_BUILD_TYPE=Release \
-  -DCMAKE_PREFIX_PATH="$prefix" -DSCHED_FLOW_MEMORY_ALLOCATOR_REFERENCE=ON \
-  -DSCHED_FLOW_JEMALLOC_REFERENCE_VERSION="$(pkg-config --modversion jemalloc)" \
-  -DSCHED_FLOW_TCMALLOC_REFERENCE_VERSION="$(pkg-config --modversion libtcmalloc)"
+  -DCMAKE_PREFIX_PATH="$prefix" -DFLOW_MEMORY_ALLOCATOR_REFERENCE=ON \
+  -DFLOW_JEMALLOC_REFERENCE_VERSION="$(pkg-config --modversion jemalloc)" \
+  -DFLOW_TCMALLOC_REFERENCE_VERSION="$(pkg-config --modversion libtcmalloc)"
 cmake --build /tmp/flow-comparative --parallel 2
 ```
 

@@ -2,7 +2,7 @@
 
 #include <algorithm>
 
-namespace sched_flow::memory::detail {
+namespace flow::memory::detail {
 namespace {
 
 std::uint32_t ratio(std::uint64_t value, std::uint64_t total) noexcept {
@@ -179,4 +179,4 @@ bool adaptive_epoch_controller::publish(bool pressure) noexcept {
   return true;
 }
 
-} // namespace sched_flow::memory::detail
+} // namespace flow::memory::detail

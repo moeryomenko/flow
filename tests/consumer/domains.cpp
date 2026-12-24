@@ -6,7 +6,7 @@
 #include <type_traits>
 #include <variant>
 
-namespace ex = sched_flow::native_detail;
+namespace ex = flow::native_detail;
 
 struct source_tag {};
 struct intermediate_tag {};
@@ -400,7 +400,7 @@ concept can_transform = requires(Domain domain, Sender sender) {
 
 struct no_apply {};
 
-struct forwarding_key : sched_flow::forwarding_query_t {
+struct forwarding_key : flow::forwarding_query_t {
   explicit constexpr forwarding_key(int value) noexcept : value(value) {}
   int value;
 };
@@ -408,9 +408,7 @@ struct forwarding_key : sched_flow::forwarding_query_t {
 struct customized_key {
   explicit constexpr customized_key(int value) noexcept : value(value) {}
 
-  constexpr bool query(sched_flow::forwarding_query_t) const noexcept {
-    return true;
-  }
+  constexpr bool query(flow::forwarding_query_t) const noexcept { return true; }
 
   int value;
 };
@@ -418,7 +416,7 @@ struct customized_key {
 struct opted_out_key : forwarding_key {
   using forwarding_key::forwarding_key;
 
-  static constexpr bool query(sched_flow::forwarding_query_t) noexcept {
+  static constexpr bool query(flow::forwarding_query_t) noexcept {
     return false;
   }
 };
@@ -432,7 +430,7 @@ struct environment_sender {
   using sender_concept = ex::sender_t;
 
   struct attributes {
-    sched_flow::inplace_stop_token stop;
+    flow::inplace_stop_token stop;
 
     constexpr int query(no_apply) const noexcept { return 7; }
     constexpr int query(const forwarding_key &key) const noexcept {
@@ -442,13 +440,13 @@ struct environment_sender {
       return key.value * 3;
     }
     constexpr int query(const opted_out_key &) const noexcept { return 0; }
-    constexpr sched_flow::inplace_stop_token
-    query(sched_flow::get_stop_token_t) const noexcept {
+    constexpr flow::inplace_stop_token
+    query(flow::get_stop_token_t) const noexcept {
       return stop;
     }
   };
 
-  sched_flow::inplace_stop_token stop;
+  flow::inplace_stop_token stop;
   constexpr attributes get_env() const noexcept { return {stop}; }
 };
 
@@ -505,8 +503,7 @@ concept valid_transform = requires {
 };
 
 struct allocator_env {
-  auto query(sched_flow::get_allocator_t) const noexcept
-      -> std::allocator<int> {
+  auto query(flow::get_allocator_t) const noexcept -> std::allocator<int> {
     return {};
   }
 };
@@ -531,16 +528,15 @@ static_assert(!has_tag<domain::node<2>>);
 static_assert(std::same_as<ex::tag_of_t<const tagged_leaf &>, source_tag>);
 static_assert(std::same_as<ex::tag_of_t<tagged_tuple>, intermediate_tag>);
 static_assert(!has_scheduler<ex::empty_env>);
-static_assert(!has_query<sched_flow::get_allocator, ex::empty_env>);
+static_assert(!has_query<flow::get_allocator, ex::empty_env>);
 static_assert(!has_query<ex::get_domain, ex::empty_env>);
 static_assert(!has_query<ex::get_delegation_scheduler, ex::empty_env>);
 static_assert(
     !has_query<ex::get_completion_scheduler<ex::set_value_t>, ex::empty_env>);
 static_assert(std::same_as<ex::env_of_t<no_apply>, ex::empty_env>);
-static_assert(
-    std::same_as<decltype(sched_flow::get_stop_token(ex::empty_env{})),
-                 sched_flow::never_stop_token>);
-static_assert(!sched_flow::forwarding_query(no_apply{}));
+static_assert(std::same_as<decltype(flow::get_stop_token(ex::empty_env{})),
+                           flow::never_stop_token>);
+static_assert(!flow::forwarding_query(no_apply{}));
 static_assert(!can_transform<cyclic_domain, cycle_left>);
 static_assert(!can_transform<invalid_domain, cycle_left>);
 static_assert(!can_apply<no_apply>);
@@ -587,13 +583,12 @@ static_assert(
     ex::sender_to<decltype(ex::detail::make_sender(
                       passthrough_tag{}, ex::empty_env{}, terminal_sender{0})),
                   target>);
-static_assert(sched_flow::forwarding_query(sched_flow::get_allocator));
-static_assert(sched_flow::forwarding_query(ex::get_domain));
-static_assert(sched_flow::forwarding_query(ex::get_scheduler));
-static_assert(sched_flow::forwarding_query(ex::get_delegation_scheduler));
-static_assert(
-    !sched_flow::forwarding_query(ex::get_forward_progress_guarantee));
-static_assert(std::same_as<decltype(sched_flow::get_allocator(allocator_env{})),
+static_assert(flow::forwarding_query(flow::get_allocator));
+static_assert(flow::forwarding_query(ex::get_domain));
+static_assert(flow::forwarding_query(ex::get_scheduler));
+static_assert(flow::forwarding_query(ex::get_delegation_scheduler));
+static_assert(!flow::forwarding_query(ex::get_forward_progress_guarantee));
+static_assert(std::same_as<decltype(flow::get_allocator(allocator_env{})),
                            std::allocator<int>>);
 static_assert(ex::apply_sender(ex::default_domain{}, apply_tag{},
                                tagged_leaf{{}, 4}, 2) == 6);
@@ -673,13 +668,13 @@ int main() {
     return 7;
   }
 
-  sched_flow::inplace_stop_source source;
+  flow::inplace_stop_source source;
   auto expression = ex::detail::make_sender(
       tag_hook{}, 0, environment_sender{source.get_token()});
 
   auto joined =
       ex::detail::joined_env{ex::empty_env{}, ex::get_env(expression)};
-  if (sched_flow::get_stop_token(joined) != source.get_token() ||
+  if (flow::get_stop_token(joined) != source.get_token() ||
       joined.query(forwarding_key{6}) != 12 ||
       joined.query(customized_key{5}) != 15) {
     return 8;

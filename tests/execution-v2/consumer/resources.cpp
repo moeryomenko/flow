@@ -5,7 +5,7 @@
 #include <stop_token>
 
 namespace ex = flow::execution;
-namespace sf = sched_flow;
+namespace sf = flow;
 
 struct sink {
   using receiver_concept = ex::receiver_tag;

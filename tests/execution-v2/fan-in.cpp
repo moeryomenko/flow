@@ -396,7 +396,7 @@ namespace signature_test {
 
 template <class A, class B> using fan = decltype(ex::when_all(A{}, B{}));
 
-#if defined(SCHED_FLOW_EXECUTION_CXX26_PACKS)
+#if defined(FLOW_EXECUTION_CXX26_PACKS)
 // Ordered child validation per [exec.when.all]/9.
 static_assert(ex::dependent_sender<fan<dep, bad>>,
               "first dependency must survive");
@@ -427,7 +427,7 @@ template <class A, class B> consteval bool check_pair() {
 
   using F = fan<A, B>;
 
-#if defined(SCHED_FLOW_EXECUTION_CXX26_PACKS)
+#if defined(FLOW_EXECUTION_CXX26_PACKS)
   static_assert(ex::dependent_sender<F> ==
                 (first_dep || (valid_a && second_dep)));
 
@@ -445,7 +445,7 @@ template <class A, class B> consteval bool check_pair() {
 
   using Variant = decltype(ex::when_all_with_variant(A{}, B{}));
 
-#if defined(SCHED_FLOW_EXECUTION_CXX26_PACKS)
+#if defined(FLOW_EXECUTION_CXX26_PACKS)
   static_assert(ex::dependent_sender<Variant> ==
                 (first_dep || (!std::same_as<A, bad> && second_dep)));
 
@@ -463,7 +463,7 @@ template <class... S> consteval bool pairs() {
          (check_pair<S, multi>() && ...) && (check_pair<S, bad>() && ...);
 }
 static_assert(pairs<good, dep, multi, bad>());
-#if defined(SCHED_FLOW_EXECUTION_CXX26_PACKS)
+#if defined(FLOW_EXECUTION_CXX26_PACKS)
 static_assert(!ex::dependent_sender<fan<uncapturable, dep>>);
 static_assert(ex::dependent_sender<fan<dep, uncapturable>>);
 static_assert(!ex::dependent_sender<fan<multi, foreign_throw>>);

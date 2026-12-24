@@ -66,7 +66,7 @@ down outside the handler.
 
 ## Tested configuration
 
-Opt in with `-DSCHED_FLOW_ENABLE_TRY_SCHEDULE=ON` using the single-config
+Opt in with `-DFLOW_ENABLE_TRY_SCHEDULE=ON` using the single-config
 Release presets on native Linux x86-64 (SysV LP64), using GCC or Clang with
 libstdc++ 16 (`__GLIBCXX__=20260810`) and glibc 2.44. Tested toolchains
 include GCC 16.2.1 and Clang 23.1.7. The lab run used Arch Linux and GNU

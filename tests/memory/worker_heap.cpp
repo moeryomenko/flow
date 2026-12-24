@@ -9,8 +9,8 @@
 #include <semaphore>
 #include <thread>
 #include <vector>
-namespace m = sched_flow::memory::detail;
-namespace vm = sched_flow::memory::linux_vm;
+namespace m = flow::memory::detail;
+namespace vm = flow::memory::linux_vm;
 std::thread::id test_thread;
 std::atomic<unsigned> worker_checks{};
 

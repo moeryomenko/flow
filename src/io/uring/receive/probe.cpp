@@ -7,7 +7,7 @@
 
 #include <array>
 
-namespace sched_flow::io::uring::receive {
+namespace flow::io::uring::receive {
 namespace {
 struct descriptor {
   int fd;
@@ -47,10 +47,10 @@ struct probe_ring {
 
 bool probe(bool incremental) noexcept {
   if ((incremental && !incremental_registration) ||
-      IO_URING_VERSION_MAJOR != SCHED_FLOW_URING_MAJOR ||
-      IO_URING_VERSION_MINOR != SCHED_FLOW_URING_MINOR ||
-      io_uring_major_version() != SCHED_FLOW_URING_MAJOR ||
-      io_uring_minor_version() != SCHED_FLOW_URING_MINOR)
+      IO_URING_VERSION_MAJOR != FLOW_URING_MAJOR ||
+      IO_URING_VERSION_MINOR != FLOW_URING_MINOR ||
+      io_uring_major_version() != FLOW_URING_MAJOR ||
+      io_uring_minor_version() != FLOW_URING_MINOR)
     return false;
   const descriptor listener{::socket(AF_INET, SOCK_STREAM | SOCK_CLOEXEC, 0)};
   const descriptor peer{
@@ -122,4 +122,4 @@ bool probe(bool incremental) noexcept {
     return false;
   return native.expect(-ENOBUFS, 0);
 }
-} // namespace sched_flow::io::uring::receive
+} // namespace flow::io::uring::receive

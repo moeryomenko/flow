@@ -11,8 +11,8 @@
 
 namespace {
 
-namespace ex = sched_flow::native_detail;
-namespace sf = sched_flow;
+namespace ex = flow::native_detail;
+namespace sf = flow;
 
 struct value_tag : ex::receiver_t {};
 struct typed_error {

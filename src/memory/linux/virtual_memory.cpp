@@ -9,7 +9,7 @@
 #include <unistd.h>
 #include <utility>
 
-namespace sched_flow::memory::linux_vm {
+namespace flow::memory::linux_vm {
 reservation::reservation(reservation &&other) noexcept {
   *this = std::move(other);
 }
@@ -136,4 +136,4 @@ void reservation::release() noexcept {
   size_ = 0;
   page_size_ = 0;
 }
-} // namespace sched_flow::memory::linux_vm
+} // namespace flow::memory::linux_vm

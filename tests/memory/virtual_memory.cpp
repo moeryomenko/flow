@@ -10,9 +10,9 @@
 #include <unistd.h>
 #include <utility>
 
-using sched_flow::memory::linux_vm::advice;
-using sched_flow::memory::linux_vm::advice_result;
-using sched_flow::memory::linux_vm::reservation;
+using flow::memory::linux_vm::advice;
+using flow::memory::linux_vm::advice_result;
+using flow::memory::linux_vm::reservation;
 
 void require(bool condition) {
   boost::ut::expect(condition);

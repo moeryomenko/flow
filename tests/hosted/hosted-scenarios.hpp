@@ -3,7 +3,7 @@
 #include <cstddef>
 #include <source_location>
 
-namespace sched_flow_test::hosted {
+namespace flow_test::hosted {
 
 void observe(bool condition,
              std::source_location where = std::source_location::current());
@@ -34,4 +34,4 @@ void loop_wakes_and_publishes_multiple_producers();
 void loop_stopped_receiver_can_destroy_state();
 
 void static_scheduler_receiver_can_destroy_state();
-} // namespace sched_flow_test::hosted
+} // namespace flow_test::hosted

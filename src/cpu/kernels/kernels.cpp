@@ -1,6 +1,6 @@
 #include "kernels.hpp"
 
-#if defined(SCHED_FLOW_PERF_OBS_02)
+#if defined(FLOW_PERF_OBS_02)
 #include "../../memory/diagnostic/perf.hpp"
 #endif
 
@@ -8,7 +8,7 @@
 #include <cstring>
 #include <limits>
 
-namespace sched_flow::cpu {
+namespace flow::cpu {
 namespace {
 
 bool aligned(std::span<std::byte const> bytes, std::size_t unit) noexcept {
@@ -165,7 +165,7 @@ auto detail::publish_kernel_with_inplace_stop(vector_scheduler const &scheduler,
 }
 
 bool detail::kernel_access::step(void *context) noexcept {
-#if SCHED_FLOW_NATIVE_VECTOR
+#if FLOW_NATIVE_VECTOR
   auto &work = *static_cast<kernel_work *>(context);
 
   auto const manifest = work.handle.manifest_;
@@ -173,7 +173,7 @@ bool detail::kernel_access::step(void *context) noexcept {
 
   if (manifest.kind == kernel_kind::affine_f32) {
     auto segment_elements = kernels::affine_elements;
-#if defined(SCHED_FLOW_PERF_OBS_02)
+#if defined(FLOW_PERF_OBS_02)
     static_assert(kernels::affine_elements ==
                   perf_obs02::max_affine_segment_elements);
     // Streaming stores require every segment to retain cache-line alignment.
@@ -204,11 +204,11 @@ bool detail::kernel_access::step(void *context) noexcept {
     if (code == nullptr)
       std::terminate();
 
-#if defined(SCHED_FLOW_PERF_OBS_02)
+#if defined(FLOW_PERF_OBS_02)
     const bool first_kernel_sample = perf_obs02::kernel_begin();
 #endif
     code(src, dst, work.options, manifest.stores);
-#if defined(SCHED_FLOW_PERF_OBS_02)
+#if defined(FLOW_PERF_OBS_02)
     perf_obs02::kernel_end(first_kernel_sample);
 #endif
     work.cursor += size;
@@ -241,4 +241,4 @@ bool detail::kernel_access::step(void *context) noexcept {
 #endif
 }
 
-} // namespace sched_flow::cpu
+} // namespace flow::cpu

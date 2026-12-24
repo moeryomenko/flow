@@ -1,4 +1,4 @@
-#include <flow/flow.hpp>
+#include <flow/graph.hpp>
 
 #include <array>
 #include <chrono>
@@ -19,7 +19,7 @@
 namespace {
 using clock = std::chrono::steady_clock;
 using tick = std::int64_t;
-using namespace sched_flow;
+using namespace flow;
 
 struct row {
   std::size_t id{};
@@ -27,9 +27,9 @@ struct row {
 };
 
 struct context {
-  flow::access first{};
-  flow::access second{};
-  flow::access output{};
+  ::flow::graph::access first{};
+  ::flow::graph::access second{};
+  ::flow::graph::access output{};
 };
 
 struct run_result {
@@ -95,7 +95,8 @@ void run(std::string_view mode, int cpu, std::vector<row> &rows,
 
           const std::array ranges{payload.first, payload.second,
                                   payload.output};
-          const flow::node node{{flow::domain::cpu, 0, 0}, ranges};
+          const ::flow::graph::node node{{::flow::graph::domain::cpu, 0, 0},
+                                         ranges};
 
           result.checksum ^= static_cast<std::uint64_t>(node.target.target_id) +
                              node.accesses[0].length + node.accesses[1].offset +

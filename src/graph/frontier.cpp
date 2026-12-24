@@ -1,4 +1,4 @@
-#include <flow/flow.hpp>
+#include <flow/graph.hpp>
 
 #include <algorithm>
 #include <exception>
@@ -10,7 +10,7 @@
 #error The flow component must be compiled with exceptions disabled
 #endif
 
-namespace sched_flow::flow {
+namespace flow::graph {
 namespace {
 
 using byte_view = std::span<std::byte const>;
@@ -620,4 +620,4 @@ void stage::finish(outcome result) noexcept {
   }
 }
 
-} // namespace sched_flow::flow
+} // namespace flow::graph

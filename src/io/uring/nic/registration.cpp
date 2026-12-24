@@ -7,7 +7,7 @@
 #include <cstdint>
 #include <limits>
 
-namespace sched_flow::io::uring::nic {
+namespace flow::io::uring::nic {
 
 auto register_receive_queue(io_uring &ring, std::uint32_t interface_index,
                             std::uint32_t queue, std::span<std::byte> backing,
@@ -89,4 +89,4 @@ auto register_receive_queue(io_uring &ring, std::uint32_t interface_index,
           refill_entries}};
 }
 
-} // namespace sched_flow::io::uring::nic
+} // namespace flow::io::uring::nic

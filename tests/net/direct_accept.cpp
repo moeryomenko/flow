@@ -7,8 +7,8 @@
 
 int main() try {
   using namespace boost::ut;
-  using sched_flow::io::uring::direct_accept::batch;
-  using sched_flow::io::uring::direct_accept::slots;
+  using flow::io::uring::direct_accept::batch;
+  using flow::io::uring::direct_accept::slots;
 
   "cancel ACK preserves late accepted slots in completion order"_test = [] {
     batch accepts;

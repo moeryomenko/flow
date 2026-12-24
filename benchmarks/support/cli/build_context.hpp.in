@@ -7,6 +7,6 @@ inline constexpr std::string_view revision = "@flow_bench_revision@";
 inline constexpr std::string_view dirty = "@flow_bench_dirty@";
 inline constexpr std::string_view compiler = "@CMAKE_CXX_COMPILER_ID@ @CMAKE_CXX_COMPILER_VERSION@";
 inline constexpr std::string_view flags = R"(build type: @CMAKE_BUILD_TYPE@; CXX flags: @CMAKE_CXX_FLAGS@)";
-inline constexpr std::string_view execution_profile = "@SCHED_FLOW_EXECUTION_PROFILE@";
+inline constexpr std::string_view execution_profile = "@FLOW_EXECUTION_PROFILE@";
 inline constexpr std::string_view workload_hash = "@flow_bench_workload_hash@";
 } // namespace flow::bench::build_context

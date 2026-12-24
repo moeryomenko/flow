@@ -30,7 +30,7 @@ private:
   void schedule_bulk(std::size_t, bulk_proxy &, std::span<std::byte>,
                      bool chunked) noexcept;
 
-  ::sched_flow::native_detail::fixed_thread_pool pool_;
+  ::flow::native_detail::fixed_thread_pool pool_;
   const std::size_t bulk_width_;
   const bulk_tuning tuning_;
 };

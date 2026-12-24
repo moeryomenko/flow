@@ -17,13 +17,13 @@
 
 namespace {
 
-using sched_flow::inplace_stop_source;
-using sched_flow::inplace_stop_token;
-using sched_flow::control::admission;
-using sched_flow::control::callback_retirement_service;
-using sched_flow::control::operation_control;
-using sched_flow::control::progress;
-using sched_flow::control::stop_notification;
+using flow::inplace_stop_source;
+using flow::inplace_stop_token;
+using flow::control::admission;
+using flow::control::callback_retirement_service;
+using flow::control::operation_control;
+using flow::control::progress;
+using flow::control::stop_notification;
 
 [[noreturn]] void fail(std::source_location where) {
   std::fprintf(stderr, "%s:%u: callback retirement check failed\n",
@@ -76,7 +76,7 @@ struct observed_token {
     };
 
     after_deregistration after_;
-    sched_flow::inplace_stop_callback<Fn> callback_;
+    flow::inplace_stop_callback<Fn> callback_;
   };
 
   bool stop_requested() const noexcept { return token.stop_requested(); }

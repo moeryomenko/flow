@@ -7,12 +7,12 @@
 #include <cstdint>
 #include <thread>
 
-namespace sched_flow::runtime_detail {
+namespace flow::runtime_detail {
 
 struct managed_lifecycle_identity {
   std::uint64_t generation;
   std::uint64_t offer;
-  flow::flow_handle flow;
+  ::flow::graph::flow_handle flow;
   bool operator==(managed_lifecycle_identity const &) const noexcept = default;
 };
 
@@ -64,4 +64,4 @@ struct managed_tail_counter {
   }
 };
 
-} // namespace sched_flow::runtime_detail
+} // namespace flow::runtime_detail

@@ -20,7 +20,7 @@ Boost.UT and the nlohmann/json CMake package. Use a separate build directory.
 ```sh
 cmake -S benchmarks/memory -B build/memory-scheduler -G Ninja \
   -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH="$PWD/prefix" \
-  -DSCHED_FLOW_MEMORY_SCHEDULER_BENCH=ON \
+  -DFLOW_MEMORY_SCHEDULER_BENCH=ON \
   -DFLOW_UT_INCLUDE=/path/to/boost-ut/include
 cmake --build build/memory-scheduler
 ctest --test-dir build/memory-scheduler --output-on-failure --no-tests=error

@@ -36,10 +36,10 @@ thread_local submission_pause *pause_after_publication = nullptr;
 } // namespace
 
 extern "C" void
-__real__ZN10sched_flow14runtime_detail5state7wake_ioEv(void *) noexcept;
+__real__ZN4flow14runtime_detail5state7wake_ioEv(void *) noexcept;
 extern "C" void
-__wrap__ZN10sched_flow14runtime_detail5state7wake_ioEv(void *state) noexcept {
-  __real__ZN10sched_flow14runtime_detail5state7wake_ioEv(state);
+__wrap__ZN4flow14runtime_detail5state7wake_ioEv(void *state) noexcept {
+  __real__ZN4flow14runtime_detail5state7wake_ioEv(state);
   if (auto *pause = std::exchange(pause_after_publication, nullptr)) {
     pause->state = state;
     pause->published.release();
@@ -50,8 +50,8 @@ __wrap__ZN10sched_flow14runtime_detail5state7wake_ioEv(void *state) noexcept {
 
 namespace {
 
-namespace sf = sched_flow;
-namespace fl = sf::flow;
+namespace sf = flow;
+namespace fl = sf::graph;
 namespace ex = flow::execution;
 
 using provider_test::check;

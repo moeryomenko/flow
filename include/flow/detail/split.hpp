@@ -2,7 +2,7 @@
 
 #include <flow/detail/fan-in.hpp>
 
-namespace sched_flow::native_detail {
+namespace flow::native_detail {
 
 namespace detail {
 
@@ -309,4 +309,4 @@ struct split_t : sender_adaptor_closure<split_t> {
 
 inline constexpr split_t split{};
 
-} // namespace sched_flow::native_detail
+} // namespace flow::native_detail

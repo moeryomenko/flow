@@ -15,7 +15,7 @@
 #include <unistd.h>
 #include <vector>
 
-using sched_flow::memory::linux_vm::extent_manager;
+using flow::memory::linux_vm::extent_manager;
 
 void require(bool ok,
              std::source_location where = std::source_location::current()) {
@@ -66,8 +66,8 @@ auto fail_advice(void *, std::size_t, int) -> int {
   return -1;
 }
 
-auto same(sched_flow::memory::linux_vm::extent_statistics a,
-          sched_flow::memory::linux_vm::extent_statistics b) -> bool {
+auto same(flow::memory::linux_vm::extent_statistics a,
+          flow::memory::linux_vm::extent_statistics b) -> bool {
   return a.mapped == b.mapped && a.requested_live == b.requested_live &&
          a.usable_live == b.usable_live && a.free == b.free &&
          a.metadata == b.metadata && a.padding == b.padding &&

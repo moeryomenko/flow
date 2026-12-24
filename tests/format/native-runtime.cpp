@@ -415,7 +415,7 @@ int main(int argc, char **argv) try {
           {"include/flow/execution/hosted.hpp", "-std=c++26"},
           {"include/flow/detail/execution/scheduler.hpp", "-std=c++26"},
           {"benchmarks/cpu-workloads/scheduler_reference.cpp",
-           "-DSCHED_FLOW_REFERENCE_VERSION=\"installed-package\""}}) {
+           "-DFLOW_REFERENCE_VERSION=\"installed-package\""}}) {
       auto context = flow::format::select_context(path, known, {}, {});
 
       expect(context.has_value()) << path;
@@ -711,8 +711,7 @@ int main(int argc, char **argv) try {
       expect(!fs::exists(base / "journal"));
 
       for (auto const &entry : fs::directory_iterator(base / "source/include"))
-        expect(!entry.path().filename().string().starts_with(
-            ".sched-flow-format-"));
+        expect(!entry.path().filename().string().starts_with(".flow-format-"));
     });
   };
 

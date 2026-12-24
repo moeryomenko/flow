@@ -1,7 +1,7 @@
 # Portable I/O values
 
-Include `<flow/io.hpp>` for `sched_flow::io` and `<flow/net.hpp>`
-for `sched_flow::net`. Request the `io` component of the `flow` CMake
+Include `<flow/io.hpp>` for `flow::io` and `<flow/net.hpp>`
+for `flow::net`. Request the `io` component of the `flow` CMake
 package and link `flow::io`. Both headers work independently of native
 socket or kernel headers. The installed manifest lists the implemented values
 under `partial_modules.IO`; these values require no scheduling profile or

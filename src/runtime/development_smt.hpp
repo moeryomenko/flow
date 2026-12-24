@@ -6,11 +6,11 @@
 #include <optional>
 #include <span>
 
-namespace sched_flow::cpu::workers {
+namespace flow::cpu::workers {
 struct slot;
 }
 
-namespace sched_flow::runtime_detail {
+namespace flow::runtime_detail {
 
 namespace workers = cpu::workers;
 
@@ -50,4 +50,4 @@ set_development_smt_limit(runtime_owner const &, unsigned, void *,
 [[nodiscard]] auto observe_development_smt(runtime_owner const &) noexcept
     -> std::optional<development_smt_usage>;
 
-} // namespace sched_flow::runtime_detail
+} // namespace flow::runtime_detail

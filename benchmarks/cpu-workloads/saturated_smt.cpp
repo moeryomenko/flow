@@ -28,7 +28,7 @@
 #include <unistd.h>
 #include <vector>
 
-namespace sf = sched_flow;
+namespace sf = flow;
 namespace dev = sf::runtime_detail;
 namespace workers = sf::cpu::workers;
 using cpu_fixture::require;

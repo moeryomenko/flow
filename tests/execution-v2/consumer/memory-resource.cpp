@@ -5,7 +5,7 @@
 #include <tuple>
 
 namespace ex = flow::execution;
-namespace memory = sched_flow::memory;
+namespace memory = flow::memory;
 
 int main() {
   const auto original = std::make_shared<memory::system_resource>();

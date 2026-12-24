@@ -8,8 +8,8 @@
 namespace {
 
 using namespace boost::ut;
-using namespace sched_flow::io::uring;
-namespace memory = sched_flow::memory;
+using namespace flow::io::uring;
+namespace memory = flow::memory;
 
 void receive_wrap_and_partial_tail() {
   constexpr std::array offered{bundle_buffer{73, 4}, bundle_buffer{11, 6}};

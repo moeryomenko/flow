@@ -15,7 +15,7 @@
 #include <map>
 #include <utility>
 
-namespace sched_flow::compiler {
+namespace flow::compiler {
 namespace {
 
 using llvm::StringRef;
@@ -383,7 +383,7 @@ bool analyzer::parse_kernel(clang::FunctionDecl const &function,
        fields[3] != "avx512f"))
     return error(loc, "unsupported ISA in the selected runtime");
 
-  using namespace sched_flow::cpu;
+  using namespace flow::cpu;
 
   auto const isa = fields[3] == "avx2"       ? vector_isa::avx2
                    : fields[3] == "avx2_fma" ? vector_isa::avx2_fma
@@ -546,4 +546,4 @@ std::optional<plan> analyze(clang::ASTContext &context,
   return std::move(analysis.result);
 }
 
-} // namespace sched_flow::compiler
+} // namespace flow::compiler

@@ -10,8 +10,8 @@
 
 namespace {
 
-using namespace sched_flow::io;
-using namespace sched_flow::io::uring;
+using namespace flow::io;
+using namespace flow::io::uring;
 
 void check(bool value, const char *reason) {
   boost::ut::expect(value) << reason;

@@ -15,9 +15,9 @@
 #include <thread>
 #include <vector>
 
-namespace ex = sched_flow::native_detail;
-namespace ext = sched_flow::ext;
-namespace mem = sched_flow::memory;
+namespace ex = flow::native_detail;
+namespace ext = flow::ext;
+namespace mem = flow::memory;
 
 struct join_receiver {
   using receiver_concept = ex::receiver_t;
@@ -355,17 +355,17 @@ int main(int argc, char **argv) {
               mem::schedule_with_resource(pool.get_scheduler(), resource);
           auto future = ext::spawn_future(scope.get_token(), std::move(sender),
                                           mem::resource_environment{resource});
-          accepted = future.has_value() &&
-                     sched_flow::wait_detail::sync_wait(std::move(*future))
-                         .has_value();
+          accepted =
+              future.has_value() &&
+              flow::wait_detail::sync_wait(std::move(*future)).has_value();
         } else {
           auto sender = mem::schedule_with_resource(pool.get_vector_scheduler(),
                                                     resource);
           auto future = ext::spawn_future(scope.get_token(), std::move(sender),
                                           mem::resource_environment{resource});
-          accepted = future.has_value() &&
-                     sched_flow::wait_detail::sync_wait(std::move(*future))
-                         .has_value();
+          accepted =
+              future.has_value() &&
+              flow::wait_detail::sync_wait(std::move(*future)).has_value();
         }
       } catch (ex::fixed_pool_error error) {
         if (error == ex::fixed_pool_error::busy)

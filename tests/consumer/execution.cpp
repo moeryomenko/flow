@@ -11,7 +11,7 @@
 
 namespace {
 
-namespace ex = sched_flow::native_detail;
+namespace ex = flow::native_detail;
 
 struct state;
 

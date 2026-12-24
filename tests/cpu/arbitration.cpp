@@ -17,11 +17,11 @@
 
 namespace {
 
-using namespace sched_flow::cpu;
+using namespace flow::cpu;
 using admission::accounting_time;
 using admission::status;
 using admission::tick;
-using sched_flow::control::operation_control;
+using flow::control::operation_control;
 using workers::outcome;
 using workers::placement;
 using workers::publication;
@@ -89,7 +89,7 @@ auto identity(void const *data) -> unsigned {
 }
 } // namespace
 
-namespace sched_flow::cpu::workers {
+namespace flow::cpu::workers {
 
 struct fabric_test_access {
   // Reserve through the staged path at the event's logical timestamp.
@@ -207,7 +207,7 @@ struct fabric_test_access {
     return result;
   }
 };
-} // namespace sched_flow::cpu::workers
+} // namespace flow::cpu::workers
 
 namespace {
 
@@ -814,7 +814,7 @@ private:
   auto commit(record const &entry, unsigned worker,
               admission::traffic_projection const &traffic) -> status {
     operation_control control{
-        {nullptr, +[](void *, sched_flow::control::progress) noexcept {}},
+        {nullptr, +[](void *, flow::control::progress) noexcept {}},
         {nullptr, +[](void *) noexcept {}},
         1};
     auto published = control.try_publish();

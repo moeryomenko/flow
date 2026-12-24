@@ -9,11 +9,11 @@
 #include <span>
 #include <utility>
 
-namespace sched_flow::memory {
+namespace flow::memory {
 class scheduler_resource;
 }
 
-namespace sched_flow::memory::detail {
+namespace flow::memory::detail {
 
 inline constexpr std::size_t slab_class_count = 28;
 
@@ -160,7 +160,7 @@ public:
   }
 
 private:
-  friend class ::sched_flow::memory::scheduler_resource;
+  friend class ::flow::memory::scheduler_resource;
   friend class worker_heap_control;
 
   // Hold a directory lock or independently exclude changes to this entry.
@@ -204,4 +204,4 @@ private:
   std::span<entry> entries_;
   std::shared_mutex mutex_;
 };
-} // namespace sched_flow::memory::detail
+} // namespace flow::memory::detail

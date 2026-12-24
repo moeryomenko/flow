@@ -15,9 +15,9 @@
 namespace flow::execution::detail {
 namespace {
 
-using ::sched_flow::native_detail::hosted_parallel_access;
-using ::sched_flow::native_detail::hosted_parallel_work;
-using ::sched_flow::native_detail::detail::pool_publication;
+using ::flow::native_detail::hosted_parallel_access;
+using ::flow::native_detail::hosted_parallel_work;
+using ::flow::native_detail::detail::pool_publication;
 using parallel_scheduler_replacement::bulk_item_receiver_proxy;
 using parallel_scheduler_replacement::receiver_proxy;
 
@@ -119,7 +119,7 @@ struct bulk_helper : hosted_parallel_work {
 };
 
 struct bulk_state : hosted_parallel_work {
-  using native_pool = ::sched_flow::native_detail::fixed_thread_pool;
+  using native_pool = ::flow::native_detail::fixed_thread_pool;
 
   bulk_state(scratch_memory memory, native_pool &pool,
              bulk_item_receiver_proxy &receiver, bulk_plan plan,
@@ -260,7 +260,7 @@ auto create_bulk(std::span<std::byte> storage, bulk_state::native_pool &pool,
 }
 
 template <class Node>
-void submit(::sched_flow::native_detail::fixed_thread_pool &pool,
+void submit(::flow::native_detail::fixed_thread_pool &pool,
             receiver_proxy &receiver, auto prepare) noexcept {
   if (stopped(stop_token(receiver))) {
     receiver.set_stopped();

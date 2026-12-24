@@ -1,7 +1,7 @@
 # Flow
 
 Flow provides C++23 scheduling resources and a sender/receiver
-API with C++23 and qualified C++26 profiles. Configure with `-DSCHED_FLOW_ENABLE_EXECUTION=ON` and link
+API with C++23 and qualified C++26 profiles. Configure with `-DFLOW_ENABLE_EXECUTION=ON` and link
 `flow::execution` to use the following pipeline.
 
 ```cpp
@@ -84,7 +84,7 @@ flow and built-in kernel descriptions from annotated C++23.
 The installed consumer tests save their configure and build output, available
 compile database, CTest registration, JUnit and command exit codes under
 `<build>/test-evidence`. To retain reports elsewhere, set
-`SCHED_FLOW_TEST_EVIDENCE_DIR` to an absolute directory outside the temporary
+`FLOW_TEST_EVIDENCE_DIR` to an absolute directory outside the temporary
 consumer builds. Each test invocation uses its own directory.
 If install, configure or build fails before CTest starts, the report records
 the reason and marks expected cases as unexecuted in `ctest-not-run.xml`.
@@ -111,7 +111,7 @@ reports independently of the outer CTest exit code.
 
 For development, measure the affected workload and capture a profile before
 and after each change. The [local workflow](benchmarks/README.md) shows how
-to compare both runs. Enable `SCHED_FLOW_BUILD_BENCHMARKS` to build the
+to compare both runs. Enable `FLOW_BUILD_BENCHMARKS` to build the
 optional Linux `flow-bench` tool.
 
 ## Format C and C++ sources
@@ -168,8 +168,9 @@ Other headers and standalone test sources use the checked-in synthetic
 contexts in the driver. Header templates remain outside the input set.
 
 Provision the CI runner with the same profile and the `sched-flow-format`
-label. Set the repository variable `SCHED_FLOW_FORMATTER` to the absolute
-path of the pinned formatter on that runner.
+label. Set the repository variable `FLOW_FORMATTER` to the absolute
+path of the pinned formatter on that runner. Set `FLOW_UT_INCLUDE` to
+the directory containing the pinned `boost/ut.hpp` for the CI build.
 
 Strict mode is the default and is required for CI and agent checks. Use
 `--allow-wsl-only` for explicitly local runs that permit the upstream
@@ -183,7 +184,7 @@ formatting passes and compares the bytes before it replaces any source
 file. Each replacement preserves permissions. If a replacement fails,
 the driver attempts to restore previously replaced inputs. If a process
 dies during publication or rollback fails, the worktree Git directory may
-contain `sched-flow-format.recovery.json` with paths to the originals,
+contain `flow-format.recovery.json` with paths to the originals,
 staged files, and destinations. Review each destination before restoring
 its original from the listed backup. Remove the journal and leftover
 staging files after recovery, then rerun strict check. Publication is
@@ -206,10 +207,10 @@ After preparing the formatting database in this worktree, set the pinned
 formatter path for Git hooks:
 
 ```sh
-git config --local schedflow.formatter "$formatter"
+git config --local flow.formatter "$formatter"
 ```
 
-`SCHED_FLOW_FORMATTER` can override that setting for a single invocation.
+`FLOW_FORMATTER` can override that setting for a single invocation.
 The hook checks without writing and blocks commits when staged C or C++
 needs formatting. Stage or set aside unstaged changes to tracked C/C++ and
 formatter configuration files so the check sees the staged source context.
@@ -217,14 +218,17 @@ Commits without staged C or C++ files can run without clang-wsl.
 
 ## Consume the installed package
 
-To migrate from Sched-Flow, update `find_package(sched-flow)` to
-`find_package(flow)`, change imported target prefixes from `sched_flow::`
-to `flow::`, and change header prefixes from `<sched-flow/…>` to
-`<flow/…>`. Configure with a fresh build directory or replace any
-`sched-flow_DIR` override with `flow_DIR`. Rebuild consumers and plugins
-against the Flow installation. The existing `sched_flow` and
-`flow::execution` C++ namespaces, `SCHED_FLOW_*` macros and build options,
-and provider ABI carry over.
+Use a fresh build directory and install prefix for the Flow naming
+migration. Set `flow_DIR` when selecting a specific installation. Use
+`flow` for resource APIs, `flow::graph` for the DAG and `flow::execution`
+for execution. Update macros, build options and environment variables
+to the `FLOW_` prefix.
+
+Rebuild the host, libraries, providers and plugins together. The provider
+manifest keeps its v1 layout and callbacks. Export and look up
+`flow_task_provider_query_v1` using `FLOW_TASK_PROVIDER_QUERY_V1_SYMBOL`.
+The registry exports `flow_execution_register_profile`. This migration
+replaces the previous names without a deprecation period.
 
 ```cmake
 cmake_minimum_required(VERSION 4.4)
@@ -245,7 +249,7 @@ Threads target. It has no compiled objects. You can also request it with
 `find_package(flow CONFIG REQUIRED COMPONENTS core)`.
 
 For [first-party execution](docs/api/execution-v2.md), configure with
-`-DSCHED_FLOW_ENABLE_EXECUTION=ON`, request the `execution` component,
+`-DFLOW_ENABLE_EXECUTION=ON`, request the `execution` component,
 and link `flow::execution`. Include `<flow/execution.hpp>`
 for `flow::execution`.
 Request `execution_hosted` and link `flow::execution_hosted` for the
@@ -267,11 +271,11 @@ RUNPATH does not cover indirect dependencies. See the
 before unloading or replacing plugins.
 
 For caller-backed root storage, request the `memory` component and link
-`flow::memory`. For [bounded managed flow frontiers], request the `flow`
-component and link `flow::flow`. For [portable I/O values], request the
+`flow::memory`. For [bounded managed flow frontiers], request the `graph`
+component, link `flow::graph` and include `<flow/graph.hpp>`. For [portable I/O values], request the
 `io` component and link `flow::io`.
 For native [Linux file transfers](docs/api/files.md), build with
-`-DSCHED_FLOW_BUILD_URING=ON` and an exact `SCHED_FLOW_LIBURING_VERSION`,
+`-DFLOW_BUILD_URING=ON` and an exact `FLOW_LIBURING_VERSION`,
 then request the `linux_uring` component and link `flow::linux_uring`.
 Startup checks the running system's capabilities. An application can
 optionally pin its running kernel's release and build.
@@ -282,7 +286,7 @@ On Linux x86-64, the same provider build includes the
 and link `flow::runtime` for application-declared FLOW plans,
 the FILE → vector → FILE pipeline, and coordinated shutdown.
 For [authenticated transport services](docs/api/transport.md), build with
-`-DSCHED_FLOW_ENABLE_TRANSPORT=ON` and installed OpenSSL and c-ares. Request
+`-DFLOW_ENABLE_TRANSPORT=ON` and installed OpenSSL and c-ares. Request
 the `transport` component and link `flow::transport`.
 The [hosted fixed thread pool] uses the native `hosted` component as its
 worker backend.
@@ -291,13 +295,13 @@ component and link `flow::cpu`, which uses the same hosted backend.
 The `extensions` component contains the existing C++23 forms for
 [bounded queues], [environment and cleanup adaptors], and [timers, races, and repetition]. The
 optional `bulk` component contains the native [policy-bearing bulk]
-extension. Its build option is `SCHED_FLOW_ENABLE_BULK`. See the migration
+extension. Its build option is `FLOW_ENABLE_BULK`. See the migration
 inventory for execution-facing extensions that still depend on the native
 protocol.
 
-`<flow/version.hpp>` defines `SCHED_FLOW_VERSION` as a string and
-`SCHED_FLOW_VERSION_MAJOR`, `SCHED_FLOW_VERSION_MINOR`, and
-`SCHED_FLOW_VERSION_PATCH` as integer macros. Reading these constants has
+`<flow/version.hpp>` defines `FLOW_VERSION` as a string and
+`FLOW_VERSION_MAJOR`, `FLOW_VERSION_MINOR`, and
+`FLOW_VERSION_PATCH` as integer macros. Reading these constants has
 no lifetime, threading, or error constraints.
 
 After `find_package`, `flow_FEATURE_MANIFEST` and

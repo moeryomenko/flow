@@ -29,7 +29,7 @@
 #include <thread>
 #include <utility>
 
-namespace sf = sched_flow;
+namespace sf = flow;
 namespace ex = sf::native_detail;
 using namespace std::chrono_literals;
 
@@ -146,7 +146,7 @@ int __wrap_nanosleep(timespec const *time, timespec *rest) {
 }
 }
 
-#define WAKE_IO "_ZN10sched_flow14runtime_detail5state7wake_ioEv"
+#define WAKE_IO "_ZN4flow14runtime_detail5state7wake_ioEv"
 void actual_wake_io(void *) noexcept asm("__real_" WAKE_IO);
 void wrapped_wake_io(void *) noexcept asm("__wrap_" WAKE_IO);
 #undef WAKE_IO
@@ -204,8 +204,7 @@ auto wrapped_steady_now() noexcept -> std::chrono::steady_clock::time_point {
 }
 
 // Emulate an owner preemption immediately before capturing the handoff.
-#define FLOW_DELIVER                                                           \
-  "_ZNK10sched_flow14runtime_detail16flow_observation7deliverEv"
+#define FLOW_DELIVER "_ZNK4flow14runtime_detail16flow_observation7deliverEv"
 using delivery_stamp = std::chrono::steady_clock::time_point;
 auto actual_flow_deliver(void const *) noexcept -> delivery_stamp
     asm("__real_" FLOW_DELIVER);
@@ -612,7 +611,7 @@ int completion_flight(int cpu, std::string_view scenario) {
   if (!runtime)
     return 77;
 
-  namespace fl = sf::flow;
+  namespace fl = sf::graph;
   const bool vector = scenario == "completion-vector-owned";
   auto input = memory.read.try_reserve(memory.read_generation);
   auto output = memory.write.try_reserve(memory.write_generation);
@@ -1154,7 +1153,7 @@ int lease_return_flight(int cpu, bool after_join) {
   return 0;
 }
 
-namespace fl = sf::flow;
+namespace fl = sf::graph;
 using enum sf::memory::access_mode;
 constexpr fl::route io_route{fl::domain::io, 0, 0};
 constexpr fl::route cpu_route{fl::domain::cpu, 0, 0};

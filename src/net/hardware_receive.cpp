@@ -3,7 +3,7 @@
 #include <cerrno>
 #include <utility>
 
-#if SCHED_FLOW_URING_HAS_ZCRX
+#if FLOW_URING_HAS_ZCRX
 #include "nic/receive.hpp"
 #include "nic/registration.hpp"
 
@@ -27,14 +27,14 @@
 
 #include <thread>
 
-namespace sched_flow::net {
+namespace flow::net {
 namespace {
 
 auto error(int code) noexcept -> std::unexpected<std::error_code> {
   return std::unexpected(std::error_code{code, std::generic_category()});
 }
 
-#if SCHED_FLOW_URING_HAS_ZCRX
+#if FLOW_URING_HAS_ZCRX
 namespace nic = io::uring::nic;
 
 constexpr unsigned round_bytes = 1024;
@@ -212,7 +212,7 @@ struct hardware_receive_service::state {
       std::terminate();
   }
 
-#if SCHED_FLOW_URING_HAS_ZCRX
+#if FLOW_URING_HAS_ZCRX
   bool closing{};
   bool reserved{};
   bool registration_attempted{};
@@ -283,8 +283,8 @@ struct hardware_receive_service::state {
     if (auto rc = refill.allocate(refill_size))
       return rc;
 
-    if (io_uring_major_version() != SCHED_FLOW_URING_MAJOR ||
-        io_uring_minor_version() != SCHED_FLOW_URING_MINOR)
+    if (io_uring_major_version() != FLOW_URING_MAJOR ||
+        io_uring_minor_version() != FLOW_URING_MINOR)
       return EOPNOTSUPP;
     io_uring_params params{};
 
@@ -421,7 +421,7 @@ auto hardware_receive_service::attach(
   if (!deployment)
     return error(EACCES);
 
-#if SCHED_FLOW_URING_HAS_ZCRX
+#if FLOW_URING_HAS_ZCRX
   if (config.interface_name.size() >= IFNAMSIZ ||
       config.interface_name.find('\0') != std::string_view::npos)
     return error(EINVAL);
@@ -483,7 +483,7 @@ auto hardware_receive_service::poll() noexcept
   auto &self = *state_;
 
   self.check_owner();
-#if SCHED_FLOW_URING_HAS_ZCRX
+#if FLOW_URING_HAS_ZCRX
   if (self.closing || self.socket.fd < 0 || !self.area)
     return error(ENOTCONN);
   if (self.failure)
@@ -560,7 +560,7 @@ bool hardware_receive_service::try_close() noexcept {
 
   self.check_owner();
   self.used = true;
-#if SCHED_FLOW_URING_HAS_ZCRX
+#if FLOW_URING_HAS_ZCRX
   self.closing = true;
 
   if (self.ring_live && self.area) {
@@ -615,4 +615,4 @@ bool hardware_receive_service::try_close() noexcept {
 #endif
 }
 
-} // namespace sched_flow::net
+} // namespace flow::net

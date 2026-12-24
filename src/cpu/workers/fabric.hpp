@@ -17,11 +17,11 @@
 #include <optional>
 #include <span>
 
-namespace sched_flow::native_detail {
+namespace flow::native_detail {
 struct hosted_parallel_access;
 }
 
-namespace sched_flow::cpu::workers {
+namespace flow::cpu::workers {
 
 enum class placement : std::uint8_t { task, vector };
 enum class publication : std::uint8_t { accepted, closed, full, busy, invalid };
@@ -236,7 +236,7 @@ public:
 private:
   friend struct slot::record;
   friend struct fabric_test_access;
-  friend struct sched_flow::native_detail::hosted_parallel_access;
+  friend struct flow::native_detail::hosted_parallel_access;
 
   publication publish_callback(work const &item) noexcept;
   // Only for the private callback-only parallel pool, not timed admission.
@@ -480,9 +480,9 @@ private:
   bool valid_{};
   bool application_cancelled_{};
   bool const track_usage_;
-  sched_flow::detail::observation<11> usage_;
+  flow::detail::observation<11> usage_;
   // A prepared selection and its nested wake fallback can coexist.
   std::unique_ptr<std::array<grant_scratch, 2>> grant_storage_;
 };
 
-} // namespace sched_flow::cpu::workers
+} // namespace flow::cpu::workers

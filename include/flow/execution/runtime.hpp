@@ -11,15 +11,16 @@ namespace flow::execution {
 
 namespace detail {
 
-using runtime_io_signatures = completion_signatures<
-    set_value_t(), set_error_t(::sched_flow::runtime_error), set_stopped_t()>;
+using runtime_io_signatures =
+    completion_signatures<set_value_t(), set_error_t(::flow::runtime_error),
+                          set_stopped_t()>;
 
 class runtime_io_scheduler {
 public:
   using scheduler_concept = scheduler_tag;
-  using clock = ::sched_flow::io::scheduler::clock;
+  using clock = ::flow::io::scheduler::clock;
 
-  explicit runtime_io_scheduler(::sched_flow::io::scheduler resource) noexcept
+  explicit runtime_io_scheduler(::flow::io::scheduler resource) noexcept
       : resource_(std::move(resource)) {}
 
   auto schedule() const noexcept {
@@ -53,18 +54,18 @@ public:
   }
 
 private:
-  ::sched_flow::io::scheduler resource_;
+  ::flow::io::scheduler resource_;
 };
 
 template <> inline constexpr bool inline_rejection<runtime_io_scheduler> = true;
 
 } // namespace detail
 
-inline auto as_scheduler(::sched_flow::io::scheduler resource) noexcept {
+inline auto as_scheduler(::flow::io::scheduler resource) noexcept {
   return detail::runtime_io_scheduler{std::move(resource)};
 }
 
-inline auto enqueue(const ::sched_flow::io::scheduler &resource) noexcept {
+inline auto enqueue(const ::flow::io::scheduler &resource) noexcept {
   return detail::make_native_poll_sender<detail::runtime_io_signatures>(
       resource.schedule());
 }
@@ -74,18 +75,17 @@ inline auto enqueue(const detail::runtime_io_scheduler &resource) noexcept {
 }
 
 inline auto
-submit_flow(const ::sched_flow::runtime &resource,
-            ::sched_flow::runtime_flow_submission_view submission) noexcept {
+submit_flow(const ::flow::runtime &resource,
+            ::flow::runtime_flow_submission_view submission) noexcept {
   return detail::bind_resource(resource.submit_flow(submission));
 }
 
-inline auto
-transform_file(::sched_flow::runtime &resource,
-               ::sched_flow::file_transform_request request) noexcept {
+inline auto transform_file(::flow::runtime &resource,
+                           ::flow::file_transform_request request) noexcept {
   return detail::bind_resource(resource.transform_file(std::move(request)));
 }
 
-inline auto when_quiescent(const ::sched_flow::runtime &resource) noexcept {
+inline auto when_quiescent(const ::flow::runtime &resource) noexcept {
   return detail::bind_resource(resource.when_quiescent());
 }
 

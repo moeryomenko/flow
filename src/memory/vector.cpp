@@ -2,7 +2,7 @@
 
 #include <bit>
 
-namespace sched_flow::memory {
+namespace flow::memory {
 auto vector_resource::try_acquire(std::size_t bytes,
                                   std::size_t alignment) noexcept
     -> std::expected<buffer_lease, memory_error> {
@@ -19,4 +19,4 @@ auto vector_resource::try_acquire(std::size_t bytes,
 
   return result;
 }
-} // namespace sched_flow::memory
+} // namespace flow::memory

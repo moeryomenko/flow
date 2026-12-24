@@ -43,7 +43,7 @@ For A4 POLL qualification, also pass a trusted `flow-files-test` built
 from a revision implementing the four `poll-iopoll*` modes. In that checkout:
 
 ```sh
-cmake --preset gcc -DSCHED_FLOW_BUILD_URING=ON -DSCHED_FLOW_LIBURING_VERSION=2.15
+cmake --preset gcc -DFLOW_BUILD_URING=ON -DFLOW_LIBURING_VERSION=2.15
 cmake --build --preset gcc --target flow-files-test --parallel 2
 ```
 
@@ -67,7 +67,7 @@ diagnostics.
 Build the private DEVICE guest binary and pass it to the same VM runner:
 
 ```sh
-cmake --preset gcc -DSCHED_FLOW_BUILD_URING=ON -DSCHED_FLOW_LIBURING_VERSION=2.15
+cmake --preset gcc -DFLOW_BUILD_URING=ON -DFLOW_LIBURING_VERSION=2.15
 cmake --build --preset gcc --target flow-uring-device-guest --parallel 2
 tests/io/iopoll-vm/run.sh --device build/gcc/tests/io/flow-uring-device-guest
 ```

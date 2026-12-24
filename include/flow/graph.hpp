@@ -8,11 +8,11 @@
 
 #include <flow/memory.hpp>
 
-namespace sched_flow::runtime_detail {
+namespace flow::runtime_detail {
 struct state;
 }
 
-namespace sched_flow::flow {
+namespace flow::graph {
 
 enum class flow_error : std::uint8_t {
   roots_sealed,
@@ -209,7 +209,7 @@ public:
 
 private:
   friend class root_gate;
-  friend struct sched_flow::runtime_detail::state;
+  friend struct ::flow::runtime_detail::state;
   stage(flow_slot &slot, node_slot &node) noexcept
       : flow_(&slot), node_(&node) {}
   [[nodiscard]] auto find_access(std::size_t index) const noexcept
@@ -248,7 +248,7 @@ public:
       -> std::expected<void, flow_error>;
 
 private:
-  friend struct sched_flow::runtime_detail::state;
+  friend struct ::flow::runtime_detail::state;
   using validate_routes = auto (*)(void *, description const &,
                                    std::span<std::uint8_t const>) noexcept
       -> std::expected<void, flow_error>;
@@ -268,4 +268,4 @@ private:
   flow_slot *head_{};
 };
 
-} // namespace sched_flow::flow
+} // namespace flow::graph

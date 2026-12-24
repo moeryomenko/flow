@@ -8,7 +8,7 @@
 #include <limits>
 #include <utility>
 
-namespace sched_flow::io::uring::nic {
+namespace flow::io::uring::nic {
 
 receive_lease::receive_lease(std::atomic<bool> &held,
                              std::span<std::byte const> bytes) noexcept
@@ -203,4 +203,4 @@ bool receive_area::confirm_detached() noexcept {
   return true;
 }
 
-} // namespace sched_flow::io::uring::nic
+} // namespace flow::io::uring::nic

@@ -72,7 +72,7 @@ this arm.
 The managed fixture has one active flow and 4 KiB aligned arena blocks.
 The raw reference and managed pipeline currently use different useful
 work and queue semantics. The two captures do not establish a performance
-ranking. Set `SCHED_FLOW_IO_WORKLOADS_BINARY` alongside the storage test
+ranking. Set `FLOW_IO_WORKLOADS_BINARY` alongside the storage test
 variables to exercise the hardware-backed managed path.
 
 ## Paired storage profile comparison

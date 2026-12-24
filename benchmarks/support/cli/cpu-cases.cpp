@@ -16,7 +16,7 @@
 
 namespace flow::bench::cli {
 namespace {
-namespace sf = sched_flow;
+namespace sf = flow;
 namespace native = sf::native_detail;
 namespace cpu = sf::cpu;
 namespace memory = sf::memory;

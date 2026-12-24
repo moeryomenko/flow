@@ -9,7 +9,7 @@
 #error The CPU admission ledger must be compiled with exceptions disabled
 #endif
 
-namespace sched_flow::cpu::admission {
+namespace flow::cpu::admission {
 namespace {
 
 constexpr auto max_quantity = std::numeric_limits<quantity>::max();
@@ -865,4 +865,4 @@ void ledger::project_grants_locked(projected_grants &view) const noexcept {
   });
 }
 
-} // namespace sched_flow::cpu::admission
+} // namespace flow::cpu::admission

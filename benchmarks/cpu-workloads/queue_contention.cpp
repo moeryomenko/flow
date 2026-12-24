@@ -21,8 +21,8 @@ namespace {
 using contention_fixture::clock_type;
 using contention_fixture::number;
 using cpu_fixture::unsupported;
-using sched_flow::queue_status;
-namespace ex = sched_flow::native_detail;
+using flow::queue_status;
+namespace ex = flow::native_detail;
 
 struct static_receiver {
   using receiver_concept = ex::receiver_t;
@@ -225,7 +225,7 @@ void run(unsigned producers, unsigned consumers, unsigned capacity,
   if (total > 4'000'000)
     throw std::invalid_argument("operation budget exceeds benchmark bounds");
 
-  sched_flow::bounded_queue<unsigned> queue(capacity);
+  flow::bounded_queue<unsigned> queue(capacity);
 
   std::vector<unsigned> transferred(total);
 

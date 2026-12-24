@@ -16,7 +16,7 @@ target_link_options(
 if(TARGET flow::linux_uring)
   get_target_property(
     net_zcrx_interface flow-linux-uring
-    SCHED_FLOW_URING_HAS_ZCRX
+    FLOW_URING_HAS_ZCRX
   )
   if(net_zcrx_interface)
     add_executable(flow-net-hardware-receive-test hardware_receive.cpp)
@@ -104,7 +104,7 @@ if(TARGET flow::linux_uring)
   target_compile_options(flow-net-direct-test PRIVATE -Wall -Wextra -Wpedantic)
   add_test(NAME flow.net-direct-model COMMAND flow-net-direct-test)
   set_tests_properties(flow.net-direct-model PROPERTIES LABELS unit TIMEOUT 5)
-  if(SCHED_FLOW_TEST_NAMED_URING)
+  if(FLOW_TEST_NAMED_URING)
     add_test(
       NAME flow.net-direct-named
       COMMAND
@@ -152,7 +152,7 @@ set_tests_properties(
   20
 )
 set_tests_properties(flow.net-zero-copy-send PROPERTIES SKIP_RETURN_CODE 77)
-if(SCHED_FLOW_TEST_NAMED_URING)
+if(FLOW_TEST_NAMED_URING)
   add_test(
     NAME flow.net-bundle-cq-budget
     COMMAND
@@ -175,7 +175,7 @@ target_link_libraries(flow-net-public-test PRIVATE flow-linux-net)
 target_compile_definitions(
   flow-net-public-test
   PRIVATE
-  SCHED_FLOW_TEST_BUNDLE_EVENTS
+  FLOW_TEST_BUNDLE_EVENTS
 )
 target_link_libraries(flow-net-public-test PRIVATE PkgConfig::FlowLiburing)
 target_link_options(
@@ -284,7 +284,7 @@ if(TARGET flow::linux_uring)
     "-Devidence_runner=$<TARGET_FILE:flow-ctest-evidence>"
     "-Dproducer_build=${PROJECT_BINARY_DIR}"
     "-Dproducer_libdir=${CMAKE_INSTALL_LIBDIR}"
-    "-Dconsumer_named_uring=${SCHED_FLOW_TEST_NAMED_URING}"
+    "-Dconsumer_named_uring=${FLOW_TEST_NAMED_URING}"
     -Dconsumer_verbose=ON
     -Dconsumer_parallel=2
     "-Dconsumer_source=${CMAKE_CURRENT_SOURCE_DIR}/consumer"
@@ -306,7 +306,7 @@ if(TARGET flow::linux_uring)
     TIMEOUT
     180
   )
-  if(SCHED_FLOW_TEST_NAMED_URING)
+  if(FLOW_TEST_NAMED_URING)
     set_property(
       TEST flow.net-installed-consumer
       APPEND

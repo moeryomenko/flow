@@ -9,9 +9,9 @@
 #include <type_traits>
 #include <utility>
 
-namespace ex = sched_flow::native_detail;
-namespace ext = sched_flow::ext;
-namespace mem = sched_flow::memory;
+namespace ex = flow::native_detail;
+namespace ext = flow::ext;
+namespace mem = flow::memory;
 
 struct counts {
   int allocations{};
@@ -59,10 +59,10 @@ struct join_receiver {
 struct stopped_receiver {
   using receiver_concept = ex::receiver_t;
   int *result;
-  sched_flow::inplace_stop_token token;
+  flow::inplace_stop_token token;
   struct env {
-    sched_flow::inplace_stop_token token;
-    auto query(sched_flow::get_stop_token_t) const noexcept { return token; }
+    flow::inplace_stop_token token;
+    auto query(flow::get_stop_token_t) const noexcept { return token; }
   };
   env get_env() const noexcept { return {token}; }
   void set_value() && noexcept { *result = 1; }
@@ -73,7 +73,7 @@ struct stopped_receiver {
 template <class Scheduler>
 void check_cancel(const Scheduler &scheduler,
                   std::shared_ptr<mem::memory_resource> resource) {
-  sched_flow::inplace_stop_source source;
+  flow::inplace_stop_source source;
   check(source.request_stop());
 
   int result = 0;

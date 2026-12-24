@@ -8,7 +8,7 @@
 #include <flow/memory/worker.hpp>
 #include <span>
 
-namespace sched_flow::memory {
+namespace flow::memory {
 
 enum class adaptive_statistics { disabled, sampled, detailed };
 
@@ -70,4 +70,4 @@ private:
   struct state;
   std::shared_ptr<state> state_;
 };
-} // namespace sched_flow::memory
+} // namespace flow::memory
