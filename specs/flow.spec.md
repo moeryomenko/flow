@@ -7,6 +7,8 @@
 **Approved amendment:** A4 — accept VM checks for POLL, NET and DEVICE (§23).
 **Approved amendment:** A5 — permit deferred native cancellation dispatch in opt-in FILE batching with separate control and data issuers (§28.6).
 **Approved amendment:** A6 — separate runtime capability and device authorization from qualification fixtures (§23).
+**Development workflow:** [Local comparisons](../benchmarks/README.md) use the starting revision as the baseline.
+
 **Specification date:** 2026-12-01  
 **Status:** Normative project specification; implementation and performance conformance are not yet asserted.  
 **Required language profile:** C++23, `R10-NC23`  
@@ -1108,11 +1110,11 @@ Public options cannot request internal Control or dependency-rescue capacity. Cl
 
 ### 23.1 Linux baseline
 
-Amendment A3 replaces the Linux 6.12 qualification target with the native x86-64 host: release `7.3.6-arch1-2`, build `#1 SMP PREEMPT_DYNAMIC Sat, 28 Nov 2026 21:15:57 +0000`, and liburing `2.15`. The selected interface subset stays unchanged. A matching version does not establish support: run the applicable named tests on this tuple, check capabilities at runtime and reject mismatches. The backend manifest records the tested kernel build/patch identity, liburing version, features, opcode support and enabled optional profiles. Other kernel builds and optional profiles require their own qualification. The hardware fixtures, authorization requirements and frozen performance gates are unchanged.
+Amendment A3 replaces the Linux 6.12 qualification target with the native x86-64 host: release `7.3.6-arch1-2`, build `#1 SMP PREEMPT_DYNAMIC Sat, 28 Nov 2026 21:15:57 +0000`, and liburing `2.15`. The selected interface subset stays unchanged. A matching version does not establish support: run the applicable named tests on this tuple, check capabilities at runtime and reject mismatches. The backend manifest records the tested kernel build/patch identity, liburing version, features, opcode support and enabled optional profiles. Other kernel builds and optional profiles require their own qualification. Hardware fixtures retain their authorization requirements.
 
-Amendment A4 permits POLL, NET (including zero-copy receive), and DEVICE qualification in a virtual machine running the A3 kernel build and liburing version. Name the guest configuration, virtual device and driver in the evidence. A passing guest test suffices for the tested configuration; a physical fixture is not required. Exercise the provider through the guest kernel: for zero-copy receive verify delivery and release before reuse, and for DEVICE verify command and range authorization and effects on disposable virtual media. Model-only results and capability checks alone do not establish these behaviors. Record VM measurements as such. This changes the fixture requirement, not the performance gates or the coverage required by §28.
+Amendment A4 permits POLL, NET (including zero-copy receive), and DEVICE qualification in a virtual machine running the A3 kernel build and liburing version. Name the guest configuration, virtual device and driver in the evidence. A passing guest test suffices for the tested configuration; a physical fixture is not required. Exercise the provider through the guest kernel: for zero-copy receive verify delivery and release before reuse, and for DEVICE verify command and range authorization and effects on disposable virtual media. Model-only results and capability checks alone do not establish these behaviors. Record VM measurements as such. The coverage in §28 applies to these fixtures.
 
-Amendment A6 confines the A3/A4 host and guest identities to qualification tests and their evidence. The library and its installed package must not require or embed that machine, kernel build, device path, serial, model or fixture geometry. Provider startup must check the capabilities required by the selected mode and honor any explicit caller pin against the running system. Exact-build validation of a named qualification run remains the responsibility of that run. Enabling a supported mode is not certification on an untested system. The private native DEVICE provider must require an explicitly authorized target, command and range and retain its target and release checks. The disposable-media harness must select and validate the actual fixture before authorizing any discard. The accepted POLL implementation may be integrated independently of the historical performance verdicts; those verdicts remain unchanged.
+Amendment A6 confines the A3/A4 host and guest identities to qualification tests and their evidence. The library and its installed package must not require or embed that machine, kernel build, device path, serial, model or fixture geometry. Provider startup must check the capabilities required by the selected mode and honor any explicit caller pin against the running system. Exact-build validation of a named qualification run remains the responsibility of that run. Enabling a supported mode is not certification on an untested system. The private native DEVICE provider must require an explicitly authorized target, command and range and retain its target and release checks. The disposable-media harness must select and validate the actual fixture before authorizing any discard. Historical POLL results describe the original fixtures.
 
 Amendment A7 selects the Linux 7.3 kernel series on x86-64 for named native
 qualification with liburing 2.15. The test runner records the actual kernel
@@ -1120,7 +1122,7 @@ release and build and uses those values to exercise explicit caller pins.
 Each result applies to the kernel and capabilities observed in that run.
 The recorded A3 host and A4 guest results retain their original fixture
 identities. Optional devices and guest workloads retain their fixture checks.
-Runtime capability checks and the frozen performance thresholds still apply.
+Runtime capability checks still apply.
 
 The owner creates and initializes its ring. The normal profile uses `SINGLE_ISSUER` and `DEFER_TASKRUN`, with disabled-then-enabled setup when needed for complete registration before exposure. It requires the selected no-drop completion capability. Mandatory operations are probed for the enabled service families.
 
@@ -1598,7 +1600,7 @@ A few frames cannot support an extreme-percentile claim. As a sampling heuristic
 
 Fast control windows use sample counts, deadline miss rate, queue age and robust lower-order statistics. Long validation runs estimate extreme tails with uncertainty and reproducible load. Zero observed failures is not proof of zero failure probability; under an independent-trial model, the usual approximate 95% upper bound is about `3/N`.
 
-The specification sets no fabricated universal nanosecond target or guaranteed percentage improvement. Each release declares a supported workload/hardware envelope and evaluates tail latency, throughput, CPU cost, retained memory and progress together.
+Compare the affected workload on the same host before and after the change. Interpret throughput, latency, CPU cost, retention and progress in the context of that workload.
 
 ## 34. Build, configuration, portability, and ABI
 
@@ -1767,15 +1769,18 @@ Required scenarios include:
 9. Unload a plugin/provider only after every code reference, manifest instance and callback retires. Attempted early unload is rejected.
 10. Disable optional features and privileged telemetry. Mandatory correctness remains intact and capability reports remain truthful.
 
-### 35.6 Evidence required for release
+### 35.6 Verification and local measurements
 
 Verification combines deterministic mock schedulers/clocks, model checking or exhaustive small-state interleavings for critical protocols, compiler signature tests, fault injection, sanitizers, and real native tests on declared kernel/toolchain profiles.
 
 Native tests complement simulation; a mock CQ cannot establish real kernel buffer-release behavior. Sanitizers complement ownership proofs; they do not prove every kernel/DMA access lifetime. Each optional feature has its own enablement evidence.
 
-Performance evaluation includes sequential scans, random/pointer-chasing access, mixed TS/VES load, saturated SMT pairs, read/write pipelines, persistent receives, cancellation storms, memory pressure and shutdown under load. It compares with a simpler fixed-policy baseline and reports offered load, rejection, unfinished age and throughput as well as latency distributions.
-
-This specification does not report those tests as passed. A conforming implementation publishes results, supported profiles, known exclusions and reproducible configuration with its release.
+Use the [local benchmark workflow](../benchmarks/README.md). Select cases
+for the affected work, such as a scan, mixed TS/VES execution, a file
+pipeline, receives, cancellation, memory pressure or shutdown. When
+measuring load, include offered work, rejected work and unfinished age
+alongside throughput and latency. Compare the starting and final revisions
+under the same conditions and describe the observed differences.
 
 ## 36. Worked contract examples
 

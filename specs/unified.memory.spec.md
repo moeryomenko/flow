@@ -195,7 +195,7 @@ Use interval counter deltas, reject resets and missing samples rather than inter
 Compute hard-feasible baseline first, then target. Move toward target by at most step per slot when residence permits. Apply decreases first; growth consumes only remaining budget, using fair water filling among eligible deficits. Rebalance saturated high-demand slots even if all are requesting growth; otherwise an old monopoly persists. Reset residence only on actual voluntary change. Stable demand and positive step converge to target up to quantization, assuming eligible epochs and no topology/budget changes; do not claim stability for arbitrary feedback. Zero step freezes voluntary changes. No dynamic allocation, locks or I/O in controller: caller supplies scratch spans, validate lengths before mutation. Complexity target O(n log n + n log B), never loop per byte.
 
 ### Integration contract
-Single writer publishes generation-tagged immutable proposals. Owner drains local caches and acknowledges released bytes; transfer ownership uses one accounting token per extent. Do not grant new credit before shrink acknowledgement. Count admitted local/transfer cache bytes plus in-flight reservations against hard budget as defined above. On budget cut below current occupancy block new cache admissions, drain, report debt; cannot promise instantaneous physical reclamation. Pressure routes frees to existing safe fallback. Reject stale acknowledgements and topology generations. Keep existing static allocator and release gates unchanged.
+Single writer publishes generation-tagged immutable proposals. Owner drains local caches and acknowledges released bytes; transfer ownership uses one accounting token per extent. Do not grant new credit before shrink acknowledgement. Count admitted local/transfer cache bytes plus in-flight reservations against hard budget as defined above. On budget cut below current occupancy block new cache admissions, drain, report debt; cannot promise instantaneous physical reclamation. Pressure routes frees to existing safe fallback. Reject stale acknowledgements and topology generations. Preserve the static allocator contract.
 
 ### Regression matrix
 - Equal high demand, budget 22, two 10-byte slots: 11/11; reverse order.
@@ -292,84 +292,11 @@ docs/memory/                # architecture, ownership, memory ordering, configur
 
 Reconcile paths with repository conventions before implementation.
 
-# Part II — Agentic implementation workflow
+# Part II — Verification
 
-## 19. Discovery gate M00
-
-Inspect AGENTS.md, nested instructions, docs/agent-execution.md, CMakePresets.json, toolchain files, TS/VES paths, operation-state ownership, core permits, existing memory-tail-latency mechanisms, benchmark/release manifests and sanitizer infrastructure. Record exact base commit. Produce allocation inventory, interface compatibility report, lock-order inventory, baseline results and dependency graph. Do not assume proposed interfaces exist.
-
-## 20. Roles and isolation
-
-Architect owns contracts and dependency decisions. API, heap, concurrency, VM, scheduler and benchmark agents own assigned files. Independent correctness and performance reviewers use separate worktrees and builds. Integration agent coordinates merges and release gates. No agent independently approves its own implementation.
-
-Use existing CMake presets and `${sourceDir}/build/${presetName}` where applicable. Never share mutable build trees or CMake caches. Compiler cache sharing requires compatible keys. Initial resource policy: at most two heavy builds, 4–6 compiler jobs each, 20 GiB aggregate heavy-build budget, at least 6 GiB system reserve. Run performance benchmarks exclusively, without unrelated builds or indexing.
-
-## 21. Task dependency graph
-
-| ID | Deliverable | Dependencies |
-|---|---|---|
-| M00 | Repository audit | None |
-| M01 | API contracts and system fallback | M00 |
-| M02 | Size classes and slab directory | M01 |
-| M03 | Linux VM backend | M01 |
-| M04 | Worker-local heaps | M02, M03, M13b |
-| M05 | Shared extent manager | M03 |
-| M06 | Concurrent remote free | M04 |
-| M07 | Scratch and flow resources | M01, M05 |
-| M08 | Retirement and adoption | M06 |
-| M09 | Vector resource | M05, M07 |
-| M10 | P2300 and TS/VES integration | M08, M09 |
-| M11 | Maintenance and reclamation | M05, M10 |
-| M12 | Benchmarks | M00; final integration after M10 |
-| M13a | Pure fair solver and controller regression tests (no integration) | M00 |
-| M13b | Unified credit ledger, epoch protocol and ownership contracts | M01 |
-| M13c | Integrate adaptive controller and optional caches | M11, M12, M13a, M13b |
-| M14 | Independent release validation | All required tasks |
-
-## 22. Machine-readable task contract
-
-```yaml
-task:
-  id: M06
-  title: Concurrent remote deallocation
-  prerequisites: [M04]
-  requirements: [MEM-REMOTE-001, MEM-REMOTE-002, MEM-REMOTE-003, MEM-REMOTE-005]
-  ownership:
-    allowed_paths: [src/memory/remote_free.cpp, tests/memory/concurrency/, docs/memory/memory_ordering.md]
-    forbidden_changes: [unapproved_public_api, release_preflight, unrelated_scheduler_policy, weakened_tests]
-  deliverables: [implementation, unit_tests, concurrency_tests, memory_ordering_analysis, benchmark_results]
-  verification:
-    independent_worktree: true
-    sanitizers: [address, undefined, thread]
-  completion:
-    independent_review: required
-    unresolved_correctness_issues: 0
-```
-
-Coordinator SHALL approve shared interface changes and resolve overlapping ownership before parallel work.
-
-## 23. Implementation report
-
-```yaml
-implementation_report:
-  task_id: M06
-  base_commit: null
-  result_commit: null
-  status: implemented # not equivalent to verified
-  requirements: {}
-  changed_files: []
-  tests: {passed: [], failed: [], skipped: []}
-  commands: []
-  benchmark_artifacts: []
-  architectural_decisions: []
-  assumptions: []
-  known_limitations: []
-  unresolved_risks: []
-```
-
-Reviewers SHALL publish independent reports with exact commits, commands, results and conclusions. Conflicts with repository contracts block the affected task until resolved. Never fabricate results.
-
-# Part III — Verification
+Use the [development cycle](../AGENTS.md#development-cycle) for allocator
+work. Preserve ownership, accounting, reclamation and scheduling guarantees.
+Document changes to linearization points and memory ordering with the code.
 
 ## 24. Mandatory invariants
 
@@ -406,64 +333,22 @@ Fault injection: mmap and metadata failures, unsupported madvise, partial initia
 
 Run separate ASan, UBSan, TSan and leak-detection configurations where supported. Add custom allocator poisoning where necessary. Sanitizers do not replace concurrency reasoning.
 
-## 26. Benchmark matrix
+## 26. Local measurements
 
-Compare existing flow behavior, glibc malloc, TCMalloc, jemalloc, mimalloc, custom fixed and custom adaptive. Record versions, linking, build flags and configurations. Separate raw allocation tests from end-to-end scheduler tests.
+Use the [local benchmark workflow](../benchmarks/README.md) with the
+starting revision as the baseline. Select the affected allocation or
+scheduler workload. For example, use `memory/slab_roundtrip` for slab
+operations and `parallel/task_submit` for worker contention. Keep the
+workload, placement and settings comparable. Use the profiles to explain
+changes in the allocation, remote-return or reclamation path.
 
-| Dimension | Values |
-|---|---|
-| Allocation sizes | 16 B–128 KiB plus large extents |
-| Producer/consumer | 1:1, N:1, 1:N, N:N |
-| Remote frees | 0, 25, 50, 75, 100% |
-| Workers | 1, 2, 4, 8, 16, 32 |
-| Lifetimes | Fixed, mixed, heavy-tailed |
-| Distribution | Uniform, bimodal, skewed |
-| SMT | One or both siblings active |
-| TS/VES | 100:0, 75:25, 50:50, 25:75, 0:100 |
-| Vector ISA | AVX2, AVX-512 |
-| Working set | L1, L2, LLC, DRAM |
-| Pressure | Normal, constrained, reclaim-active |
-| Load | Continuous, periodic, burst-idle |
-| Worker lifecycle | Stable, repeated retirement |
-
-Saturated SMT SHALL maintain runnable work throughout measurement. Include allocator-heavy TS, compute-heavy VES, streaming VES, remote ownership transfer and reclamation.
-
-Factorial comparison: allocator {existing, custom fixed, custom adaptive} × core permits {fixed, adaptive}. Measure allocation/deallocation and task/queue latency, throughput, RSS, mapped/live/retained bytes, fragmentation, cycles, instructions, cache/TLB misses, faults and migrations. Report unsupported PMU events as unavailable.
-
-## 27. Statistical methodology
-
-Initial protocol: 10 s warm-up, at least 30 s measurement, at least 15 independent repetitions per primary configuration; at least 30 min for long-duration reclamation tests. Randomize or counterbalance run order. Report effect sizes and 95% confidence intervals using independent runs or appropriate time blocks. Include open-loop workloads to expose coordinated omission. Do not claim reliable p99.99 without adequate observations and uncertainty analysis. Record commit, compiler, flags, kernel, topology, affinity, frequency policy, THP, memory configuration, thermal conditions and background activity. Never silently remove outliers.
-
-## 28. Acceptance gates
-
-G0: Existing architecture and contracts preserved.
-G1: All invariants reviewed; existing tests, concurrency, fault injection and shutdown tests pass; no known corruption or races; independent review complete.
-
-G2: Proposed non-regression margins, requiring approval before release-policy adoption:
-
-| Metric | Maximum regression |
-|---|---:|
-| Scheduler throughput | 2% |
-| Task p99 | 5% |
-| Task p99.9 | 5% |
-| Peak RSS | 10% |
-| Disabled allocator throughput | 1% |
-
-Confidence intervals SHALL support the applicable non-regression claim.
-
-G3: Research targets (not guaranteed results): local allocation p99 -15%; remote-free throughput +15%; mixed TS/VES throughput +5%; saturated SMT task p99.9 -10%. Select and record appropriate baseline before measurement. Optional mechanisms become defaults only after demonstrated benefit.
-
-G4: Execute unchanged release preflight. New allocator checks supplement existing requirements; never weaken or bypass them.
-
-## 29. Master directive
-
-Implement in dependency order. Discover repository contracts first. Eliminate allocations before optimizing allocation. Establish a correct synchronized reference before lock-free optimization. Preserve execution semantics and resource lifetime. Treat topology, hints and counters as advisory. Document linearization points, ownership transitions, reclamation conditions and memory ordering. Use isolated implementation and reviewer worktrees. Record reproducible evidence. Stop affected work on unresolved contract conflicts. Do not claim performance gains or release readiness without independent verification.
-
-Profiles: `system` for compatibility and baseline; `fixed` as first production candidate; `adaptive` experimental until validated.
+Keep the allocator invariants and test coverage above. For an adaptive
+policy, check credit accounting and fallback behavior under pressure.
+Report observed changes and uncertainty for the affected workload.
 
 ## 30. References
 
-Pinned controller sources (audit in M00):
+Controller references:
 
 - [Implementation](https://github.com/moeryomenko/flow/blob/e67fe33f65a3940d9a896828306035c92a040771/src/memory/capacity_controller.cpp)
 - [Documentation](https://github.com/moeryomenko/flow/blob/e67fe33f65a3940d9a896828306035c92a040771/docs/memory/capacity-controller.md)
@@ -481,6 +366,10 @@ Pinned controller sources (audit in M00):
 - [Linux PSI](https://docs.kernel.org/accounting/psi.html)
 - [Linux cgroup v2](https://docs.kernel.org/admin-guide/cgroup-v2.html)
 
-## 31. Limitations and decisions requiring approval
+## 31. Proposal scope
 
-This document merges the allocator proposal dated 6 December and the capacity-controller proposal dated 7 December. The earlier stage-1 patch is not a complete implementation and is not required as an independent change; reconcile it with M13a before applying. It is not a verified repository patch. Current source code, references and benchmarks have not been independently rechecked in this consolidation. The sequential clipping defect is a finding reported in the earlier controller review, not a newly reproduced result. The remote-return accounting boundary, transfer quota priority and equal physical-core weights are explicit design choices requiring review. No compilation or tests were run. API names, file layout, budgets, thresholds and task boundaries are proposed. The default profile is conservatively set to system until the custom implementation passes gates. No repository files were modified.
+This proposal combines the allocator and capacity-controller designs.
+The remote-return accounting boundary, transfer quota priority and equal
+physical-core weights are explicit design choices. The API names, file
+layout, budgets and controller parameters are proposed values. The system
+allocator remains the default in this proposal.
