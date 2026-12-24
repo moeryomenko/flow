@@ -7,6 +7,7 @@
 #include <iostream>
 
 namespace sched_flow_test::hosted {
+
 void observe(bool condition, std::source_location where) {
   boost::ut::expect(condition, where);
 }
@@ -28,7 +29,9 @@ void observe_count(std::size_t actual, std::size_t expected,
 int main() try {
   using namespace boost::ut;
   using namespace sched_flow_test::hosted;
+
   "inline completes in start"_test = inline_completes_in_start;
+
   "manual context limits work and controls its clock"_test =
       manual_limits_and_clock;
   "manual context closes and reports timer overflow"_test =
@@ -46,5 +49,6 @@ int main() try {
   return cfg<override>.run();
 } catch (const std::exception &error) {
   std::cerr << "hosted test failed: " << error.what() << '\n';
+
   return EXIT_FAILURE;
 }

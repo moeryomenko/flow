@@ -4,6 +4,7 @@
 #include <cstdlib>
 
 namespace sched_flow_test::hosted {
+
 void observe(bool condition, std::source_location where) {
   if (!condition) {
     std::fprintf(stderr, "%s:%u hosted assertion failed\n", where.file_name(),

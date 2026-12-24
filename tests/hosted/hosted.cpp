@@ -330,6 +330,7 @@ void loop_finishes_before_run_and_drains_reentrant_work() {
 
   throwing_capture capture;
   bool capture_failed = false;
+
   try {
     [[maybe_unused]] auto unstarted = ex::connect(offer, capture);
   } catch (const capture_failure &) {
@@ -448,6 +449,7 @@ void loop_wakes_and_publishes_multiple_producers() {
   driver.join();
 
   observe_result(observed_wakeup, 1);
+
   for (const auto *batch : {&first, &second}) {
     for (const auto &work : *batch) {
       observe_result(work.result, 1);
