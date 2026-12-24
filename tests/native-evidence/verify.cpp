@@ -14,6 +14,7 @@
 
 namespace flow::test_evidence {
 namespace {
+
 using json = nlohmann::ordered_json;
 namespace fs = std::filesystem;
 
@@ -74,6 +75,7 @@ json verify_impl(const fs::path &output, unsigned depth) {
   auto children = expected.at("children").get<std::set<std::string>>();
 
   std::set<std::string> registered;
+
   try {
     const auto registrations =
         json::parse(read(output / "registered.log")).at("tests");
@@ -102,6 +104,7 @@ json verify_impl(const fs::path &output, unsigned depth) {
   pugi::xml_document doc;
 
   std::vector<pugi::xml_node> results;
+
   try {
     const auto xml = read(output / "results.xml");
 
