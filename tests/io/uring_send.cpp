@@ -1,16 +1,18 @@
 #include "send/requests.hpp"
 
+#include <boost/ut.hpp>
+
 #include <cerrno>
 #include <cstdio>
-#include <cstdlib>
+#include <exception>
 
 namespace {
 using namespace sched_flow::io::uring;
 
 void check(bool value, char const *message) {
+  boost::ut::expect(value) << message;
   if (!value) {
-    std::fprintf(stderr, "%s\n", message);
-    std::abort();
+    boost::ut::expect(boost::ut::fatal(false));
   }
 }
 
@@ -75,8 +77,17 @@ void error_and_cancel() {
 }
 } // namespace
 
-int main() {
-  suffixes_and_independent_barriers();
-
-  error_and_cancel();
+int main() try {
+  using namespace boost::ut;
+  "suffixes retain independent order and memory barriers"_test =
+      &suffixes_and_independent_barriers;
+  "errors and cancellation preserve notification obligations"_test =
+      &error_and_cancel;
+  return cfg<override>.run();
+} catch (std::exception const &error) {
+  std::fprintf(stderr, "send model test failed: %s\n", error.what());
+  return 1;
+} catch (...) {
+  std::fputs("send model test failed: unknown exception\n", stderr);
+  return 1;
 }
