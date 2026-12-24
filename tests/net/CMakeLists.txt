@@ -1,5 +1,6 @@
 add_executable(flow-net-test sockets.cpp)
 target_link_libraries(flow-net-test PRIVATE flow-linux-net)
+target_include_directories(flow-net-test SYSTEM PRIVATE "${BOOST_UT_INCLUDE_DIR}")
 target_link_options(flow-net-test PRIVATE
   "LINKER:--wrap=getsockname" "LINKER:--wrap=close" "LINKER:--wrap=io_uring_submit"
   "LINKER:--wrap=io_uring_peek_batch_cqe"

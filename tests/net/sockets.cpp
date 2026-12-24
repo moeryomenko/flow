@@ -1,5 +1,7 @@
 #include "sockets.hpp"
 
+#include <boost/ut.hpp>
+
 #include <fcntl.h>
 #include <unistd.h>
 
@@ -122,10 +124,21 @@ using namespace std::chrono_literals;
 
 constexpr auto loopback = ipv4_address{{127, 0, 0, 1}};
 
-void check(bool condition, const char *message) {
+// Fixture, teardown and completion guards must not throw across callbacks.
+void check(bool condition, const char *message) noexcept {
   if (!condition) {
     std::fprintf(stderr, "%s\n", message);
     std::abort();
+  }
+}
+
+// Do not run later scenarios on a shared ring after a failed assertion.
+bool scenario_failed{};
+void verify(bool condition, const char *message) {
+  boost::ut::expect(condition) << message;
+  if (!condition) {
+    scenario_failed = true;
+    boost::ut::expect(boost::ut::fatal(false));
   }
 }
 
@@ -227,38 +240,38 @@ void bundle_cq_budget(io::uring::baseline_pin pin) {
     fixture f{{.entries = 8, .commands = 128, .budgets = {}, .cq_entries = 8}};
 
     const auto ordinary_only = f.ring.start_development_probe(false, true);
-    check(ordinary_only && !ordinary_only->bundles,
-          "bundle selected without reserving continuation CQ credits");
+    verify(ordinary_only && !ordinary_only->bundles,
+           "bundle selected without reserving continuation CQ credits");
   }
   {
     fixture f{{.entries = 8, .commands = 128, .budgets = {}, .cq_entries = 16}};
 
     const auto funded = f.ring.start_development_probe(false, true);
-    check(funded && funded->bundles,
-          "named host rejected a ring with enough bundle completion credits");
+    verify(funded && funded->bundles,
+           "named host rejected a ring with enough bundle completion credits");
   }
   {
     fixture f;
 
     const auto incompatible = f.ring.start_development_probe(true, true);
-    check(incompatible && !incompatible->bundles,
-          "bundle selected together with SEND_ZC");
+    verify(incompatible && !incompatible->bundles,
+           "bundle selected together with SEND_ZC");
   }
   {
     fixture f{
         {.entries = 8, .commands = 128, .budgets = {}, .cq_entries = 512}};
 
     const auto ordinary_only = f.ring.start(pin, true);
-    check(ordinary_only && !ordinary_only->bundles,
-          "segmented bundle exceeded the available CQ credits");
+    verify(ordinary_only && !ordinary_only->bundles,
+           "segmented bundle exceeded the available CQ credits");
   }
   {
     fixture f{
         {.entries = 8, .commands = 128, .budgets = {}, .cq_entries = 1024}};
 
     const auto funded = f.ring.start(pin, true);
-    check(funded && funded->bundles && f.ring.send_bundle_capacity() == 512,
-          "named host did not fund a bounded segmented bundle");
+    verify(funded && funded->bundles && f.ring.send_bundle_capacity() == 512,
+           "named host did not fund a bounded segmented bundle");
   }
 }
 
@@ -273,8 +286,8 @@ void tcp_ordering_and_half_close(fixture &f, bool prefer_zero_copy = false) {
   f.drive([&] { return accepted.has_value(); });
   auto peer = std::move(result_of<accepted_socket>(accepted));
 
-  check(peer.peer == f.run<endpoint>(local_endpoint(client)),
-        "accepted peer metadata differed from the client endpoint");
+  verify(peer.peer == f.run<endpoint>(local_endpoint(client)),
+         "accepted peer metadata differed from the client endpoint");
   f.close_socket(listener);
 
   const std::array first{std::byte{1}, std::byte{2}, std::byte{3},
@@ -289,42 +302,43 @@ void tcp_ordering_and_half_close(fixture &f, bool prefer_zero_copy = false) {
   f.post(send_some(client, next), second);
   f.post(shutdown_send(client), shut);
   const auto late = f.service.post(send_some(client, next), complete, &sent);
-  check(!late && late.error().code == std::errc::broken_pipe,
-        "pending shutdown allowed a later useful send");
+  verify(!late && late.error().code == std::errc::broken_pipe,
+         "pending shutdown allowed a later useful send");
 
   f.post(receive_exactly(peer.socket, bytes), received);
   f.drive([&] { return sent && second && shut && received; });
   result_of<std::monostate>(shut);
 
-  check(result_of<io::transfer_result>(sent).bytes == first.size() &&
-            result_of<io::transfer_result>(second).bytes == next.size() &&
-            result_of<io::transfer_result>(received).bytes == bytes.size() &&
-            std::ranges::equal(first, std::span{bytes}.first<6>()) &&
-            std::ranges::equal(next, std::span{bytes}.last<2>()),
-        "a suffix was replayed, interleaved or overtaken by shutdown");
+  verify(result_of<io::transfer_result>(sent).bytes == first.size() &&
+             result_of<io::transfer_result>(second).bytes == next.size() &&
+             result_of<io::transfer_result>(received).bytes == bytes.size() &&
+             std::ranges::equal(first, std::span{bytes}.first<6>()) &&
+             std::ranges::equal(next, std::span{bytes}.last<2>()),
+         "a suffix was replayed, interleaved or overtaken by shutdown");
   auto end = f.run<io::transfer_result>(receive_some(peer.socket, bytes));
 
-  check(end.bytes == 0 && end.end == io::end_condition::end_of_stream,
-        "peer did not observe TCP EOF after ordered shutdown");
+  verify(end.bytes == 0 && end.end == io::end_condition::end_of_stream,
+         "peer did not observe TCP EOF after ordered shutdown");
 
-  check(f.run<io::transfer_result>(send_some(peer.socket, next)).bytes ==
-            next.size(),
-        "peer could not send back after TCP half-close");
+  verify(f.run<io::transfer_result>(send_some(peer.socket, next)).bytes ==
+             next.size(),
+         "peer could not send back after TCP half-close");
   auto short_read = f.run<io::transfer_result>(receive_some(client, bytes));
-  check(short_read.bytes == next.size() &&
-            short_read.end == io::end_condition::none &&
-            std::ranges::equal(next, std::span{bytes}.first<2>()),
-        "positive short receive inferred EOF or lost bytes");
-  check(f.run<io::transfer_result>(send_some(peer.socket, next)).bytes ==
-            next.size(),
-        "short exact-read test could not write a prefix");
+  verify(short_read.bytes == next.size() &&
+             short_read.end == io::end_condition::none &&
+             std::ranges::equal(next, std::span{bytes}.first<2>()),
+         "positive short receive inferred EOF or lost bytes");
+  verify(f.run<io::transfer_result>(send_some(peer.socket, next)).bytes ==
+             next.size(),
+         "short exact-read test could not write a prefix");
   f.run<std::monostate>(shutdown_send(peer.socket));
   auto incomplete = f.run<io::io_error>(receive_exactly(client, bytes));
 
-  check(incomplete.code == io::make_error_code(io::file_errc::unexpected_eof) &&
-            incomplete.confirmed_bytes == next.size() &&
-            incomplete.effects == io::effect_state::confirmed_prefix,
-        "receive_exactly dropped the prefix or succeeded on EOF");
+  verify(incomplete.code ==
+                 io::make_error_code(io::file_errc::unexpected_eof) &&
+             incomplete.confirmed_bytes == next.size() &&
+             incomplete.effects == io::effect_state::confirmed_prefix,
+         "receive_exactly dropped the prefix or succeeded on EOF");
 }
 
 void tcp_owned_zero_copy(fixture &f) {
@@ -358,13 +372,13 @@ void tcp_owned_zero_copy(fixture &f) {
   std::optional<outcome> sent, received;
   f.post(send_owned(client, std::move(lease), {}, true), sent);
 
-  check(!slot.idle(), "queued TCP send released its payload lease");
+  verify(!slot.idle(), "queued TCP send released its payload lease");
 
   f.post(receive_exactly(peer.socket, bytes), received);
   f.drive([&] { return sent && received; });
-  check(result_of<io::transfer_result>(sent).bytes == 1 && slot.idle() &&
-            bytes[0] == std::byte{0x42},
-        "TCP owned send lost bytes or retained its lease beyond completion");
+  verify(result_of<io::transfer_result>(sent).bytes == 1 && slot.idle() &&
+             bytes[0] == std::byte{0x42},
+         "TCP owned send lost bytes or retained its lease beyond completion");
 
   f.close_socket(client);
   f.close_socket(peer.socket);
@@ -377,12 +391,12 @@ void failed_connect(fixture &f) {
   const auto target = f.run<endpoint>(local_endpoint(bound));
   const auto error = f.run<io::io_error>(connect(socket, target));
 
-  check(error.code == std::errc::connection_refused,
-        "connect did not preserve the refusal");
+  verify(error.code == std::errc::connection_refused,
+         "connect did not preserve the refusal");
 
   std::optional<outcome> ignored;
-  check(!f.service.post(connect(socket, target), complete, &ignored),
-        "failed socket was reused for connect");
+  verify(!f.service.post(connect(socket, target), complete, &ignored),
+         "failed socket was reused for connect");
 }
 
 void datagrams(fixture &f) {
@@ -393,52 +407,53 @@ void datagrams(fixture &f) {
 
   std::array<std::byte, 2> bytes{};
 
-  check(f.run<io::transfer_result>(send_to(sender, {}, destination)).bytes == 0,
-        "empty UDP datagram did not send");
+  verify(f.run<io::transfer_result>(send_to(sender, {}, destination)).bytes ==
+             0,
+         "empty UDP datagram did not send");
   const auto source = f.run<endpoint>(local_endpoint(sender));
   auto empty = f.run<datagram_result>(receive_from(receiver, {}));
 
-  check(empty.copied_bytes == 0 && empty.original_bytes == 0 &&
-            !empty.truncated && empty.peer.port() == source.port() &&
-            empty.peer.ipv4() && *empty.peer.ipv4() == loopback,
-        "empty message was not delivered with peer metadata");
+  verify(empty.copied_bytes == 0 && empty.original_bytes == 0 &&
+             !empty.truncated && empty.peer.port() == source.port() &&
+             empty.peer.ipv4() && *empty.peer.ipv4() == loopback,
+         "empty message was not delivered with peer metadata");
 
   const std::array data{std::byte{1}, std::byte{2}, std::byte{3}, std::byte{4},
                         std::byte{5}};
-  check(f.run<io::transfer_result>(send_to(sender, data, destination)).bytes ==
-            data.size(),
-        "UDP transfer was split by the stream byte limit");
+  verify(f.run<io::transfer_result>(send_to(sender, data, destination)).bytes ==
+             data.size(),
+         "UDP transfer was split by the stream byte limit");
   auto partial = f.run<datagram_result>(receive_from(receiver, bytes));
-  check(partial.copied_bytes == bytes.size() &&
-            partial.original_bytes == data.size() && partial.truncated &&
-            std::ranges::equal(bytes, std::span{data}.first<2>()),
-        "UDP truncation did not retain the copied and original sizes");
+  verify(partial.copied_bytes == bytes.size() &&
+             partial.original_bytes == data.size() && partial.truncated &&
+             std::ranges::equal(bytes, std::span{data}.first<2>()),
+         "UDP truncation did not retain the copied and original sizes");
 
   std::array<std::byte, 65536> oversized{};
 
   std::optional<outcome> rejected;
   const auto posted = f.service.post(send_to(sender, oversized, destination),
                                      complete, &rejected);
-  check(!posted && posted.error().code == std::errc::message_size &&
-            posted.error().effects == io::effect_state::none && !rejected,
-        "oversized UDP message was accepted or partially sent");
+  verify(!posted && posted.error().code == std::errc::message_size &&
+             posted.error().effects == io::effect_state::none && !rejected,
+         "oversized UDP message was accepted or partially sent");
 }
 
 void sigpipe_and_close(fixture &f) {
   std::array<int, 2> descriptors{-1, -1};
-  check(::socketpair(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC | SOCK_NONBLOCK, 0,
-                     descriptors.data()) == 0,
-        "could not create process-owned socketpair");
+  verify(::socketpair(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC | SOCK_NONBLOCK, 0,
+                      descriptors.data()) == 0,
+         "could not create process-owned socketpair");
   auto socket = f.run<socket_handle>(adopt_stream(descriptors[0]));
-  check(::close(descriptors[1]) == 0, "could not close socketpair peer");
+  verify(::close(descriptors[1]) == 0, "could not close socketpair peer");
 
   const std::array data{std::byte{1}};
   const auto failure = f.run<io::io_error>(send_some(socket, data));
   f.close_socket(socket);
-  check(failure.code == std::errc::broken_pipe &&
-            failure.confirmed_bytes == 0 &&
-            ::fcntl(descriptors[0], F_GETFD) == -1 && errno == EBADF,
-        "broken send did not report EPIPE or close the descriptor");
+  verify(failure.code == std::errc::broken_pipe &&
+             failure.confirmed_bytes == 0 &&
+             ::fcntl(descriptors[0], F_GETFD) == -1 && errno == EBADF,
+         "broken send did not report EPIPE or close the descriptor");
 }
 
 void accept_and_cancel_cleanup(fixture &f) {
@@ -448,10 +463,10 @@ void accept_and_cancel_cleanup(fixture &f) {
   std::optional<outcome> abandoned;
   const auto id = f.post(accept(listener), abandoned);
   f.turn(); // Submit the one-shot accept.
-  check(!abandoned && f.service.cancel(id), "posted accept was not stopped");
+  verify(!abandoned && f.service.cancel(id), "posted accept was not stopped");
   f.drive([&] { return abandoned.has_value(); });
-  check(result_of<io::io_error>(abandoned).stop == io::stop_reason::requested,
-        "committed accept did not retire cancellation");
+  verify(result_of<io::io_error>(abandoned).stop == io::stop_reason::requested,
+         "committed accept did not retire cancellation");
 
   auto client = f.run<socket_handle>(make_tcp_socket(address_family::ipv4));
   f.run<std::monostate>(connect(client, target));
@@ -464,19 +479,20 @@ void accept_and_cancel_cleanup(fixture &f) {
   const auto before = open_descriptors();
   {
     auto adopted = f.run<accepted_socket>(accept(listener));
-    check(adopted.peer.port() == f.run<endpoint>(local_endpoint(client)).port(),
-          "cancelled accept consumed the next connection");
+    verify(adopted.peer.port() ==
+               f.run<endpoint>(local_endpoint(client)).port(),
+           "cancelled accept consumed the next connection");
 
-    check(open_descriptors() == before + 1,
-          "accept did not adopt exactly one descriptor");
+    verify(open_descriptors() == before + 1,
+           "accept did not adopt exactly one descriptor");
   }
 
-  check(open_descriptors() == before, "accepted descriptor was leaked");
+  verify(open_descriptors() == before, "accepted descriptor was leaked");
 
   std::array<std::byte, 1> bytes{};
-  check(f.run<io::transfer_result>(receive_some(client, bytes)).end ==
-            io::end_condition::end_of_stream,
-        "dropping an accepted handle leaked its connection");
+  verify(f.run<io::transfer_result>(receive_some(client, bytes)).end ==
+             io::end_condition::end_of_stream,
+         "dropping an accepted handle leaked its connection");
 
   std::optional<outcome> pending;
 
@@ -488,19 +504,19 @@ void accept_and_cancel_cleanup(fixture &f) {
   close_waiter close{listener, complete, &closed};
   close.start();
 
-  check(!closed, "listener closed before the accept retired");
+  verify(!closed, "listener closed before the accept retired");
   f.drive([&] { return pending && closed; });
   result_of<std::monostate>(closed);
 
-  check(result_of<io::io_error>(pending).stop == io::stop_reason::shutdown,
-        "outstanding accept or listener close did not retire successfully");
+  verify(result_of<io::io_error>(pending).stop == io::stop_reason::shutdown,
+         "outstanding accept or listener close did not retire successfully");
 }
 
 void receive_lane_and_deadline(fixture &f) {
   std::array<int, 2> descriptors{-1, -1};
-  check(::socketpair(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC | SOCK_NONBLOCK, 0,
-                     descriptors.data()) == 0,
-        "could not create process-owned socketpair");
+  verify(::socketpair(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC | SOCK_NONBLOCK, 0,
+                      descriptors.data()) == 0,
+         "could not create process-owned socketpair");
   auto receiver = f.run<socket_handle>(adopt_stream(descriptors[0]));
   auto sender = f.run<socket_handle>(adopt_stream(descriptors[1]));
 
@@ -508,9 +524,9 @@ void receive_lane_and_deadline(fixture &f) {
 
   std::optional<outcome> pending, extra;
   auto id = f.post(receive_some(receiver, bytes), pending);
-  check(!f.service.claim_receive_lane(receiver),
-        "receive stream claimed a busy lane");
-  check(f.service.cancel(id), "queued receive could not be stopped");
+  verify(!f.service.claim_receive_lane(receiver),
+         "receive stream claimed a busy lane");
+  verify(f.service.cancel(id), "queued receive could not be stopped");
   f.drive([&] { return pending.has_value(); });
   result_of<stopped>(pending);
 
@@ -518,19 +534,19 @@ void receive_lane_and_deadline(fixture &f) {
     auto lane = f.service.claim_receive_lane(receiver).value();
     const auto raw =
         f.service.post(receive_some(receiver, bytes), complete, &extra);
-    check(!raw && raw.error().code == std::errc::device_or_resource_busy,
-          "raw receive entered a claimed stream lane");
+    verify(!raw && raw.error().code == std::errc::device_or_resource_busy,
+           "raw receive entered a claimed stream lane");
 
     pending.reset();
     f.post(receive_some(lane, bytes, io::uring::clock::now()), pending);
     f.drive([&] { return pending.has_value(); });
     const auto &expired = result_of<io::io_error>(pending);
 
-    check(expired.code == std::errc::timed_out &&
-              expired.stop == io::stop_reason::deadline &&
-              expired.effects == io::effect_state::none &&
-              expired.identity.native_id == 0,
-          "expired receive committed a native request");
+    verify(expired.code == std::errc::timed_out &&
+               expired.stop == io::stop_reason::deadline &&
+               expired.effects == io::effect_state::none &&
+               expired.identity.native_id == 0,
+           "expired receive committed a native request");
 
     const std::array data{std::byte{1}};
 
@@ -539,13 +555,13 @@ void receive_lane_and_deadline(fixture &f) {
     f.turn(); // A receive has to wait on this empty direction.
     f.run<io::transfer_result>(send_some(sender, data));
     f.drive([&] { return pending.has_value(); });
-    check(result_of<io::transfer_result>(pending).bytes == data.size() &&
-              bytes[0] == data[0],
-          "receive readiness did not preserve the queued request");
+    verify(result_of<io::transfer_result>(pending).bytes == data.size() &&
+               bytes[0] == data[0],
+           "receive readiness did not preserve the queued request");
   }
 
-  check(!f.service.post(receive_some(receiver, bytes), complete, &extra),
-        "dropping a stream claim silently restored raw receive");
+  verify(!f.service.post(receive_some(receiver, bytes), complete, &extra),
+         "dropping a stream claim silently restored raw receive");
 }
 void receive_pressure_preserves_send_credit(fixture &f) {
   std::array<socket_handle, 3> receivers, senders;
@@ -557,9 +573,9 @@ void receive_pressure_preserves_send_credit(fixture &f) {
   std::array<io::request_identity, 3> ids{};
   for (std::size_t i = 0; i != receivers.size(); ++i) {
     std::array<int, 2> pair{-1, -1};
-    check(::socketpair(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC | SOCK_NONBLOCK, 0,
-                       pair.data()) == 0,
-          "could not create sockets for receive credit test");
+    verify(::socketpair(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC | SOCK_NONBLOCK, 0,
+                        pair.data()) == 0,
+           "could not create sockets for receive credit test");
     receivers[i] = f.run<socket_handle>(adopt_stream(pair[0]));
     senders[i] = f.run<socket_handle>(adopt_stream(pair[1]));
     ids[i] = f.post(receive_some(receivers[i], bytes[i]), received[i]);
@@ -583,15 +599,15 @@ void receive_pressure_preserves_send_credit(fixture &f) {
   std::optional<outcome> sent;
   f.post(send_owned(senders[0], std::move(lease)), sent);
 
-  check(!slot.idle(), "queued send did not retain its payload lease");
+  verify(!slot.idle(), "queued send did not retain its payload lease");
 
   f.drive([&] { return received[0] && sent; });
-  check(result_of<io::transfer_result>(sent).bytes == 1 && slot.idle() &&
-            bytes[0][0] == std::byte{1},
-        "receive pressure blocked send or its payload lease was not retired");
+  verify(result_of<io::transfer_result>(sent).bytes == 1 && slot.idle() &&
+             bytes[0][0] == std::byte{1},
+         "receive pressure blocked send or its payload lease was not retired");
 
   for (std::size_t i = 1; i != ids.size(); ++i)
-    check(f.service.cancel(ids[i]), "pending receive did not accept stop");
+    verify(f.service.cancel(ids[i]), "pending receive did not accept stop");
 
   f.drive([&] { return received[1] && received[2]; });
 }
@@ -634,17 +650,20 @@ void held_metadata_preserves_progress_and_close(fixture &f) {
   result_of<std::monostate>(second);
 
   f.close_socket(inspected);
-  check(::fcntl(fd, F_GETFD) == -1 && errno == EBADF &&
-            close_calls.load(std::memory_order_relaxed) == 1,
-        "waiters or a late close repeated descriptor reclamation");
+  verify(::fcntl(fd, F_GETFD) == -1 && errno == EBADF &&
+             close_calls.load(std::memory_order_relaxed) == 1,
+         "waiters or a late close repeated descriptor reclamation");
   tracked_close.store(-1, std::memory_order_relaxed);
 }
 } // namespace
 
 int main(int argc, char **argv) try {
   if (argc == 4 && std::string_view{argv[1]} == "bundle-cq-budget") {
-    bundle_cq_budget({argv[2], argv[3]});
-    return 0;
+    using namespace boost::ut;
+    "bundle completion budget preserves reserve"_test = [&] {
+      bundle_cq_budget({argv[2], argv[3]});
+    };
+    return cfg<override>.run();
   }
 
   std::optional<io::uring::baseline_pin> pin;
@@ -677,37 +696,74 @@ int main(int argc, char **argv) try {
   }
   check(started->development == !pin, "incorrect ring startup provenance");
 
+  using namespace boost::ut;
   if (zero_copy) {
-    tcp_ordering_and_half_close(f, true);
-    tcp_owned_zero_copy(f);
-
+    "zero-copy TCP preserves ordering and half-close"_test = [&] {
+      tcp_ordering_and_half_close(f, true);
+    };
+    if (scenario_failed)
+      return cfg<override>.run();
+    "zero-copy owned send retains its lease"_test = [&] {
+      tcp_owned_zero_copy(f);
+    };
+    if (scenario_failed)
+      return cfg<override>.run();
+    "zero-copy submissions retire promised completions"_test = [&] {
+      if (!started->zero_copy_send) {
+        verify(zero_copy_submissions == 0,
+               "disabled profile submitted SEND_ZC");
+      } else {
+        verify(
+            zero_copy_submissions == 3 && zero_copy_results == 3 &&
+                zero_copy_notifications == promised_notifications,
+            "expected two borrowed suffix requests and one owning request to "
+            "retire all promised CQEs");
+      }
+    };
+    const auto result = cfg<override>.run();
+    if (result != 0)
+      return result;
     if (!started->zero_copy_send) {
-      check(zero_copy_submissions == 0, "disabled profile submitted SEND_ZC");
-
       std::puts("SEND_ZC unavailable; copied TCP fallback passed");
-
       return 77;
     }
-
-    check(zero_copy_submissions == 3 && zero_copy_results == 3 &&
-              zero_copy_notifications == promised_notifications,
-          "expected two borrowed suffix requests and one owning request to "
-          "retire all promised CQEs");
     std::printf("development loopback: %u SEND_ZC results, %u notifications\n",
                 zero_copy_results, zero_copy_notifications);
-
     return 0;
   }
-
-  tcp_ordering_and_half_close(f);
-  failed_connect(f);
-  datagrams(f);
-  sigpipe_and_close(f);
-  accept_and_cancel_cleanup(f);
-  receive_lane_and_deadline(f);
-  receive_pressure_preserves_send_credit(f);
-  held_metadata_preserves_progress_and_close(f);
+  "TCP ordering and half-close"_test = [&] { tcp_ordering_and_half_close(f); };
+  if (scenario_failed)
+    return cfg<override>.run();
+  "failed connect retains refusal"_test = [&] { failed_connect(f); };
+  if (scenario_failed)
+    return cfg<override>.run();
+  "datagram boundaries and truncation"_test = [&] { datagrams(f); };
+  if (scenario_failed)
+    return cfg<override>.run();
+  "broken send and close"_test = [&] { sigpipe_and_close(f); };
+  if (scenario_failed)
+    return cfg<override>.run();
+  "accept cancellation and cleanup"_test = [&] {
+    accept_and_cancel_cleanup(f);
+  };
+  if (scenario_failed)
+    return cfg<override>.run();
+  "receive lane and deadline"_test = [&] { receive_lane_and_deadline(f); };
+  if (scenario_failed)
+    return cfg<override>.run();
+  "receive pressure preserves send credit"_test = [&] {
+    receive_pressure_preserves_send_credit(f);
+  };
+  if (scenario_failed)
+    return cfg<override>.run();
+  "held metadata preserves progress and close"_test = [&] {
+    held_metadata_preserves_progress_and_close(f);
+  };
+  return cfg<override>.run();
 } catch (std::exception const &error) {
   std::fprintf(stderr, "socket test failed: %s\n", error.what());
+  return 1;
+} catch (...) {
+  std::fputs("socket test failed: unknown exception\n", stderr);
   return 1;
 }
