@@ -35,6 +35,7 @@ inline constexpr std::array workloads{
 [[nodiscard]] run environment(std::string run_id, std::string build_id,
                               std::string profiling_mode);
 [[nodiscard]] dataset measure(std::string_view id, std::uint64_t seed);
+
 void merge_process(dataset &summary, const dataset &measurements,
                    std::string process_id);
 

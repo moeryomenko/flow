@@ -42,6 +42,7 @@ struct options {
   [[nodiscard]] std::string get(const std::string &flag,
                                 const std::string &fallback = {}) const {
     const auto value = values.find(flag);
+
     return value == values.end() ? fallback : value->second;
   }
 
@@ -119,6 +120,7 @@ bench::comparison_options comparison_policy(const options &args) {
   }
 
   const auto seed = number(args.get("--seed", "42"));
+
   if (seed > UINT32_MAX) {
     throw std::runtime_error("comparison seed exceeds 32 bits");
   }
@@ -126,6 +128,7 @@ bench::comparison_options comparison_policy(const options &args) {
 
   return policy;
 }
+
 void new_directory(const fs::path &directory) {
   if (!fs::create_directories(directory)) {
     throw std::runtime_error("directory already exists: " + directory.string());
@@ -239,6 +242,7 @@ void measure_child(const options &args, const fs::path &exe) {
   }
 
   const auto seed = number(args.require("--seed"));
+
   try {
     run.measurements = cli::measure(scenario, seed);
   } catch (const std::system_error &error) {
@@ -665,6 +669,7 @@ int main(int argc, char **argv) {
     return 0;
   } catch (const std::exception &failure) {
     std::cerr << "flow-bench: " << failure.what() << '\n';
+
     return 2;
   }
 }

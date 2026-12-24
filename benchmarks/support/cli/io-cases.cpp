@@ -142,6 +142,7 @@ std::vector<case_result> run_io_case(std::string_view id, std::uint64_t seed) {
 
     return results;
   }
+
   if (id == tcp_case) {
     auto context = net::linux_uring_context::start_development_probe();
     if (!context)
@@ -217,6 +218,7 @@ std::vector<case_result> run_io_case(std::string_view id, std::uint64_t seed) {
 } // namespace flow::bench::cli
 #else
 namespace flow::bench::cli {
+
 std::vector<case_result> run_io_case(std::string_view id, std::uint64_t) {
   if (id == file_case || id == tcp_case)
     throw std::system_error(

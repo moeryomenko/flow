@@ -71,6 +71,7 @@ void cpu_context(run &result) {
       if (!CPU_ISSET(cpu, &placement)) {
         continue;
       }
+
       const auto index = std::to_string(cpu);
       const auto sys =
           std::filesystem::path("/sys/devices/system/cpu") / ("cpu" + index);
@@ -108,6 +109,7 @@ std::string library_identity() {
         const auto name = path.substr(path.find_last_of('/') + 1);
         if (name.starts_with("libstdc++.so") || name.starts_with("libc++.so")) {
           *static_cast<const char **>(output) = module->dlpi_name;
+
           return 1;
         }
 

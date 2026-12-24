@@ -32,6 +32,7 @@ std::string bytes(const fs::path &file) {
   if (!input) {
     throw std::runtime_error("cannot open " + file.string());
   }
+
   return {std::istreambuf_iterator<char>(input),
           std::istreambuf_iterator<char>()};
 }
@@ -66,18 +67,21 @@ struct fixture {
     if (!child) {
       throw std::runtime_error(child.error());
     }
+
     const auto status = child->wait_until(
         std::chrono::steady_clock::now() + 10s, never_interrupted);
     if (!status || status->signal != 0) {
       throw std::runtime_error(status ? "CLI terminated by signal"
                                       : status.error());
     }
+
     return status->exit_code;
   }
 };
 
 bench::run readings(std::string id, double value) {
   bench::run result;
+
   for (auto key : {"run_id", "build_id", "revision", "dirty", "toolchain",
                    "stl", "flags", "flow_profile", "backend", "backend_version",
                    "cpu", "topology", "smt", "affinity", "governor", "kernel",
@@ -94,12 +98,15 @@ bench::run readings(std::string id, double value) {
   values.kind = bench::observation_kind::process;
   values.shape = {1, 1, 1, 1, 42};
   values.lost_samples = 0;
+
   for (int repeat = 0; repeat < 10; ++repeat) {
     values.samples.push_back(value);
     values.process_ids.push_back(id + '-' + std::to_string(repeat));
   }
+
   const auto key = bench::stable_key(values);
   result.measurements.emplace(key, std::move(values));
+
   return result;
 }
 
@@ -110,6 +117,7 @@ int main(int argc, char **argv) {
     std::cout << "samply test child\n" << std::flush;
     std::_Exit(EXIT_SUCCESS);
   }
+
   if (argc > 2 && std::string_view(argv[1]) == "record") {
     const auto flags =
         std::span(argv, static_cast<std::size_t>(argc)).subspan(2);
@@ -117,16 +125,19 @@ int main(int argc, char **argv) {
       std::cout << "--save-only --rate --output\n" << std::flush;
       std::_Exit(EXIT_SUCCESS);
     }
+
     const auto output = std::ranges::find_if(flags, [](const char *flag) {
       return std::string_view(flag) == "--output";
     });
     if (output == flags.end() || output + 1 == flags.end()) {
       return 2;
     }
+
     std::ofstream(*(output + 1))
         << R"({"meta":{},"threads":[{"processName":"flow-bench","pid":"4","tid":"4","samples":{"length":1}}]})";
     std::_Exit(EXIT_SUCCESS);
   }
+
   if (argc != 4) {
     return 2;
   }
@@ -135,6 +146,7 @@ int main(int argc, char **argv) {
   const std::string reporter = argv[2];
   const fs::path examples = argv[3];
   const auto self = fs::absolute(argv[0]).string();
+
   "stat counter CLI reports decimal estimates"_test = [executable] {
     fixture test(executable, "stat-counters");
     const auto input = test.directory / "stat.csv";
@@ -142,10 +154,12 @@ int main(int argc, char **argv) {
     const std::vector<std::string> arguments{"stat-counters", "--input",
                                              input.string()};
     expect(fatal(eq(test.invoke(arguments), 0)));
+
     const auto result = nlohmann::json::parse(
         bytes(test.directory / (std::to_string(test.commands) + ".out")));
     expect(result.at("counters").at(0).at("scaled_estimate_decimal") == "6E+2");
   };
+
   "record event CLI classifies retained and failed events"_test = [executable] {
     fixture test(executable, "record-events");
     const auto input = test.directory / "events.json";
@@ -157,12 +171,15 @@ int main(int argc, char **argv) {
     const std::vector<std::string> arguments{"record-events", "--input",
                                              input.string()};
     const auto status = test.invoke(arguments);
+
     expect(fatal(eq(status, 0)));
+
     const auto result = nlohmann::json::parse(
         bytes(test.directory / (std::to_string(test.commands) + ".out")));
     expect(result.at(0).at("reason") == "unsupported-event-scope");
     expect(result.at(1).at("status") == "available");
   };
+
   "profile refuses a trace without the measured workload record"_test =
       [executable, self] {
         fixture test(executable, "profile-link");
@@ -178,6 +195,7 @@ int main(int argc, char **argv) {
   "reporter reproduces the four original CLI artifacts"_test = [reporter,
                                                                 examples] {
     fixture test(reporter, "golden");
+
     for (const auto *format : {"terminal", "md", "json", "html"}) {
       expect(eq(test.invoke({(examples / "base.tsv").string(),
                              (examples / "current.tsv").string(), format}),
@@ -189,6 +207,7 @@ int main(int argc, char **argv) {
           << format;
     }
   };
+
   "CLI lists the nanobench and Google cases"_test = [executable] {
     fixture test(executable, "list");
     expect(eq(test.invoke({"list"}), 0));
@@ -200,12 +219,14 @@ int main(int argc, char **argv) {
     expect(eq(line, std::string("scheduler/submit_wait\tgoogle")));
     std::getline(input, line);
     expect(eq(line, std::string("memory/slab_roundtrip\tnanobench")));
+
     for (const auto *name :
          {"cpu/task_submit", "ves/affine_f32", "parallel/task_submit"}) {
       std::getline(input, line);
       expect(eq(line, std::string(name) + "\tgoogle"));
     }
   };
+
   "process repetitions retain raw samples and geometry"_test = [executable] {
     fixture test(executable, "measure");
     const auto output = test.directory / "run";
@@ -215,12 +236,15 @@ int main(int argc, char **argv) {
     expect(fatal(eq(test.invoke(arguments), 0)));
     std::ifstream input(output / "run.json");
     const auto run = bench::read_json(input);
+
     expect(fatal(run.has_value()));
+
     const auto wall =
         std::ranges::find_if(run->measurements, [](const auto &row) {
           return row.second.metric_id == "wall";
         });
     expect(fatal(wall != run->measurements.end()));
+
     const auto &series = wall->second;
     expect(series.kind == bench::observation_kind::process);
     expect(eq(series.shape.seed, std::uint64_t{7}));
@@ -228,12 +252,16 @@ int main(int argc, char **argv) {
     expect(eq(series.samples.size(), std::size_t{2}));
     expect(fatal(eq(series.process_ids.size(), std::size_t{2})));
     expect(series.process_ids[0] != series.process_ids[1]);
+
     for (int repeat = 0; repeat != 2; ++repeat) {
       const auto child = output / ("case-0-process-" + std::to_string(repeat));
       std::ifstream raw_input(child / "run.json");
       const auto raw = bench::read_json(raw_input);
+
       expect(fatal(raw.has_value()));
+
       const auto &epochs = raw->measurements.at(wall->first);
+
       expect(epochs.kind == bench::observation_kind::epoch);
       expect(eq(epochs.samples.size(), std::size_t{51}));
       expect(epochs.process_ids.empty());
@@ -251,10 +279,13 @@ int main(int argc, char **argv) {
   "CLI lists both I/O cases"_test = [executable] {
     fixture test(executable, "io-list");
     expect(eq(test.invoke({"list"}), 0));
+
     const auto list = bytes(test.directory / "1.out");
+
     expect(list.contains("io/file_roundtrip\tnanobench\n"));
     expect(list.contains("tcp/loopback_send\tnanobench\n"));
   };
+
   "baseline is immutable and comparison has the declared exit codes"_test =
       [executable] {
         fixture test(executable, "compare");
@@ -262,6 +293,7 @@ int main(int argc, char **argv) {
         const auto baseline = (test.directory / "baseline.json").string();
         const auto same = (test.directory / "same.json").string();
         const auto slower = (test.directory / "slower.json").string();
+
         expect(fatal(bench::save_baseline(initial, readings("base", 100.0))
                          .has_value()));
         expect(fatal(
@@ -301,8 +333,10 @@ int main(int argc, char **argv) {
         test.invoke({"report", "--input", initial, "--out", output.string()}),
         0));
     expect(fs::is_regular_file(output / "report.html"));
+
     const auto html = bytes(output / "report.html");
     const auto summary = bytes(output / "report.json");
+
     expect(html.find("MEASUREMENTS") != std::string::npos);
     expect(html.find("<th>Median</th>") != std::string::npos);
     expect(summary.find("\"view\":\"run\"") != std::string::npos);
@@ -310,5 +344,6 @@ int main(int argc, char **argv) {
     std::ifstream saved(output / "run.json");
     expect(bench::read_json(saved).has_value());
   };
+
   return cfg<override>.run();
 }
