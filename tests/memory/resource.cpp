@@ -1,12 +1,14 @@
+#include <boost/ut.hpp>
+
 #include <array>
 #include <atomic>
 #include <barrier>
 #include <cstdint>
+#include <flow/memory/cache_budget.hpp>
+#include <flow/memory/resource.hpp>
 #include <limits>
 #include <memory>
 #include <new>
-#include <flow/memory/cache_budget.hpp>
-#include <flow/memory/resource.hpp>
 #include <thread>
 #include <utility>
 #include <vector>
@@ -278,16 +280,7 @@ int test_fragmented_extent_fallback() {
 }
 #endif
 
-int main() {
-  if (auto const status = test_concurrent_shared_slab_resource())
-    return status;
-#ifdef SCHED_FLOW_TEST_LINUX_VM
-  if (auto const status = test_shared_slab_grant())
-    return status;
-
-  if (auto const status = test_fragmented_extent_fallback())
-    return status;
-#endif
+int test_resources() {
   auto extent =
       mem::make_scheduler_resource({65536, std::size_t{2} * 1024 * 1024});
   if (extent->origin(nullptr) != mem::allocation_origin::null)
@@ -463,4 +456,26 @@ int main() {
   v.push_back(11);
   if (v[0] != 11)
     return 10;
+  return 0;
+}
+
+int main(int argc, const char **argv) {
+  using namespace boost::ut;
+  [[maybe_unused]] suite resources = [] {
+    "resource/concurrent shared slabs"_test = [] {
+      expect(eq(test_concurrent_shared_slab_resource(), 0));
+    };
+#ifdef SCHED_FLOW_TEST_LINUX_VM
+    "resource/shared slab grant"_test = [] {
+      expect(eq(test_shared_slab_grant(), 0));
+    };
+    "resource/fragmented extent fallback"_test = [] {
+      expect(eq(test_fragmented_extent_fallback(), 0));
+    };
+#endif
+    "resource/backends and retained allocators"_test = [] {
+      expect(eq(test_resources(), 0));
+    };
+  };
+  return cfg<override>.run({.argc = argc, .argv = argv});
 }

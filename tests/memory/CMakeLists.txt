@@ -49,6 +49,7 @@ add_test(NAME flow.memory-installed-consumer
 set_tests_properties(flow.memory-installed-consumer PROPERTIES LABELS consumer TIMEOUT 180)
 
 add_executable(flow-resource-test resource.cpp)
+target_include_directories(flow-resource-test SYSTEM PRIVATE "${BOOST_UT_INCLUDE_DIR}")
 target_link_libraries(flow-resource-test PRIVATE flow::memory)
 set_target_properties(flow-resource-test PROPERTIES CXX_EXTENSIONS OFF CXX_SCAN_FOR_MODULES OFF)
 add_test(NAME flow.memory-resource COMMAND flow-resource-test)
