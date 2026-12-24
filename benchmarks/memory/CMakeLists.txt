@@ -12,9 +12,6 @@ set_target_properties(
   OFF
 )
 
-include(../adapter-identity.cmake)
-sched_flow_bench_identity(flow-memory)
-
 include(CTest)
 
 option(

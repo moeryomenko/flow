@@ -20,10 +20,6 @@ set_target_properties(
 )
 target_compile_options(flow-cpu-workloads PRIVATE -Wall -Wextra -Wpedantic)
 
-if(DEFINED SCHED_FLOW_BENCH_BINDING)
-  option(BUILD_TESTING "Build the CPU workload tests" OFF)
-endif()
-
 include(CTest)
 
 if(BUILD_TESTING)
@@ -147,40 +143,6 @@ target_compile_options(
   flow-scheduler-contention
   PRIVATE -Wall -Wextra -Wpedantic
 )
-
-include(../adapter-identity.cmake)
-sched_flow_bench_identity(flow-cpu-workloads)
-
-# The bound development fixture uses private source headers with the same
-# installed runtime archives as the other adapters.
-if(DEFINED SCHED_FLOW_BENCH_BINDING)
-  add_executable(flow-smt-replay smt.cpp)
-  target_link_libraries(flow-smt-replay PRIVATE flow::runtime)
-  target_compile_features(flow-smt-replay PRIVATE cxx_std_23)
-  target_include_directories(
-    flow-smt-replay
-    PRIVATE
-    ../../src/runtime
-    ../../src/cpu/admission
-    ../../src/cpu/workers
-    ../../src/cpu/kernels
-    ../../src/io/uring
-    ../../src/io/files
-    ../../src/control
-  )
-  set_target_properties(
-    flow-smt-replay
-    PROPERTIES
-    CXX_EXTENSIONS
-    OFF
-    CXX_SCAN_FOR_MODULES
-    OFF
-    COMPILE_WARNING_AS_ERROR
-    ON
-  )
-  target_compile_options(flow-smt-replay PRIVATE -Wall -Wextra -Wpedantic)
-  sched_flow_bench_identity(flow-smt-replay)
-endif()
 
 add_executable(flow-integrated-dag integrated_dag.cpp)
 target_link_libraries(
