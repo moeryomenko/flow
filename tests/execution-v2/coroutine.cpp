@@ -19,6 +19,9 @@
 // Escape task storage to a separate translation unit. This prevents the
 // tested builds from eliding the allocator accounting below.
 void observe_task_storage(const void *) noexcept;
+flow::execution::task_scheduler make_inline_task_scheduler();
+flow::execution::task_scheduler
+    pass_task_scheduler(flow::execution::task_scheduler);
 
 namespace {
 
@@ -509,7 +512,8 @@ bool task_scheduler() {
 
   ex::task_scheduler other(ex::inline_scheduler{});
 
-  ex::task_scheduler mutable_schedule(mutable_scheduler{});
+  auto mutable_schedule =
+      pass_task_scheduler(ex::task_scheduler(mutable_scheduler{}));
 
   static_assert(ex::scheduler<ex::task_scheduler>);
 
@@ -568,7 +572,7 @@ struct environment_selected_bulk_source {
 };
 
 bool task_scheduler_bulk() {
-  const ex::task_scheduler scheduler(ex::inline_scheduler{});
+  const auto scheduler = make_inline_task_scheduler();
   auto source = ex::schedule(scheduler);
 
   std::array<unsigned, 7> visits{};
@@ -1200,14 +1204,33 @@ bool coroutine_frame_allocation() {
 
 } // namespace
 
-int main() {
-  return ex::dependent_sender<stopped_awaitable> && connect_awaitables() &&
-                 connect_explicit_awaiters() && tasks() && task_scheduler() &&
-                 task_scheduler_bulk() && forwarded_stop() && custom_stop() &&
-                 await_completion_adaptation() &&
-                 coroutine_frame_allocation() &&
-                 coroutine_frame_allocation_failure() &&
-                 coroutine_argument_unwind()
-             ? 0
-             : 1;
+bool coroutine_scenario(unsigned index) {
+  switch (index) {
+  case 0:
+    return ex::dependent_sender<stopped_awaitable>;
+  case 1:
+    return connect_awaitables();
+  case 2:
+    return connect_explicit_awaiters();
+  case 3:
+    return tasks();
+  case 4:
+    return task_scheduler();
+  case 5:
+    return task_scheduler_bulk();
+  case 6:
+    return forwarded_stop();
+  case 7:
+    return custom_stop();
+  case 8:
+    return await_completion_adaptation();
+  case 9:
+    return coroutine_frame_allocation();
+  case 10:
+    return coroutine_frame_allocation_failure();
+  case 11:
+    return coroutine_argument_unwind();
+  default:
+    return false;
+  }
 }

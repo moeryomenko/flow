@@ -38,11 +38,14 @@ check_native_await(AMBIGUOUS_ADL "[Aa]mbiguous|more than one")
 check_native_await(INVALID_TRANSFORM "await_transform|conversion|convert")
 
 set(execution_ut_cases protocol domains algorithms inline-cost transitions fan-in
-    bulk scope parallel parallel-replacement task-scheduler-allocator)
+    bulk scope coroutine parallel parallel-replacement task-scheduler-allocator)
 foreach(case IN ITEMS protocol domains algorithms inline-cost transitions fan-in bulk scope coroutine let-incomplete
     parallel parallel-replacement task-scheduler-allocator)
   set(target "flow-execution-${case}")
   add_executable("${target}" "${case}.cpp")
+  if(case STREQUAL "coroutine")
+    target_sources("${target}" PRIVATE coroutine-test.cpp)
+  endif()
   if(case STREQUAL "inline-cost")
     target_sources("${target}" PRIVATE inline-cost-test.cpp)
   endif()
