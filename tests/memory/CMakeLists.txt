@@ -57,6 +57,7 @@ set_tests_properties(flow.memory-resource PROPERTIES LABELS unit TIMEOUT 20)
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
   target_compile_definitions(flow-resource-test PRIVATE SCHED_FLOW_TEST_LINUX_VM)
   add_executable(flow-extent-test extent.cpp)
+  target_include_directories(flow-extent-test SYSTEM PRIVATE "${BOOST_UT_INCLUDE_DIR}")
   target_link_libraries(flow-extent-test PRIVATE flow::memory)
   set_target_properties(flow-extent-test PROPERTIES
     CXX_EXTENSIONS OFF CXX_SCAN_FOR_MODULES OFF COMPILE_WARNING_AS_ERROR ON)

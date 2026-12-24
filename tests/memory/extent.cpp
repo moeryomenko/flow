@@ -1,5 +1,7 @@
 #include "../../src/memory/linux/extent.hpp"
 
+#include <boost/ut.hpp>
+
 #include <array>
 #include <barrier>
 #include <cerrno>
@@ -21,6 +23,11 @@ void require(bool ok,
                  where.line());
     std::abort();
   }
+}
+void verify(bool ok,
+            std::source_location where = std::source_location::current()) {
+  boost::ut::expect(ok);
+  require(ok, where);
 }
 struct faults {
   bool metadata = false;
@@ -62,7 +69,7 @@ void fragmentation_and_recovery(std::size_t page) {
   constexpr std::array<std::size_t, 3> holes{1, 3, 5};
   auto const block_size = 2 * page;
   extent_manager manager;
-  require(manager.initialize(slots * block_size, 4 * page));
+  verify(manager.initialize(slots * block_size, 4 * page));
   auto const initial = manager.statistics();
   auto *base = manager.range().data();
   std::array<std::byte *, slots> blocks{};
@@ -71,68 +78,69 @@ void fragmentation_and_recovery(std::size_t page) {
     for (std::size_t offset = 0; offset < block_size; offset += page)
       access[offset] = static_cast<std::byte>(pattern + offset / page);
   };
-  auto verify = [page, block_size](std::byte const *ptr, std::size_t pattern) {
+  auto verify_bytes = [page, block_size](std::byte const *ptr,
+                                         std::size_t pattern) {
     std::byte const volatile *access = ptr;
     for (std::size_t offset = 0; offset < block_size; offset += page) {
       auto const expected = static_cast<std::byte>(pattern + offset / page);
-      require(access[offset] == expected);
+      verify(access[offset] == expected);
     }
   };
   for (std::size_t i = 0; i < slots; ++i) {
     blocks[i] =
         static_cast<std::byte *>(manager.allocate(block_size, block_size));
-    require(blocks[i] == base + i * block_size);
+    verify(blocks[i] == base + i * block_size);
     write(blocks[i], 2 * i + 1);
   }
   auto const full = manager.statistics();
-  require(full.free == 0 && full.requested_live == slots * block_size &&
-          full.usable_live == full.requested_live);
+  verify(full.free == 0 && full.requested_live == slots * block_size &&
+         full.usable_live == full.requested_live);
   auto const occupied = manager.purge_incremental(2 * slots, fail_advice);
-  require(occupied.inspected == 2 * slots && occupied.advised == 0 &&
-          !occupied.failed && !occupied.deferred);
+  verify(occupied.inspected == 2 * slots && occupied.advised == 0 &&
+         !occupied.failed && !occupied.deferred);
   for (auto i : holes) {
     manager.deallocate(blocks[i]);
     blocks[i] = nullptr;
   }
 
   auto const fragmented = manager.statistics();
-  require(fragmented.free == holes.size() * block_size);
-  require(!manager.allocate(2 * block_size, block_size));
-  require(!manager.allocate(block_size, 2 * block_size));
-  require(same(fragmented, manager.statistics()));
+  verify(fragmented.free == holes.size() * block_size);
+  verify(!manager.allocate(2 * block_size, block_size));
+  verify(!manager.allocate(block_size, 2 * block_size));
+  verify(same(fragmented, manager.statistics()));
 
   auto const purged = manager.purge_incremental(2 * slots);
-  require(purged.inspected == 2 * slots && purged.advised == 2 * holes.size() &&
-          !purged.failed && !purged.deferred);
+  verify(purged.inspected == 2 * slots && purged.advised == 2 * holes.size() &&
+         !purged.failed && !purged.deferred);
   for (std::size_t i = 0; i < slots; ++i)
     if (blocks[i])
-      verify(blocks[i], 2 * i + 1);
-  require(same(fragmented, manager.statistics()));
+      verify_bytes(blocks[i], 2 * i + 1);
+  verify(same(fragmented, manager.statistics()));
 
   for (auto i : holes) {
     blocks[i] =
         static_cast<std::byte *>(manager.allocate(block_size, block_size));
-    require(blocks[i] == base + i * block_size);
+    verify(blocks[i] == base + i * block_size);
     write(blocks[i], 2 * i + 101);
-    verify(blocks[i], 2 * i + 101);
+    verify_bytes(blocks[i], 2 * i + 101);
   }
-  require(same(full, manager.statistics()));
+  verify(same(full, manager.statistics()));
   for (std::size_t i = 0; i < slots; ++i)
     if (i != 1 && i != 3 && i != 5)
-      verify(blocks[i], 2 * i + 1);
+      verify_bytes(blocks[i], 2 * i + 1);
 
   for (auto const i : {1U, 2U, 3U}) {
     manager.deallocate(blocks[i]);
     blocks[i] = nullptr;
   }
   auto *merged = manager.allocate(3 * block_size, block_size);
-  require(merged == base + block_size);
-  require(same(full, manager.statistics()));
+  verify(merged == base + block_size);
+  verify(same(full, manager.statistics()));
   manager.deallocate(merged);
   for (auto *block : blocks)
     if (block)
       manager.deallocate(block);
-  require(same(initial, manager.statistics()));
+  verify(same(initial, manager.statistics()));
 }
 
 struct advice_pause {
@@ -154,130 +162,129 @@ auto pause_advice(void *address, std::size_t bytes, int mode) -> int {
 
 void concurrent_recovery(std::size_t page) {
   extent_manager manager;
-  require(manager.initialize(2 * page, page));
+  verify(manager.initialize(2 * page, page));
   auto *guard = static_cast<std::byte *>(manager.allocate(page, page));
   auto *hole = static_cast<std::byte *>(manager.allocate(page, page));
-  require(guard == manager.range().data() && hole == guard + page);
+  verify(guard == manager.range().data() && hole == guard + page);
   guard[0] = std::byte{19};
   hole[0] = std::byte{23};
   manager.deallocate(hole);
 
   advice_pause pause{hole, page};
+  bool reclaim_ok = false;
   std::thread reclaim([&] {
     active_pause = &pause;
     auto const progress = manager.purge_incremental(2, pause_advice);
-    require(progress.inspected == 2 && progress.advised == 1 &&
-            !progress.failed && !progress.deferred);
+    reclaim_ok = progress.inspected == 2 && progress.advised == 1 &&
+                 !progress.failed && !progress.deferred;
   });
   pause.entered.arrive_and_wait();
   auto const busy = manager.purge_incremental(2, fail_advice);
-  require(busy.deferred && busy.inspected == 0 && busy.advised == 0 &&
-          !busy.failed);
+  verify(busy.deferred && busy.inspected == 0 && busy.advised == 0 &&
+         !busy.failed);
   std::barrier allocation_ready{2};
+  bool allocation_ok = false;
   std::thread allocate([&] {
     allocation_ready.arrive_and_wait();
     auto *recovered = static_cast<std::byte *>(manager.allocate(page, page));
     require(recovered == hole);
     recovered[0] = std::byte{47};
-    require(recovered[0] == std::byte{47} && guard[0] == std::byte{19});
+    allocation_ok = recovered[0] == std::byte{47} && guard[0] == std::byte{19};
     manager.deallocate(recovered);
   });
   allocation_ready.arrive_and_wait();
   pause.resume.arrive_and_wait();
   reclaim.join();
   allocate.join();
-  require(guard[0] == std::byte{19});
+  verify(reclaim_ok);
+  verify(allocation_ok);
+  verify(guard[0] == std::byte{19});
   manager.deallocate(guard);
   auto const final = manager.statistics();
-  require(final.requested_live == 0 && final.usable_live == 0 &&
-          final.free == 2 * page);
+  verify(final.requested_live == 0 && final.usable_live == 0 &&
+         final.free == 2 * page);
 }
 
-int main() {
-  auto const raw_page = sysconf(_SC_PAGESIZE);
-  require(raw_page > 0);
-  auto const page = static_cast<std::size_t>(raw_page);
-  fragmentation_and_recovery(page);
-  concurrent_recovery(page);
+void failures_and_purge(std::size_t page) {
   faults state{true, false, nullptr};
   extent_manager manager({&state, fail_metadata, fail_protect});
-  require(!manager.initialize(
+  verify(!manager.initialize(
       std::numeric_limits<std::size_t>::max() / 2 / page * page, page));
-  require(same(manager.statistics(), {}));
-  require(!manager.initialize(page * 8, page * 4));
-  require(same(manager.statistics(), {}));
+  verify(same(manager.statistics(), {}));
+  verify(!manager.initialize(page * 8, page * 4));
+  verify(same(manager.statistics(), {}));
 
   unsigned char resident{};
   errno = 0;
-  require(mincore(state.reservation, page, &resident) == -1 && errno == ENOMEM);
+  verify(mincore(state.reservation, page, &resident) == -1 && errno == ENOMEM);
   state.metadata = false;
 
-  require(!manager.initialize(0, page));
-  require(manager.initialize(page * 8, page * 4));
+  verify(!manager.initialize(0, page));
+  verify(manager.initialize(page * 8, page * 4));
   auto initial = manager.statistics();
 
-  require(initial.free == page * 8 && initial.retained == initial.free);
-  require(initial.mapped == page * 8 + initial.padding && initial.metadata > 0);
-  require(!manager.allocate(0, page));
-  require(!manager.allocate(1, 3));
-  require(!manager.allocate(std::numeric_limits<std::size_t>::max(), page));
+  verify(initial.free == page * 8 && initial.retained == initial.free);
+  verify(initial.mapped == page * 8 + initial.padding && initial.metadata > 0);
+  verify(!manager.allocate(0, page));
+  verify(!manager.allocate(1, 3));
+  verify(!manager.allocate(std::numeric_limits<std::size_t>::max(), page));
 
   state.protect = true;
 
-  require(!manager.allocate(page + 1, page * 4));
-  require(same(manager.statistics(), initial));
+  verify(!manager.allocate(page + 1, page * 4));
+  verify(same(manager.statistics(), initial));
 
   state.protect = false;
 
   auto *a = manager.allocate(page + 1, page * 4);
   auto *b = manager.allocate(page * 2, page);
-  require(a && b && reinterpret_cast<std::uintptr_t>(a) % (page * 4) == 0);
+  verify(a && b && reinterpret_cast<std::uintptr_t>(a) % (page * 4) == 0);
 
   auto live = manager.statistics();
 
-  require(live.requested_live == page * 3 + 1 && live.usable_live == page * 4);
-  require(live.free == page * 4 && !manager.release());
+  verify(live.requested_live == page * 3 + 1 && live.usable_live == page * 4);
+  verify(live.free == page * 4 && !manager.release());
   auto zero = manager.purge_incremental(0, record_advice);
 
-  require(zero.inspected == 0 && zero.advised == 0 && !zero.deferred &&
-          !zero.failed && !advised_address);
+  verify(zero.inspected == 0 && zero.advised == 0 && !zero.deferred &&
+         !zero.failed && !advised_address);
 
   auto live_scan = manager.purge_incremental(4, record_advice);
 
-  require(live_scan.inspected == 4 && live_scan.advised == 0 &&
-          !live_scan.failed && !advised_address);
+  verify(live_scan.inspected == 4 && live_scan.advised == 0 &&
+         !live_scan.failed && !advised_address);
 
   auto free_scan = manager.purge_incremental(2, record_advice);
 
-  require(free_scan.inspected == 2 && free_scan.advised == 2 &&
-          advised_address == static_cast<std::byte *>(a) + 4 * page &&
-          advised_bytes == 2 * page);
+  verify(free_scan.inspected == 2 && free_scan.advised == 2 &&
+         advised_address == static_cast<std::byte *>(a) + 4 * page &&
+         advised_bytes == 2 * page);
 
   auto failed = manager.purge_incremental(2, fail_advice);
 
-  require(failed.inspected == 2 && failed.advised == 0 && failed.failed);
+  verify(failed.inspected == 2 && failed.advised == 0 && failed.failed);
 
-  require(same(manager.statistics(), live));
+  verify(same(manager.statistics(), live));
   auto *after_failure = manager.allocate(page * 4, page);
-  require(after_failure == static_cast<std::byte *>(a) + 4 * page);
+  verify(after_failure == static_cast<std::byte *>(a) + 4 * page);
   manager.deallocate(after_failure);
-  require(same(manager.statistics(), live));
+  verify(same(manager.statistics(), live));
   manager.deallocate(a);
   manager.deallocate(b);
   auto wrapped = manager.purge_incremental(8, record_advice);
 
-  require(wrapped.inspected == 8 && wrapped.advised == 8 && !wrapped.failed &&
-          advised_address == a && advised_bytes == 8 * page);
+  verify(wrapped.inspected == 8 && wrapped.advised == 8 && !wrapped.failed &&
+         advised_address == a && advised_bytes == 8 * page);
 
-  require(same(manager.statistics(), initial));
+  verify(same(manager.statistics(), initial));
   auto *c = manager.allocate(page * 4, page);
-  require(c == a);
+  verify(c == a);
   manager.deallocate(c);
   auto before_purge = manager.statistics();
-  require(!manager.purge(fail_advice));
-  require(same(manager.statistics(), before_purge));
-  require(manager.purge());
-  require(manager.statistics().retained == page * 8);
+  verify(!manager.purge(fail_advice));
+  verify(same(manager.statistics(), before_purge));
+  verify(manager.purge());
+  verify(manager.statistics().retained == page * 8);
 
   std::vector<std::thread> threads;
 
@@ -298,8 +305,25 @@ int main() {
   for (auto &thread : threads)
     thread.join();
 
-  require(manager.statistics().usable_live == 0);
-  require(manager.release());
-  require(manager.statistics().mapped == 0);
-  require(manager.purge_incremental(1).deferred);
+  verify(manager.statistics().usable_live == 0);
+  verify(manager.release());
+  verify(manager.statistics().mapped == 0);
+  verify(manager.purge_incremental(1).deferred);
+}
+
+std::size_t test_page{};
+
+int main(int argc, const char **argv) {
+  const auto raw_page = sysconf(_SC_PAGESIZE);
+  require(raw_page > 0);
+  test_page = static_cast<std::size_t>(raw_page);
+  using namespace boost::ut;
+  [[maybe_unused]] suite extent = [] {
+    "extent/fragmentation and recovery"_test = [] {
+      fragmentation_and_recovery(test_page);
+    };
+    "extent/concurrent recovery"_test = [] { concurrent_recovery(test_page); };
+    "extent/failures and purge"_test = [] { failures_and_purge(test_page); };
+  };
+  return cfg<override>.run({.argc = argc, .argv = argv});
 }
