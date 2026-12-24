@@ -1,0 +1,138 @@
+{
+  "measurements": {
+    "smoke/queue/wall": {
+      "block_orders": [],
+      "blocks": [],
+      "case_id": "smoke/queue",
+      "compatibility": {},
+      "counter_scope": "",
+      "direction": "lower",
+      "environment": "",
+      "geometry": {
+        "batch": 1,
+        "driver_threads": 1,
+        "flow_workers": 1,
+        "seed": 42,
+        "workload_size": 1024
+      },
+      "histograms": [],
+      "kind": "process",
+      "latency_observations": [],
+      "loss_reason": "",
+      "lost_samples": 0,
+      "metric_id": "wall_ns_op",
+      "origin": "direct",
+      "populations": [],
+      "process_ids": [
+        "fixture-0",
+        "fixture-1",
+        "fixture-2",
+        "fixture-3",
+        "fixture-4",
+        "fixture-5",
+        "fixture-6",
+        "fixture-7",
+        "fixture-8",
+        "fixture-9"
+      ],
+      "samples": [
+        100.0,
+        101.0,
+        102.0,
+        103.0,
+        104.0,
+        105.0,
+        106.0,
+        107.0,
+        108.0,
+        109.0
+      ],
+      "unavailable_reason": "",
+      "unit": "ns/op"
+    }
+  },
+  "metadata": {
+    "affinity": {
+      "reason": "fixture does not describe a host",
+      "value": null
+    },
+    "allocator": {
+      "reason": "fixture does not describe a host",
+      "value": null
+    },
+    "backend": {
+      "reason": "fixture does not describe a host",
+      "value": null
+    },
+    "backend_version": {
+      "reason": "fixture does not describe a host",
+      "value": null
+    },
+    "build_id": {
+      "reason": "fixture does not describe a host",
+      "value": null
+    },
+    "clock": {
+      "reason": "fixture does not describe a host",
+      "value": null
+    },
+    "cpu": {
+      "reason": "fixture does not describe a host",
+      "value": null
+    },
+    "dirty": {
+      "reason": "fixture does not describe a host",
+      "value": null
+    },
+    "flags": {
+      "reason": "fixture does not describe a host",
+      "value": null
+    },
+    "flow_profile": {
+      "reason": "fixture does not describe a host",
+      "value": null
+    },
+    "governor": {
+      "reason": "fixture does not describe a host",
+      "value": null
+    },
+    "kernel": {
+      "reason": "fixture does not describe a host",
+      "value": null
+    },
+    "profiling_mode": {
+      "reason": "fixture does not describe a host",
+      "value": null
+    },
+    "revision": {
+      "reason": "fixture does not describe a host",
+      "value": null
+    },
+    "run_id": {
+      "reason": "fixture does not describe a host",
+      "value": null
+    },
+    "smt": {
+      "reason": "fixture does not describe a host",
+      "value": null
+    },
+    "stl": {
+      "reason": "fixture does not describe a host",
+      "value": null
+    },
+    "toolchain": {
+      "reason": "fixture does not describe a host",
+      "value": null
+    },
+    "topology": {
+      "reason": "fixture does not describe a host",
+      "value": null
+    },
+    "workload_hash": {
+      "reason": "fixture does not describe a host",
+      "value": null
+    }
+  },
+  "profiles": [],
+  "schema_version": 1
+}
