@@ -70,12 +70,14 @@ auto private_fd(int fd) noexcept -> int {
   auto const saved_error = errno;
   close(fd);
   errno = saved_error;
+
   return duplicate;
 }
 
 auto drain(int fd, std::string &output, std::size_t limit, bool &eof)
     -> std::expected<void, std::string> {
   std::array<char, 8192> buffer{};
+
   for (;;) {
     auto const count = read(fd, buffer.data(), buffer.size());
     if (count > 0) {
@@ -88,6 +90,7 @@ auto drain(int fd, std::string &output, std::size_t limit, bool &eof)
       return {};
     } else if (count == 0) {
       eof = true;
+
       return {};
     } else if (errno == EINTR) {
       continue;
@@ -139,6 +142,7 @@ run_bounded(std::span<std::string const> command,
 
       input.remove_prefix(static_cast<std::size_t>(written));
     }
+
     if (lseek(input_fd.get(), 0, SEEK_SET) < 0)
       return std::unexpected{io_error("rewind process input")};
     if (mkfifo(output.c_str(), 0600) != 0 || mkfifo(errors.c_str(), 0600) != 0)
@@ -167,6 +171,7 @@ run_bounded(std::span<std::string const> command,
     bool out_eof = false;
 
     bool err_eof = false;
+
     for (;;) {
       if (interrupted())
         return std::unexpected{std::string{label} + " process interrupted"};
@@ -195,6 +200,7 @@ run_bounded(std::span<std::string const> command,
 
         return process_output{std::move(result), std::move(diagnostics)};
       }
+
       std::array<pollfd, 2> fds{{{out_eof ? -1 : out_fd.get(), POLLIN, 0},
                                  {err_eof ? -1 : err_fd.get(), POLLIN, 0}}};
       auto const polled = poll(fds.data(), fds.size(), 10);

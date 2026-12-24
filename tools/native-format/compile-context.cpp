@@ -65,12 +65,14 @@ auto has(std::array<std::string_view, N> const &values, std::string_view value)
     -> bool {
   return std::ranges::find(values, value) != values.end();
 }
+
 auto inside(fs::path const &path, fs::path const &root) -> bool {
   auto const relative = path.lexically_relative(root);
 
   return !relative.empty() && !relative.is_absolute() &&
          *relative.begin() != "..";
 }
+
 auto normalized_path(fs::path path) -> fs::path {
   path = path.lexically_normal();
   if (path != path.root_path() && path.filename().empty())
@@ -78,6 +80,7 @@ auto normalized_path(fs::path path) -> fs::path {
 
   return path;
 }
+
 auto virtual_path(fs::path const &path, fs::path const &root) -> std::string {
   if (path == root)
     return "/src";
@@ -86,6 +89,7 @@ auto virtual_path(fs::path const &path, fs::path const &root) -> std::string {
       .lexically_normal()
       .string();
 }
+
 auto approved_simple(std::string_view arg) -> bool {
   if (has(simple_flags, arg))
     return true;
@@ -100,6 +104,7 @@ auto approved_simple(std::string_view arg) -> bool {
            c == '-' || c == '_' || c == '.';
   });
 }
+
 auto split_option(std::string_view arg)
     -> std::pair<std::string_view, std::optional<std::string_view>> {
   auto const equals = arg.find('=');

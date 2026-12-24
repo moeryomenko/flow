@@ -74,9 +74,11 @@ public:
     return context_ &&
            EVP_DigestInit_ex(context_.get(), EVP_sha256(), nullptr) == 1;
   }
+
   auto add(char const *bytes, std::size_t count) -> bool {
     return EVP_DigestUpdate(context_.get(), bytes, count) == 1;
   }
+
   auto finish() -> std::expected<std::string, std::string> {
     std::array<unsigned char, EVP_MAX_MD_SIZE> digest{};
     unsigned int length = 0;
@@ -188,6 +190,7 @@ auto read_gzip(fs::path const &path)
 
     result.append(buffer.data(), amount);
   }
+
   if (gzclose(file.release()) != Z_OK)
     return std::unexpected{"cannot finish package inventory: " + path.string()};
   return result;

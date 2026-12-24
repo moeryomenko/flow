@@ -73,6 +73,7 @@ auto stage_file(fs::path const &target, std::string_view bytes,
 
     bytes.remove_prefix(static_cast<std::size_t>(written));
   }
+
   if (fchmod(fd.value, static_cast<mode_t>(permissions) & 07777U) != 0 ||
       fsync(fd.value) != 0)
     return std::unexpected{"cannot sync staged formatter file: " +
@@ -90,6 +91,7 @@ auto matches(fs::path const &path, std::string_view bytes,
       (before.st_mode & 07777U) != (static_cast<mode_t>(permissions) & 07777U))
     return std::unexpected{"formatting source changed: " + path.string()};
   std::array<char, 65536> buffer{};
+
   for (;;) {
     auto const count = read(fd.value, buffer.data(), buffer.size());
     if (count < 0 && errno == EINTR)

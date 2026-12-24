@@ -161,6 +161,7 @@ auto source_snapshot::copy(fs::path const &relative)
 
 auto source_snapshot::is_index(fs::path const &relative) const -> bool {
   auto const found = files_.find(relative);
+
   return found != files_.end() && found->second.index;
 }
 
@@ -292,6 +293,7 @@ auto source_snapshot::replace(std::map<fs::path, std::string> const &files)
 
     total += bytes.size();
   }
+
   for (auto const &[path, bytes] : files) {
     auto const target = destination_ / path;
 
@@ -311,6 +313,7 @@ auto source_snapshot::replace(std::map<fs::path, std::string> const &files)
       return std::unexpected{"cannot set snapshot timestamp: " +
                              target.string()};
   }
+
   return {};
 }
 

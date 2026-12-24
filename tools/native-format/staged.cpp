@@ -8,6 +8,7 @@
 
 namespace flow::format {
 namespace {
+
 auto format_input(std::string const &path) -> bool {
   auto const slash = path.find_last_of('/');
   auto const name =

@@ -37,6 +37,7 @@ std::atomic<std::sig_atomic_t> interrupted{0};
 extern "C" void on_signal(int) {
   interrupted.store(1, std::memory_order_relaxed);
 }
+
 auto is_interrupted() noexcept -> bool {
   return interrupted.load(std::memory_order_relaxed) != 0;
 }
@@ -175,12 +176,14 @@ int main(int argc, char **argv) try {
     if (formatting && (positional || !option.starts_with('-'))) {
       if (staged) {
         std::cerr << "format: staged-check does not accept paths\n";
+
         return 2;
       }
 
       std::filesystem::path path{option};
       if (std::ranges::find(path, std::filesystem::path{".."}) != path.end()) {
         std::cerr << "format: invalid formatting path\n";
+
         return 2;
       }
 
@@ -194,6 +197,7 @@ int main(int argc, char **argv) try {
     }
     if (i + 1 >= argc) {
       std::cerr << "format: missing option value for " << option << '\n';
+
       return 2;
     }
 
@@ -215,10 +219,12 @@ int main(int argc, char **argv) try {
     else if (option == "--header-tu" && formatting) {
       if (!add_mapping(value)) {
         std::cerr << "format: invalid header translation unit mapping\n";
+
         return 2;
       }
     } else {
       std::cerr << "format: unsupported option " << option << '\n';
+
       return 2;
     }
   }
@@ -242,6 +248,7 @@ int main(int argc, char **argv) try {
       !std::filesystem::is_regular_file(source / "CMakeLists.txt", error) ||
       error) {
     std::cerr << "format: invalid project root\n";
+
     return 2;
   }
 
@@ -253,12 +260,14 @@ int main(int argc, char **argv) try {
                                           error) ||
         error) {
       std::cerr << "format: ClangConfig.cmake missing from " << clang << '\n';
+
       return 2;
     }
   } else if (!staged) {
     formatter = std::filesystem::canonical(formatter, error);
     if (error || !std::filesystem::is_regular_file(formatter, error) || error) {
       std::cerr << "format: formatter is unavailable\n";
+
       return 2;
     }
   }
@@ -269,6 +278,7 @@ int main(int argc, char **argv) try {
   auto const scratch_result = create_scratch(source);
   if (!scratch_result) {
     std::cerr << "format: " << scratch_result.error() << '\n';
+
     return 2;
   }
 
@@ -276,8 +286,10 @@ int main(int argc, char **argv) try {
   if (std::signal(SIGINT, on_signal) == SIG_ERR ||
       std::signal(SIGTERM, on_signal) == SIG_ERR) {
     std::cerr << "format: could not install signal handlers\n";
+
     return 2;
   }
+
   std::array top_args{std::string{"rev-parse"}, std::string{"--show-toplevel"}};
 
   auto top = flow::format::run_git(source, top_args, scratch, {},
@@ -292,6 +304,7 @@ int main(int argc, char **argv) try {
   if (top->empty() || top->back() != '\n' ||
       top->find('\0') != std::string::npos) {
     std::cerr << "format: invalid worktree root result\n";
+
     return 2;
   }
 
@@ -300,6 +313,7 @@ int main(int argc, char **argv) try {
   auto const git_root = std::filesystem::canonical(*top, error);
   if (error || git_root != source) {
     std::cerr << "format: project root is not the Git worktree root\n";
+
     return 2;
   }
 
@@ -318,6 +332,7 @@ int main(int argc, char **argv) try {
   if (git_dir->empty() || git_dir->back() != '\n' ||
       git_dir->find('\0') != std::string::npos) {
     std::cerr << "format: cannot resolve worktree Git directory\n";
+
     return 2;
   }
 
@@ -327,6 +342,7 @@ int main(int argc, char **argv) try {
   if (!metadata.is_absolute() ||
       !std::filesystem::is_directory(metadata, error) || error) {
     std::cerr << "format: invalid worktree Git directory\n";
+
     return 2;
   }
 
@@ -335,6 +351,7 @@ int main(int argc, char **argv) try {
       open(lock_path.c_str(), O_CREAT | O_RDWR | O_CLOEXEC | O_NOFOLLOW, 0600)};
   if (lock.get() < 0) {
     std::cerr << "format: cannot open worktree lock\n";
+
     return 2;
   }
 
@@ -343,15 +360,19 @@ int main(int argc, char **argv) try {
   while (flock(lock.get(), LOCK_EX | LOCK_NB) != 0) {
     if (errno != EWOULDBLOCK && errno != EAGAIN && errno != EINTR) {
       std::cerr << "format: cannot acquire worktree lock\n";
+
       return 2;
     }
+
     if (is_interrupted() || std::chrono::steady_clock::now() >= deadline) {
       std::cerr << "format: worktree lock interrupted or timed out\n";
+
       return 2;
     }
 
     std::this_thread::sleep_for(std::chrono::milliseconds{10});
   }
+
   auto const recovery = metadata / "sched-flow-format.recovery.json";
 
   auto const recovery_exists = std::filesystem::exists(recovery, error);
@@ -379,6 +400,7 @@ int main(int argc, char **argv) try {
       auto changed = git(diff, {});
       if (!changed) {
         std::cerr << "format: " << changed.error() << '\n';
+
         return 2;
       }
 
@@ -392,6 +414,7 @@ int main(int argc, char **argv) try {
       auto changed = git(diff, {});
       if (!changed || *changed != *hook_diff) {
         std::cerr << "format: staged paths changed during hook check\n";
+
         return false;
       }
 
@@ -401,6 +424,7 @@ int main(int argc, char **argv) try {
       auto changed = flow::format::read_staged(git);
       if (!changed) {
         std::cerr << "format: " << changed.error() << '\n';
+
         return 2;
       }
 
@@ -432,6 +456,7 @@ int main(int argc, char **argv) try {
         auto values = flow::format::parse_hook_context(raw);
         if (!values) {
           std::cerr << "format: " << name << ": " << values.error() << '\n';
+
           return 2;
         }
         for (auto const &value : *values) {
@@ -439,6 +464,7 @@ int main(int argc, char **argv) try {
             build_directories.emplace_back(value);
           else if (!add_mapping(value)) {
             std::cerr << "format: invalid header translation unit mapping\n";
+
             return 2;
           }
         }
@@ -473,6 +499,7 @@ int main(int argc, char **argv) try {
       if (error || !std::filesystem::is_regular_file(formatter, error) ||
           error) {
         std::cerr << "format: formatter is unavailable\n";
+
         return 2;
       }
     }
@@ -507,6 +534,7 @@ int main(int argc, char **argv) try {
                                                          recovery, hooks);
     if (!result) {
       std::cerr << "format: " << result.error() << '\n';
+
       return 2;
     }
     if (checking) {
@@ -545,14 +573,17 @@ int main(int argc, char **argv) try {
   auto result = flow::format::prepare(source, jobs, clang_path, runner);
   if (!result) {
     std::cerr << "format: " << result.error() << '\n';
+
     return 2;
   }
 
   return 0;
 } catch (std::exception const &error) {
   std::cerr << "format: " << error.what() << '\n';
+
   return 2;
 } catch (...) {
   std::cerr << "format: unknown error\n";
+
   return 2;
 }

@@ -15,6 +15,7 @@ auto under(fs::path const &path, fs::path const &root) -> bool {
   return !relative.empty() && !relative.is_absolute() &&
          *relative.begin() != "..";
 }
+
 template <std::size_t N>
 auto has(std::array<std::string_view, N> const &items, std::string_view value)
     -> bool {
@@ -45,7 +46,7 @@ auto select_context(fs::path const &path, std::set<std::string> const &known,
   if (known.contains(file))
     return source_context{{}, std::nullopt};
 
-  constexpr std::array benchmark_headers{
+  constexpr std::array sibling_headers{
       "benchmarks/perf-obs-02/affine_fixture.hpp"sv,
       "benchmarks/support/cli/measure.hpp"sv,
       "benchmarks/support/cli/io-cases.hpp"sv,
@@ -54,8 +55,9 @@ auto select_context(fs::path const &path, std::set<std::string> const &known,
       "benchmarks/support/profiling/counters.hpp"sv,
       "benchmarks/support/profiling/record.hpp"sv,
       "benchmarks/support/reporter/src/report.hpp"sv,
+      "tests/native-evidence/verify.hpp"sv,
   };
-  if (has(benchmark_headers, path.generic_string())) {
+  if (has(sibling_headers, path.generic_string())) {
     auto sibling = path;
     sibling.replace_extension(".cpp");
 

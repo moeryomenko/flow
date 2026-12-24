@@ -52,6 +52,7 @@ auto source_path(fs::path const &path) -> bool {
   return suffix == ".c" || suffix == ".cpp" || suffix == ".h" ||
          suffix == ".hpp";
 }
+
 auto valid_relative(fs::path const &path) -> bool {
   return !path.empty() && path != "." && !path.is_absolute() &&
          path.native().find('\0') == std::string::npos &&
@@ -60,6 +61,7 @@ auto valid_relative(fs::path const &path) -> bool {
 } // namespace
 
 namespace {
+
 auto process_sources(check_options const &options, git_runner const &git,
                      formatter_runner const &run, fs::path const *journal,
                      publish_hooks const &hooks)
