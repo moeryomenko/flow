@@ -2,6 +2,8 @@
 #include "native.hpp"
 #include <flow/memory/resource.hpp>
 
+#include <boost/ut.hpp>
+
 #include <fcntl.h>
 #include <unistd.h>
 
@@ -11,6 +13,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
+#include <exception>
 #include <latch>
 #include <memory>
 #include <optional>
@@ -20,14 +23,21 @@
 #include <vector>
 
 namespace {
+
 using namespace sched_flow::io;
 using namespace sched_flow::io::uring;
 
-void check(bool value, const char *reason) {
+void hard_check(bool value, const char *reason) {
   if (!value) {
     std::fprintf(stderr, "%s\n", reason);
     std::abort();
   }
+}
+
+void check(bool value, const char *reason) {
+  boost::ut::expect(value) << reason;
+  if (!value)
+    boost::ut::expect(boost::ut::fatal(false));
 }
 
 template <typename Result>
@@ -37,7 +47,7 @@ Result const &outcome(std::optional<transfer_outcome> const &value) {
       return *result;
   }
 
-  check(false, "unexpected transfer outcome");
+  hard_check(false, "unexpected transfer outcome");
 
   std::abort();
 }
@@ -62,7 +72,7 @@ public:
     if (std::exchange(refuse_commit, false))
       return std::nullopt;
 
-    check(prepared < entries.size(), "script exhausted");
+    hard_check(prepared < entries.size(), "script exhausted");
     entries[prepared++] = sqe;
 
     return progress.ticket(prepared - submitted);
@@ -112,13 +122,13 @@ struct observations {
 void transfer_done(void *context, transfer_outcome outcome) noexcept {
   auto &value = static_cast<observations *>(context)->transfer;
 
-  check(!value.has_value(), "duplicate transfer delivery");
+  hard_check(!value.has_value(), "duplicate transfer delivery");
 
   value = outcome;
 }
 
 void close_done(void *context, std::optional<io_error> error) noexcept {
-  check(!error, "unexpected close error");
+  hard_check(!error, "unexpected close error");
 
   ++static_cast<observations *>(context)->closes;
 }
@@ -605,6 +615,7 @@ void file_admission_under_small_backlog() {
     check_usage(admitted, admitted * small_bytes);
 
     port.submit(admitted);
+
     for (unsigned remaining = admitted; remaining != 0; --remaining) {
       finish_small(retired + 1);
       ++retired;
@@ -933,6 +944,7 @@ void sticky_write_failure() {
   port.finish(service, 3, 0);
   check(service.quiescent(), "sticky failure test left native obligations");
 }
+
 struct registration_script {
   __u64 live_file{};
   __u64 retired_file{};
@@ -944,6 +956,7 @@ struct registration_script {
   int unregister_error{};
   bool cloned{};
 };
+
 std::array<registration_script, 2> registrations;
 int clone_error{};
 
@@ -1380,7 +1393,7 @@ extern "C" int
 __wrap_io_uring_register_files_update_tag(io_uring *ring, unsigned index,
                                           const int *fds, const __u64 *tags,
                                           unsigned count) noexcept {
-  check(index == 0 && count == 1, "invalid file update range");
+  hard_check(index == 0 && count == 1, "invalid file update range");
 
   auto &state = registrations[static_cast<std::size_t>(ring->ring_fd)];
 
@@ -1388,15 +1401,15 @@ __wrap_io_uring_register_files_update_tag(io_uring *ring, unsigned index,
     if (state.removal_error)
       return std::exchange(state.removal_error, 0);
 
-    check(state.live_file && !state.retired_file && !tags,
-          "invalid file removal");
+    hard_check(state.live_file && !state.retired_file && !tags,
+               "invalid file removal");
     state.retired_file = std::exchange(state.live_file, 0);
   } else {
     if (state.insertion_error)
       return std::exchange(state.insertion_error, 0);
 
-    check(*fds >= 0 && tags && *tags && !state.live_file,
-          "file insertion wrote an occupied slot");
+    hard_check(*fds >= 0 && tags && *tags && !state.live_file,
+               "file insertion wrote an occupied slot");
     state.live_file = *tags;
   }
 
@@ -1408,15 +1421,16 @@ extern "C" int
 __wrap_io_uring_register_buffers_update_tag(io_uring *ring, unsigned index,
                                             const iovec *iov, const __u64 *tags,
                                             unsigned count) noexcept {
-  check(index == 0 && count == 1 && tags && bool(iov->iov_base) == bool(*tags),
-        "invalid buffer update range");
+  hard_check(index == 0 && count == 1 && tags &&
+                 bool(iov->iov_base) == bool(*tags),
+             "invalid buffer update range");
 
   auto &state = registrations[static_cast<std::size_t>(ring->ring_fd)];
 
   if (state.buffer_error)
     return std::exchange(state.buffer_error, 0);
 
-  check(!state.retired_buffer, "buffer replaced before old release CQE");
+  hard_check(!state.retired_buffer, "buffer replaced before old release CQE");
   state.retired_buffer = std::exchange(state.live_buffer, *tags);
 
   return 1;
@@ -1446,10 +1460,10 @@ __wrap_io_uring_unregister_buffers(io_uring *ring) noexcept {
 extern "C" int
 // NOLINTNEXTLINE(bugprone-reserved-identifier)
 __wrap_io_uring_clone_buffers(io_uring *dst, io_uring *src) noexcept {
-  check(dst->ring_fd == 1 && src->ring_fd == 0 &&
-            registrations[0].live_buffer && !registrations[1].live_buffer &&
-            !registrations[1].cloned,
-        "clone did not use an empty destination and live source");
+  hard_check(dst->ring_fd == 1 && src->ring_fd == 0 &&
+                 registrations[0].live_buffer &&
+                 !registrations[1].live_buffer && !registrations[1].cloned,
+             "clone did not use an empty destination and live source");
 
   if (clone_error)
     return std::exchange(clone_error, 0);
@@ -1459,28 +1473,41 @@ __wrap_io_uring_clone_buffers(io_uring *dst, io_uring *src) noexcept {
   return 0;
 }
 
-int main(int argc, char **argv) {
+int main(int argc, char **argv) try {
+  using boost::ut::cfg;
+  using boost::ut::operator""_test;
+  using boost::ut::override;
+
   if (argc == 2 && std::string_view{argv[1]} == "file-admission") {
-    shared_device_turn();
+    "shared device turn"_test = &shared_device_turn;
 
-    file_admission_under_small_backlog();
-
-    return 0;
+    "file admission under small backlog"_test =
+        &file_admission_under_small_backlog;
+    return cfg<override>.run();
   }
+  "callback acknowledgement uses only the port"_test =
+      &callback_acknowledgement_uses_only_the_port;
+  "retirement and exhaustion"_test = &retirement_and_exhaustion;
 
-  callback_acknowledgement_uses_only_the_port();
+  "shared device turn"_test = &shared_device_turn;
 
-  retirement_and_exhaustion();
+  "precommit deadline and close recovery"_test =
+      &precommit_deadline_and_close_recovery;
+  "durability fences"_test = &durability_fences;
 
-  shared_device_turn();
+  "sticky write failure"_test = &sticky_write_failure;
 
-  precommit_deadline_and_close_recovery();
+  "fixed generations and retirement"_test = &fixed_generations_and_retirement;
 
-  durability_fences();
+  "clone failure and delayed release"_test = &clone_failure_and_delayed_release;
 
-  sticky_write_failure();
+  return cfg<override>.run();
+} catch (std::exception const &error) {
+  std::fprintf(stderr, "retirement test failed: %s\n", error.what());
 
-  fixed_generations_and_retirement();
+  return 1;
+} catch (...) {
+  std::fputs("retirement test failed: unknown exception\n", stderr);
 
-  clone_failure_and_delayed_release();
+  return 1;
 }

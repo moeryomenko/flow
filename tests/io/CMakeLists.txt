@@ -59,6 +59,11 @@ if(TARGET flow-linux-uring)
     add_executable(flow-uring-bundle-native-test uring_bundle_native.cpp)
     target_include_directories(
       flow-uring-bundle-native-test
+      SYSTEM
+      PRIVATE "${BOOST_UT_INCLUDE_DIR}"
+    )
+    target_include_directories(
+      flow-uring-bundle-native-test
       PRIVATE
       "${PROJECT_SOURCE_DIR}/src/io/uring"
       "${PROJECT_BINARY_DIR}/tests/uring-fixture"
@@ -163,6 +168,11 @@ if(TARGET flow-linux-uring)
   endif()
 
   add_executable(flow-uring-retirement-test uring_retirement.cpp)
+  target_include_directories(
+    flow-uring-retirement-test
+    SYSTEM
+    PRIVATE "${BOOST_UT_INCLUDE_DIR}"
+  )
   target_link_libraries(flow-uring-retirement-test PRIVATE flow-linux-uring)
   target_link_options(
     flow-uring-retirement-test
@@ -189,6 +199,11 @@ if(TARGET flow-linux-uring)
   )
   list(APPEND io_test_targets flow-uring-retirement-test)
   add_executable(flow-uring-native-test uring_native.cpp)
+  target_include_directories(
+    flow-uring-native-test
+    SYSTEM
+    PRIVATE "${BOOST_UT_INCLUDE_DIR}"
+  )
   target_link_libraries(
     flow-uring-native-test
     PRIVATE flow-linux-uring Threads::Threads
@@ -273,6 +288,11 @@ if(TARGET flow-linux-uring)
   endif()
   list(APPEND io_test_targets flow-uring-native-test)
   add_executable(flow-files-test files.cpp)
+  target_include_directories(
+    flow-files-test
+    SYSTEM
+    PRIVATE "${BOOST_UT_INCLUDE_DIR}"
+  )
   target_link_libraries(flow-files-test PRIVATE flow-linux-uring)
   target_link_options(
     flow-files-test
@@ -307,6 +327,11 @@ if(TARGET flow-linux-uring)
   list(APPEND io_test_targets flow-file-delivery-test)
   if(SCHED_FLOW_TEST_NAMED_URING)
     add_executable(flow-uring-batch-test uring_batch.cpp)
+    target_include_directories(
+      flow-uring-batch-test
+      SYSTEM
+      PRIVATE "${BOOST_UT_INCLUDE_DIR}"
+    )
     # Compile the park-boundary latches only into this fixture.
     target_sources(
       flow-uring-batch-test

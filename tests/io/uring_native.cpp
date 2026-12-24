@@ -1,6 +1,8 @@
 #include "ring.hpp"
 #include <flow/memory/resource.hpp>
 
+#include <boost/ut.hpp>
+
 #include <fcntl.h>
 #include <unistd.h>
 
@@ -9,6 +11,7 @@
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
+#include <exception>
 #include <latch>
 #include <limits>
 #include <optional>
@@ -17,6 +20,7 @@
 #include <vector>
 
 namespace {
+
 std::optional<unsigned> effective_setup_flags;
 bool request_short_enter = false;
 bool saw_short_enter = false;
@@ -38,6 +42,7 @@ extern "C" int
 // NOLINTNEXTLINE(bugprone-reserved-identifier)
 __wrap_io_uring_minor_version() noexcept {
   const int linked_version = __real_io_uring_minor_version();
+
   return wrong_liburing_version ? linked_version + 1 : linked_version;
 }
 
@@ -96,7 +101,9 @@ __wrap_io_uring_submit(io_uring *ring) noexcept {
         ++fixed_buffer_writes;
     }
   }
+
   const auto pending = io_uring_sq_ready(ring);
+
   if (!request_short_enter || pending <= 1)
     return __real_io_uring_submit(ring);
 
@@ -114,14 +121,21 @@ __wrap_io_uring_submit(io_uring *ring) noexcept {
 }
 
 namespace {
+
 using namespace sched_flow::io::uring;
 using namespace std::chrono_literals;
 
-void check(bool value, const char *reason) {
+void hard_check(bool value, const char *reason) {
   if (!value) {
     std::fprintf(stderr, "%s\n", reason);
     std::abort();
   }
+}
+
+void check(bool value, const char *reason) {
+  boost::ut::expect(value) << reason;
+  if (!value)
+    boost::ut::expect(boost::ut::fatal(false));
 }
 
 template <typename Result>
@@ -172,14 +186,14 @@ void transfer_done(void *context,
                    sched_flow::io::uring::transfer_outcome outcome) noexcept {
   auto &value = *static_cast<std::optional<transfer_outcome> *>(context);
 
-  check(!value, "native transfer delivered twice");
+  hard_check(!value, "native transfer delivered twice");
 
   value = outcome;
 }
 
 void close_done(void *context,
                 std::optional<sched_flow::io::io_error> error) noexcept {
-  check(!error, "ordinary native close failed");
+  hard_check(!error, "ordinary native close failed");
 
   ++*static_cast<unsigned *>(context);
 }
@@ -240,6 +254,7 @@ void live_fixed(ring_owner &ring, native_service &service) {
 
   auto drive = [&](auto settled) {
     const auto limit = sched_flow::io::uring::clock::now() + 1s;
+
     while (!settled() && sched_flow::io::uring::clock::now() < limit)
       static_cast<void>(ring.run_one(work));
 
@@ -382,6 +397,7 @@ void live_transfers(ring_owner &ring, native_service &service) {
 
   auto drive = [&](auto settled) {
     const auto limit = sched_flow::io::uring::clock::now() + 1s;
+
     while (!settled() && sched_flow::io::uring::clock::now() < limit)
       static_cast<void>(ring.run_one(work));
 
@@ -470,6 +486,7 @@ int provisioning() {
   }
 
   fail_setup = true;
+
   for (auto result : {ring.start(actual), ring.start()}) {
     check(!result && result.error().stage == startup_stage::setup &&
               result.error().native_error == ENOSYS,
@@ -542,6 +559,7 @@ int native(std::optional<baseline_pin> pin, bool fixed = false) {
   device_group device{{8, 4096}, {&ring}};
   native_service service{ring, device};
   const auto started = pin ? ring.start(*pin) : ring.start_development_probe();
+
   if (!started) {
     const auto error = started.error();
     std::fprintf(
@@ -559,6 +577,7 @@ int native(std::optional<baseline_pin> pin, bool fixed = false) {
     std::fputs("successful native setup not captured\n", stderr);
     std::abort();
   }
+
   std::fprintf(stderr, "startup manifest flags=0x%x; liburing returned=0x%x\n",
                started->setup_flags, *effective_setup_flags);
   check(started->setup_flags == *effective_setup_flags,
@@ -592,7 +611,7 @@ int native(std::optional<baseline_pin> pin, bool fixed = false) {
   std::jthread producer{[&] {
     enter_park.wait();
 
-    check(ring.post(record), "park-racing post rejected");
+    hard_check(ring.post(record), "park-racing post rejected");
 
     posted.count_down();
   }};
@@ -609,7 +628,7 @@ int native(std::optional<baseline_pin> pin, bool fixed = false) {
 
   const auto wakes = ring.wake_events();
   std::jthread notifier{
-      [&] { check(ring.notify(), "remote notify rejected"); }};
+      [&] { hard_check(ring.notify(), "remote notify rejected"); }};
   notifier.join();
 
   for (unsigned i = 0; i != 256; ++i) {
@@ -646,7 +665,7 @@ int native(std::optional<baseline_pin> pin, bool fixed = false) {
   std::jthread late_notifier{[&] {
     notify_at_park.wait();
 
-    check(ring.notify(), "park-racing notification rejected");
+    hard_check(ring.notify(), "park-racing notification rejected");
 
     notification_posted.count_down();
   }};
@@ -693,6 +712,7 @@ int native(std::optional<baseline_pin> pin, bool fixed = false) {
         "accepted command was not drained after seal");
 
   auto closing = ring.try_close();
+
   for (unsigned i = 0; i != 256 && closing == close_result::native_pending;
        ++i) {
     closing = ring.try_close();
@@ -709,22 +729,42 @@ int native(std::optional<baseline_pin> pin, bool fixed = false) {
 }
 } // namespace
 
-int main(int argc, char **argv) {
+int main(int argc, char **argv) try {
+  using boost::ut::cfg;
+  using boost::ut::operator""_test;
+  using boost::ut::override;
+
   if (argc == 2 && std::string_view{argv[1]} == "provisioning") {
-    return provisioning();
-  }
-  if (argc == 2 && std::string_view{argv[1]} == "local") {
-    return native(std::nullopt);
-  }
-  if (argc == 4 && std::string_view{argv[1]} == "pinned") {
-    return native(baseline_pin{argv[2], argv[3]});
-  }
-  if (argc == 2 && std::string_view{argv[1]} == "fixed-local") {
-    return native(std::nullopt, true);
-  }
-  if (argc == 4 && std::string_view{argv[1]} == "fixed-pinned") {
-    return native(baseline_pin{argv[2], argv[3]}, true);
+    "provisioning"_test = [] {
+      check(provisioning() == 0, "provisioning failed");
+    };
+  } else if (argc == 2 && std::string_view{argv[1]} == "local") {
+    "native local"_test = [] {
+      check(native(std::nullopt) == 0, "native failed");
+    };
+  } else if (argc == 4 && std::string_view{argv[1]} == "pinned") {
+    "native pinned"_test = [&] {
+      check(native(baseline_pin{argv[2], argv[3]}) == 0, "native failed");
+    };
+  } else if (argc == 2 && std::string_view{argv[1]} == "fixed-local") {
+    "fixed local"_test = [] {
+      check(native(std::nullopt, true) == 0, "native failed");
+    };
+  } else if (argc == 4 && std::string_view{argv[1]} == "fixed-pinned") {
+    "fixed pinned"_test = [&] {
+      check(native(baseline_pin{argv[2], argv[3]}, true) == 0, "native failed");
+    };
+  } else {
+    return 2;
   }
 
-  return 2;
+  return cfg<override>.run();
+} catch (std::exception const &error) {
+  std::fprintf(stderr, "native test failed: %s\n", error.what());
+
+  return 1;
+} catch (...) {
+  std::fputs("native test failed: unknown exception\n", stderr);
+
+  return 1;
 }

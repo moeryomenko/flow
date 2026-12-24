@@ -3,6 +3,8 @@
 
 #include <flow/linux_uring.hpp>
 
+#include <boost/ut.hpp>
+
 #include <fcntl.h>
 #include <sys/stat.h>
 #include <unistd.h>
@@ -28,6 +30,7 @@
 #include <vector>
 
 namespace {
+
 constexpr auto chunk = std::size_t{64} * 1024;
 unsigned writes = 0;
 unsigned reads = 0;
@@ -68,6 +71,7 @@ __wrap_io_uring_submit(io_uring *ring) noexcept {
     if (ring->flags & IORING_SETUP_SQPOLL)
       sqpoll_fd = ring->ring_fd;
   }
+
   for (auto index = ring->sq.sqe_head; index != ring->sq.sqe_tail; ++index) {
     auto &sqe = ring->sq.sqes[index & ring->sq.ring_mask];
     if (sqe.opcode == IORING_OP_READ) {
@@ -75,6 +79,7 @@ __wrap_io_uring_submit(io_uring *ring) noexcept {
       if (ring->flags & IORING_SETUP_IOPOLL)
         ++polled_reads;
     }
+
     if (sqe.opcode == IORING_OP_FSYNC) {
       ++syncs;
       if (!(ring->flags & IORING_SETUP_IOPOLL))
@@ -82,6 +87,7 @@ __wrap_io_uring_submit(io_uring *ring) noexcept {
       last_sync_flags = sqe.fsync_flags;
       writes_at_sync = writes;
     }
+
     if (sqe.opcode == IORING_OP_WRITE) {
       ++writes;
       if (ring->flags & IORING_SETUP_IOPOLL)
@@ -93,11 +99,13 @@ __wrap_io_uring_submit(io_uring *ring) noexcept {
       if (writes == failed_write)
         sqe.fd = -1;
     }
+
     if (sqe.opcode == IORING_OP_CLOSE && !(ring->flags & IORING_SETUP_IOPOLL))
       ++normal_closes;
     if (sqe.opcode == IORING_OP_ASYNC_CANCEL)
       ++native_cancels;
   }
+
   return __real_io_uring_submit(ring);
 }
 
@@ -138,16 +146,23 @@ __wrap_io_uring_wait_cqes_min_timeout(io_uring *ring, io_uring_cqe **entry,
 #endif
 
 namespace {
+
 using namespace sched_flow;
 using namespace sched_flow::io;
 using namespace sched_flow::io::uring;
 using namespace std::chrono_literals;
 
-void check(bool value, char const *message) {
+void hard_check(bool value, char const *message) {
   if (!value) {
     std::fprintf(stderr, "%s\n", message);
     std::abort();
   }
+}
+
+void check(bool value, char const *message) {
+  boost::ut::expect(value) << message;
+  if (!value)
+    boost::ut::expect(boost::ut::fatal(false));
 }
 
 template <typename T> struct observation {
@@ -173,7 +188,7 @@ template <typename T> struct receiver {
 
 private:
   void finish(auto value) noexcept {
-    check(status->result.index() == 0, "delivered twice");
+    hard_check(status->result.index() == 0, "delivered twice");
 
     status->result = std::move(value);
     if (status->sequence)
@@ -194,6 +209,7 @@ void drive(ring_owner &ring, auto settled) {
   polling_work work;
 
   const auto until = io::uring::clock::now() + 2s;
+
   while (!settled() && io::uring::clock::now() < until)
     static_cast<void>(ring.run_one(work));
 
@@ -299,6 +315,7 @@ bool polling_live(std::string_view mode, std::optional<baseline_pin> pin = {}) {
                  opened.error().value(), opened.error().message().c_str());
     std::exit(1);
   }
+
   auto &context = *opened;
 
   const auto caps = context.polling();
@@ -330,6 +347,7 @@ bool polling_live(std::string_view mode, std::optional<baseline_pin> pin = {}) {
     check(minimum_wait_calls == 1, "minimum wait masked a near deadline");
 
     const auto cutoff = io::uring::clock::now() + 1s;
+
     while (minimum_wait_calls == 1 && io::uring::clock::now() < cutoff)
       context.wait_until(io::uring::clock::now() + 1ms);
 
@@ -365,10 +383,12 @@ bool polling_live(std::string_view mode, std::optional<baseline_pin> pin = {}) {
     check(::posix_fallocate(fd, 0, 3 * chunk) == 0,
           "could not preallocate regular-file IOPOLL fixture");
   }
+
   auto file = context.adopt_file(fd).value();
 
   auto drive_context = [&](auto settled) {
     const auto until = io::uring::clock::now() + 2s;
+
     while (!settled() && io::uring::clock::now() < until)
       context.poll();
 
@@ -392,6 +412,7 @@ bool polling_live(std::string_view mode, std::optional<baseline_pin> pin = {}) {
   }};
 
   const auto cutoff = io::uring::clock::now() + 2s;
+
   while (!initial_sync.result.index() && io::uring::clock::now() < cutoff)
     context.wait_until(cutoff);
 
@@ -450,6 +471,7 @@ bool polling_live(std::string_view mode, std::optional<baseline_pin> pin = {}) {
   drive_context([&] { return readback.result.index() != 0; });
 
   const auto *received = std::get_if<transfer_result>(&readback.result);
+
   if (const auto *failure = std::get_if<io_error>(&readback.result))
     std::fprintf(stderr, "fixture readback failed: %s (%d)\n",
                  failure->code.message().c_str(), failure->code.value());
@@ -519,6 +541,7 @@ bool polling_live(std::string_view mode, std::optional<baseline_pin> pin = {}) {
               native_cancels == 2 && normal_closes == 2,
           "last-handle shutdown did not retire the committed target");
   }
+
   std::puts("FILE polling profile: write, fence, stop and close passed");
 
   std::printf(
@@ -533,11 +556,13 @@ bool polling_live(std::string_view mode, std::optional<baseline_pin> pin = {}) {
         std::fopen(path.c_str(), "r"), close_info};
     if (info) {
       std::array<char, 256> line{};
+
       while (std::fgets(line.data(), line.size(), info.get()))
         if (std::string_view{line.data()}.starts_with("Sq"))
           std::fputs(line.data(), stdout);
     }
   }
+
   return received != nullptr;
 }
 
@@ -915,18 +940,27 @@ void durability(ring_owner &ring, native_service &service) {
 } // namespace
 
 int main(int argc, char **argv) try {
+  using boost::ut::cfg;
+  using boost::ut::operator""_test;
+  using boost::ut::override;
+
   if (argc == 2 && std::string_view{argv[1]} == "poll-config") {
-    polling_configuration();
-    return 0;
+    "polling configuration"_test = &polling_configuration;
+
+    return cfg<override>.run();
   }
+
   if (argc == 2 || argc == 4) {
     const std::string_view mode{argv[1]};
     if (mode.starts_with("poll-normal") || mode.starts_with("poll-sqpoll") ||
         mode.starts_with("poll-iopoll")) {
-      return (argc == 4 ? polling_live(mode, baseline_pin{argv[2], argv[3]})
-                        : polling_live(mode))
-                 ? 0
-                 : 1;
+      "polling profile"_test = [&] {
+        check(argc == 4 ? polling_live(mode, baseline_pin{argv[2], argv[3]})
+                        : polling_live(mode),
+              "polling profile failed");
+      };
+
+      return cfg<override>.run();
     }
   }
 
@@ -942,14 +976,21 @@ int main(int argc, char **argv) try {
                  started.error().native_error);
     return 1;
   }
-  positional(ring, service);
-  ordering_and_close(ring, service);
-  direct_io(ring, service);
-  attachment_and_last_handle(ring, service);
-  durability(ring, service);
-  check(service.quiescent(), "FILE left native obligations after close");
+  "positional transfers"_test = [&] { positional(ring, service); };
+
+  "ordering and close"_test = [&] { ordering_and_close(ring, service); };
+
+  "direct I/O"_test = [&] { direct_io(ring, service); };
+
+  "attachment and last handle"_test = [&] {
+    attachment_and_last_handle(ring, service);
+  };
+
+  "durability"_test = [&] { durability(ring, service); };
+  hard_check(service.quiescent(), "FILE left native obligations after close");
 
   ring.seal_commands();
+
   while (ring.try_close() != close_result::closed) {
   }
 
@@ -957,7 +998,13 @@ int main(int argc, char **argv) try {
               started->development ? "development" : "pinned",
               started->kernel.release, started->kernel.version,
               started->liburing_major, started->liburing_minor);
+  return cfg<override>.run();
 } catch (std::exception const &error) {
   std::fprintf(stderr, "FILE test failed: %s\n", error.what());
+
+  return 1;
+} catch (...) {
+  std::fputs("FILE test failed: unknown exception\n", stderr);
+
   return 1;
 }

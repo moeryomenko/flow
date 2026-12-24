@@ -1,6 +1,8 @@
 #include "baseline.hpp"
 #include "bundle/batch.hpp"
 
+#include <boost/ut.hpp>
+
 #include <netinet/in.h>
 #include <sys/socket.h>
 #include <sys/utsname.h>
@@ -11,15 +13,16 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <exception>
 
 namespace {
 namespace ring = sched_flow::io::uring;
 
 void check(bool valid, const char *message) {
-  if (!valid) {
-    std::fprintf(stderr, "%s (errno=%d)\n", message, errno);
-    std::abort();
-  }
+  const int native_errno = errno;
+  boost::ut::expect(valid) << message << " (errno=" << native_errno << ")";
+  if (!valid)
+    boost::ut::expect(boost::ut::fatal(false));
 }
 
 struct descriptor {
@@ -95,6 +98,7 @@ void send_case(unsigned published, unsigned stride, const char *name,
   check(buffers != nullptr, "register raw send group");
 
   std::array<unsigned char, 4 * 65536> input{};
+
   for (unsigned i = 0; i != published * stride; ++i)
     input[i] = static_cast<unsigned char>(i % 251);
   for (unsigned i = 0; i != published; ++i)
@@ -117,6 +121,7 @@ void send_case(unsigned published, unsigned stride, const char *name,
   unsigned confirmed{};
 
   unsigned continuations{};
+
   while (true) {
     io_uring_cqe *cqe{};
 
@@ -144,6 +149,7 @@ void send_case(unsigned published, unsigned stride, const char *name,
 
     ++continuations;
   }
+
   std::uint16_t head{};
   check(io_uring_buf_ring_head(&queue, group, &head) == 0 &&
             head >= (confirmed + stride - 1) / stride && head <= published,
@@ -185,20 +191,40 @@ void send_case(unsigned published, unsigned stride, const char *name,
 }
 } // namespace
 
-int main() {
+int main() try {
+  using boost::ut::cfg;
+  using boost::ut::operator""_test;
+  using boost::ut::override;
   utsname host{};
-  check(::uname(&host) == 0 && ring::baseline_machine == host.machine &&
-            ring::baseline_release == host.release &&
-            ring::baseline_build == host.version &&
-            io_uring_major_version() == ring::baseline_liburing_major &&
-            io_uring_minor_version() == ring::baseline_liburing_minor,
-        "raw bundle test requires the named kernel/liburing tuple");
+  if (!(::uname(&host) == 0 && ring::baseline_machine == host.machine &&
+        ring::baseline_release == host.release &&
+        ring::baseline_build == host.version &&
+        io_uring_major_version() == ring::baseline_liburing_major &&
+        io_uring_minor_version() == ring::baseline_liburing_minor)) {
+    std::fprintf(stderr,
+                 "raw bundle test requires the named kernel/liburing tuple "
+                 "(errno=%d)\n",
+                 errno);
+    return 1;
+  }
 
-  send_case<256>(256, 1, "boundary-256", 0);
+  "boundary 256"_test = [] { send_case<256>(256, 1, "boundary-256", 0); };
 
-  send_case<512>(257, 1, "boundary-257", 1);
+  "boundary 257"_test = [] { send_case<512>(257, 1, "boundary-257", 1); };
 
-  send_case<4>(4, 65536, "nonwaiting", 0, true);
+  "nonwaiting"_test = [] { send_case<4>(4, 65536, "nonwaiting", 0, true); };
 
-  send_case<512>(512, 512, "wide-backpressure", 0, true);
+  "wide backpressure"_test = [] {
+    send_case<512>(512, 512, "wide-backpressure", 0, true);
+  };
+
+  return cfg<override>.run();
+} catch (std::exception const &error) {
+  std::fprintf(stderr, "bundle native test failed: %s\n", error.what());
+
+  return 1;
+} catch (...) {
+  std::fputs("bundle native test failed: unknown exception\n", stderr);
+
+  return 1;
 }
