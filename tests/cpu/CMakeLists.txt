@@ -26,6 +26,7 @@ set_tests_properties(flow.cpu.admission-model flow.cpu.admission-races
   PROPERTIES LABELS unit TIMEOUT 20)
 
 add_executable(flow-cpu-grants-test grants.cpp)
+target_include_directories(flow-cpu-grants-test SYSTEM PRIVATE "${flow_admission_ut_include}")
 target_link_libraries(flow-cpu-grants-test PRIVATE
   flow-cpu-admission Threads::Threads
 )
