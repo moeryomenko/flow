@@ -74,6 +74,8 @@ if(TARGET flow-linux-uring)
   target_include_directories(flow-uring-device-test PRIVATE
     "${PROJECT_SOURCE_DIR}/src/io/uring")
   target_link_libraries(flow-uring-device-test PRIVATE flow-linux-uring)
+  target_include_directories(flow-uring-device-test SYSTEM PRIVATE
+    "${BOOST_UT_INCLUDE_DIR}")
   add_test(NAME flow.uring-device COMMAND flow-uring-device-test)
   set_tests_properties(flow.uring-device PROPERTIES LABELS unit TIMEOUT 20)
   list(APPEND io_test_targets flow-uring-device-test)

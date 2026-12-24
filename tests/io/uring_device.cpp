@@ -1,8 +1,10 @@
 #include "device/commands.hpp"
 
+#include <boost/ut.hpp>
+
 #include <array>
 #include <cstdio>
-#include <cstdlib>
+#include <exception>
 #include <limits>
 #include <utility>
 
@@ -11,10 +13,9 @@ using namespace sched_flow::io;
 using namespace sched_flow::io::uring;
 
 void check(bool value, const char *reason) {
-  if (!value) {
-    std::fprintf(stderr, "%s\n", reason);
-    std::abort();
-  }
+  boost::ut::expect(value) << reason;
+  if (!value)
+    boost::ut::expect(boost::ut::fatal(false));
 }
 
 class recording_provider final : public device_command_provider {
@@ -162,12 +163,20 @@ void provider_refusal_leaves_no_effect_or_credit() {
 }
 } // namespace
 
-int main() {
-  rejects_requests_outside_the_grant();
-
-  malformed_grants_fail_closed();
-
-  retains_accounting_until_result_and_release();
-
-  provider_refusal_leaves_no_effect_or_credit();
+int main() try {
+  using namespace boost::ut;
+  "requests outside the grant are rejected"_test =
+      &rejects_requests_outside_the_grant;
+  "malformed grants fail closed"_test = &malformed_grants_fail_closed;
+  "accounting persists until result and release"_test =
+      &retains_accounting_until_result_and_release;
+  "provider refusal leaves no effect or credit"_test =
+      &provider_refusal_leaves_no_effect_or_credit;
+  return cfg<override>.run();
+} catch (std::exception const &error) {
+  std::fprintf(stderr, "device model test failed: %s\n", error.what());
+  return 1;
+} catch (...) {
+  std::fputs("device model test failed: unknown exception\n", stderr);
+  return 1;
 }
