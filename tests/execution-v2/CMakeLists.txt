@@ -56,6 +56,7 @@ foreach(case IN ITEMS protocol domains algorithms inline-cost transitions fan-in
   add_test(NAME "flow.execution.${case}" COMMAND "${target}")
   set_tests_properties("flow.execution.${case}" PROPERTIES LABELS unit TIMEOUT 15)
 endforeach()
+target_include_directories(flow-execution-scope SYSTEM PRIVATE "${BOOST_UT_INCLUDE_DIR}")
 
 add_executable(flow-execution-domain-transform consumer/domain-transform.cpp)
 target_link_libraries(flow-execution-domain-transform PRIVATE flow::execution)

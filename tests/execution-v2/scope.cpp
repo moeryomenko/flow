@@ -1,5 +1,7 @@
 #include <flow/execution.hpp>
 
+#include <boost/ut.hpp>
+
 #include <atomic>
 #include <barrier>
 #include <concepts>
@@ -467,10 +469,17 @@ int main(int argc, char **argv) {
     destroy_unjoined_scope();
     return EXIT_FAILURE;
   }
-  const bool passed =
-      queue_multiple_joiners() && close_race() && associate_lifetime() &&
-      uses_owned_association() && spawn_results() && discarded_future() &&
-      stop_callbacks() && reentrant_stop(true) && reentrant_stop(false) &&
-      dependent_future() && allocator_selection();
-  return passed ? EXIT_SUCCESS : EXIT_FAILURE;
+  using namespace boost::ut;
+  "queue_multiple_joiners"_test = [] { expect(queue_multiple_joiners()); };
+  "close_race"_test = [] { expect(close_race()); };
+  "associate_lifetime"_test = [] { expect(associate_lifetime()); };
+  "uses_owned_association"_test = [] { expect(uses_owned_association()); };
+  "spawn_results"_test = [] { expect(spawn_results()); };
+  "discarded_future"_test = [] { expect(discarded_future()); };
+  "stop_callbacks"_test = [] { expect(stop_callbacks()); };
+  "reentrant_stop_scope"_test = [] { expect(reentrant_stop(true)); };
+  "reentrant_stop_external"_test = [] { expect(reentrant_stop(false)); };
+  "dependent_future"_test = [] { expect(dependent_future()); };
+  "allocator_selection"_test = [] { expect(allocator_selection()); };
+  return cfg<override>.run();
 }
