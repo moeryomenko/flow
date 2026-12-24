@@ -1,4 +1,5 @@
 #pragma once
+
 #include <cstdint>
 #include <expected>
 #include <filesystem>
@@ -85,6 +86,7 @@ struct row {
   series base{}, current{};
   double delta{}, low{}, high{};
   bool measured{};
+  bool has_interval{};
   std::string reason;
 };
 
@@ -93,9 +95,8 @@ enum class report_view : std::uint8_t { comparison, run };
 struct comparison_options {
   bootstrap method{bootstrap::independent};
   std::uint32_t seed{42};
-  double threshold_pct{5};
+  double threshold_pct{};
   unsigned rounds{2000};
-  unsigned minimum_repetitions{10};
 };
 
 struct report {

@@ -172,19 +172,6 @@ std::string evaluate(row &r, const comparison_options &options) {
     return "INCOMPATIBLE";
   }
 
-  if (std::ranges::min(a.samples) <= 0) {
-    r.reason = "baseline samples must be positive";
-
-    return "INVALID";
-  }
-
-  if (std::min(a.samples.size(), b.samples.size()) <
-      options.minimum_repetitions) {
-    r.reason = "too few process repetitions";
-
-    return "INCONCLUSIVE";
-  }
-
   std::vector<double> paired_current;
 
   if (options.method == bootstrap::paired) {
@@ -243,6 +230,35 @@ std::string evaluate(row &r, const comparison_options &options) {
     }
   }
 
+  const auto baseline = median(a.samples);
+
+  const auto current = median(b.samples);
+
+  if (baseline == 0) {
+    r.reason = "zero baseline has no percentage change";
+    return current == 0 ? "UNCHANGED" : "INCONCLUSIVE";
+  }
+
+  auto change = [](double x, double y) { return 100 * ((y - x) / x); };
+  r.delta = change(baseline, current);
+
+  if (!std::isfinite(r.delta)) {
+    r.reason = "nonfinite percentage change";
+    return "INVALID";
+  }
+
+  r.measured = true;
+
+  if (std::min(a.samples.size(), b.samples.size()) < 2) {
+    r.reason = "one observation cannot estimate uncertainty";
+    return "INCONCLUSIVE";
+  }
+
+  if (std::ranges::min(a.samples) == 0) {
+    r.reason = "bootstrap may draw a zero baseline";
+    return "INCONCLUSIVE";
+  }
+
   std::mt19937 gen(options.seed);
   auto index = [&](std::size_t size) {
     const auto range = static_cast<unsigned long long>(gen.max()) + 1;
@@ -260,9 +276,6 @@ std::string evaluate(row &r, const comparison_options &options) {
 
     return median(std::move(v));
   };
-
-  auto change = [](double x, double y) { return 100 * ((y - x) / x); };
-  r.delta = change(median(a.samples), median(b.samples));
 
   std::vector<double> d;
 
@@ -286,7 +299,8 @@ std::string evaluate(row &r, const comparison_options &options) {
     }
 
     auto value = change(x, y);
-    if (!std::isfinite(value) || !std::isfinite(r.delta)) {
+    if (!std::isfinite(value)) {
+      r.measured = false;
       r.reason = "nonfinite percentage change";
 
       return "INVALID";
@@ -298,7 +312,7 @@ std::string evaluate(row &r, const comparison_options &options) {
   std::ranges::sort(d);
   r.low = d[options.rounds / 40 - 1];
   r.high = d[options.rounds - options.rounds / 40 - 1];
-  r.measured = true;
+  r.has_interval = true;
 
   if (r.low > options.threshold_pct)
     return a.direction == goal::lower ? "REGRESSED" : "IMPROVED";
@@ -329,8 +343,8 @@ report compare(const dataset &base, const dataset &current,
 
   out.options = options;
 
-  if (options.rounds < 40 || options.minimum_repetitions == 0 ||
-      !std::isfinite(options.threshold_pct) || options.threshold_pct < 0) {
+  if (options.rounds < 40 || !std::isfinite(options.threshold_pct) ||
+      options.threshold_pct < 0) {
     out.exit_code = 2;
     out.error = "invalid comparison options";
 
@@ -367,9 +381,9 @@ report compare(const dataset &base, const dataset &current,
       r.status = evaluate(r, options);
     }
 
-    if (r.status == "REGRESSED")
-      out.exit_code = std::max(1, out.exit_code);
-    else if (r.status != "IMPROVED" && r.status != "UNCHANGED")
+    if (r.status == "INVALID" || r.status == "INCOMPATIBLE" ||
+        r.base.lost_samples.value_or(0) != 0 ||
+        r.current.lost_samples.value_or(0) != 0)
       out.exit_code = 2;
 
     out.rows.push_back(std::move(r));
@@ -474,7 +488,7 @@ report compare(const run &base, const run &current,
 
   std::set<std::string> fields;
   for (auto key :
-       {"dirty", "toolchain", "stl", "flags", "flow_profile", "backend",
+       {"toolchain", "stl", "flags", "flow_profile", "backend",
         "backend_version", "cpu", "topology", "smt", "affinity", "governor",
         "kernel", "allocator", "workload_hash", "profiling_mode", "clock"})
     fields.insert(key);
@@ -684,8 +698,9 @@ std::string render(const report &result, format f) {
         << (result.options.method == bootstrap::paired ? "paired"
                                                        : "independent")
         << "-bootstrap-median\",\"rounds\":" << result.options.rounds
-        << ",\"seed\":" << result.options.seed
-        << ",\"threshold_pct\":" << result.options.threshold_pct;
+        << ",\"seed\":" << result.options.seed;
+      if (result.options.threshold_pct > 0)
+        o << ",\"threshold_pct\":" << result.options.threshold_pct;
     }
 
     o << ",\"exit_code\":" << result.exit_code << ",\"rows\":[";
@@ -705,14 +720,20 @@ std::string render(const report &result, format f) {
       }
 
       o << ",\"current\":";
-      dump(o, r.current);
 
+      dump(o, r.current);
       if (!summary) {
+        o << ",\"delta_pct\":";
         if (r.measured)
-          o << ",\"delta_pct\":" << r.delta << ",\"ci95_pct\":[" << r.low << ','
-            << r.high << ']';
+          o << r.delta;
         else
-          o << ",\"delta_pct\":null,\"ci95_pct\":null";
+          o << "null";
+
+        o << ",\"ci95_pct\":";
+        if (r.measured && r.has_interval)
+          o << '[' << r.low << ',' << r.high << ']';
+        else
+          o << "null";
       }
 
       if (!r.reason.empty())
@@ -774,17 +795,17 @@ std::string render(const report &result, format f) {
   else if (md)
     o << "## Flow / ";
 
-  o << (summary                 ? "MEASUREMENTS"
-        : result.exit_code == 0 ? "PASS"
-        : result.exit_code == 1 ? "REGRESSION"
-                                : "BLOCKED");
+  o << (summary ? "MEASUREMENTS" : "COMPARISON");
   if (summary) {
     o << (html ? "</h1><table>" : "\n\n");
   } else {
     o << (html ? "</h1><p>" : "\n")
       << (result.options.method == bootstrap::paired ? "Paired" : "Independent")
-      << " medians | 95% bootstrap CI | threshold "
-      << result.options.threshold_pct << "%" << (html ? "</p><table>" : "\n\n");
+      << " medians | 95% bootstrap CI";
+    if (result.options.threshold_pct > 0)
+      o << " | threshold " << result.options.threshold_pct << "%";
+
+    o << (html ? "</p><table>" : "\n\n");
   }
 
   if (!result.error.empty())
@@ -855,7 +876,9 @@ std::string render(const report &result, format f) {
   for (auto &r : result.rows)
     line(r.name, value(r.base), value(r.current),
          r.measured ? std::format("{:+.2f}%", r.delta) : "-",
-         r.measured ? std::format("[{:+.2f}, {:+.2f}]", r.low, r.high) : "-",
+         r.measured && r.has_interval
+             ? std::format("[{:+.2f}, {:+.2f}]", r.low, r.high)
+             : "-",
          r.reason.empty() ? r.status : r.status + ": " + r.reason);
 
   if (html) {

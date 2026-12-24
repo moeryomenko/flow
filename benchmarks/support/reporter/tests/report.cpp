@@ -1,10 +1,14 @@
 #include "report.hpp"
+
 #include <boost/ut.hpp>
+
 #include <fstream>
 #include <limits>
 #include <random>
 #include <sstream>
+
 using namespace flow::bench;
+
 int main(int argc, char **argv) {
   if (argc != 2)
     return 2;
@@ -18,7 +22,8 @@ int main(int argc, char **argv) {
   "latency"_test = [&] {
     auto r = compare(a, b);
 
-    expect(eq(r.exit_code, 1));
+    expect(eq(r.exit_code, 0));
+    expect(r.rows.front().status == "REGRESSED");
     expect(eq(r.rows.front().delta, 20.0));
     expect(eq(compare(a, sample(105)).exit_code, 0));
   };
@@ -35,12 +40,23 @@ int main(int argc, char **argv) {
     expect(compare({}, b).rows[0].status == "NEW");
   };
 
-  "invalid baseline"_test = [&] {
+  "zero baselines retain counts without a percentage"_test = [&] {
     auto zero = compare(sample(0), b);
 
-    expect(zero.rows[0].status == "INVALID");
+    expect(eq(zero.exit_code, 0));
+    expect(zero.rows[0].status == "INCONCLUSIVE");
+    expect(!zero.rows[0].measured);
     expect(!zero.rows[0].reason.empty());
+    expect(compare(sample(0), sample(0)).rows[0].status == "UNCHANGED");
 
+    auto mixed = a;
+    mixed.at("a").samples.front() = 0;
+    auto result = compare(mixed, b);
+    expect(result.rows[0].measured);
+    expect(!result.rows[0].has_interval);
+  };
+
+  "invalid samples"_test = [&] {
     auto invalid = b;
     invalid.at("a").samples[0] = std::numeric_limits<double>::quiet_NaN();
     auto nonfinite = compare(a, invalid);
@@ -62,13 +78,25 @@ int main(int argc, char **argv) {
     expect(compare(x, b).rows[0].status == "INCOMPATIBLE");
   };
 
-  "small population"_test = [&] {
+  "small samples retain the observed change"_test = [&] {
     auto x = a;
     x.at("a").samples.resize(2);
     auto result = compare(x, b);
 
+    expect(result.rows[0].has_interval);
+    expect(eq(result.rows[0].delta, 20.0));
+
+    x.at("a").samples.resize(1);
+    result = compare(x, b);
+
+    expect(eq(result.exit_code, 0));
     expect(result.rows[0].status == "INCONCLUSIVE");
     expect(!result.rows[0].reason.empty());
+    expect(result.rows[0].measured);
+    expect(!result.rows[0].has_interval);
+    expect(render(result, format::json).contains("\"delta_pct\":20"));
+    expect(render(result, format::json).contains("\"ci95_pct\":null"));
+    expect(!render(result, format::json).contains("threshold_pct"));
   };
 
   "paired blocks and configurable threshold"_test = [&] {
@@ -159,6 +187,7 @@ int main(int argc, char **argv) {
     input.metadata["profiling_mode"] = {"none", ""};
     other.metadata = input.metadata;
     other.metadata["revision"] = {"different", ""};
+    other.metadata["dirty"] = {"true", ""};
 
     for (int i = 0; i < 12; ++i)
       other.measurements.begin()->second.process_ids[i] =
@@ -251,11 +280,14 @@ int main(int argc, char **argv) {
     expect(compare(x, b).rows[0].status == "INCONCLUSIVE");
   };
 
-  "strict comparison boundaries and options"_test = [&] {
-    expect(compare(a, sample(95)).rows[0].status == "UNCHANGED");
+  "only an explicit threshold changes classification"_test = [&] {
+    expect(compare(a, sample(95)).rows[0].status == "IMPROVED");
     expect(compare(a, sample(94)).rows[0].status == "IMPROVED");
     expect(compare(a, sample(106)).rows[0].status == "REGRESSED");
+
     comparison_options options;
+    options.threshold_pct = 5;
+    expect(compare(a, sample(95), options).rows[0].status == "UNCHANGED");
     options.rounds = 0;
     expect(eq(compare(a, b, options).exit_code, 2));
   };
@@ -278,4 +310,6 @@ int main(int argc, char **argv) {
     expect(render(compare(*x, *x), format::html).contains("&lt;"));
     expect(render(compare(*x, *x), format::markdown).contains("&#124;"));
   };
+
+  return cfg<override>.run();
 }

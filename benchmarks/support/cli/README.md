@@ -2,7 +2,7 @@
 
 `flow-bench` is a private Linux tool. The default Flow build and installed
 package don't include it. Build the tool with CMake 4.4 or newer and a C++23
-compiler. A prepared offline build can use the unpacked dependency archives.
+compiler. The following offline build uses unpacked dependency archives.
 
 ```sh
 cmake -S . -B build/bench -G Ninja -DCMAKE_BUILD_TYPE=Release \
@@ -21,12 +21,14 @@ The reporter and CLI checks use boost-ext/ut from the include directory
 selected at configure time. Benchmark dependencies stay out of Flow's install
 and exports.
 
+Start with the [local development cycle](../../README.md). The run directory
+contains `run.json` and the individual child runs. Compare directly against
+that directory. An optional `baseline save` copies the initial record to a
+new file for reuse.
+
 ```sh
 "$bench" list
-"$bench" run --suite core --out artifacts/base
 "$bench" baseline save --input artifacts/base --out baselines/local.json
-"$bench" run --suite core --out artifacts/current
-"$bench" compare --baseline baselines/local.json --input artifacts/current --out artifacts/diff
 "$bench" report --input artifacts/current --out artifacts/report
 ```
 
@@ -35,10 +37,12 @@ changes that count. Each child records its own samples. The parent records one
 median per process and retains the individual child runs under the output
 directory. The queue round trip uses nanobench epochs. Scheduler submit/wait
 uses one Google Benchmark driver and a separate Flow hosted worker.
-`compare` works offline and defaults to a 5% threshold with a deterministic
-95% independent bootstrap interval. Use `--threshold`, `--seed` or `--method`
-to select the development comparison rule. An input source with actual AB/BA
-block metadata is required for `--method paired`.
+`compare` reports median changes and a deterministic 95% bootstrap interval
+when the observations support it. A single observation still gives a
+difference. A zero baseline has no percentage change. The optional
+`--threshold` changes the labels only when explicitly supplied. Use
+`--method paired` for matching AB/BA block data and `--seed` to select the
+bootstrap seed.
 
 ```sh
 "$bench" profile --tool samply --case scheduler/submit_wait \
@@ -59,9 +63,10 @@ case, ELF build ID and seed. Linked reports copy retained artifacts into their
 own directory for offline viewing. Only clean timing runs participate in
 comparison. Explicit recording without valid evidence fails with exit 2.
 
-`compare` returns 0 for a conclusive check without regression, 1 for a
-regression, or 2 for invalid or blocked evidence. Preserve the raw input and
-use a fresh directory for each run, comparison, report or profile.
+`compare` returns 0 for a valid comparison, including slower and inconclusive
+results. It returns 2 for invalid or incompatible data. Use a fresh directory
+for each run, comparison, report or profile.
+
 ## Workloads
 
 The default `smoke` suite runs the queue and scheduler cases. Use

@@ -1,13 +1,12 @@
 # Flow benchmark reporter
 
-This standalone control retains the kit's TSV examples and golden outputs.
+The standalone reporter includes TSV examples and expected outputs.
 `flow-reporter` is a private C++23 target; it is not installed with Flow. The
 JSON run input is version 1. Its measurement observations identify process
 repetitions, epochs, engine repetitions, or aggregates; only process
-repetitions can establish a comparison verdict. Paired mode requires unique,
-matching block IDs. The revision is intentionally excluded from host
-compatibility. Missing host compatibility information blocks a run-level
-comparison. Profiled timings do not qualify for a clean comparison.
+repetitions support a comparison between runs. Paired mode requires unique,
+matching block IDs. Revision and working-tree state can differ. The workload and environment
+must be comparable. Use unprofiled timings for the comparison.
 
 Each JSON process observation has a unique process ID, and IDs must not
 overlap the two runs. Give paired observations matching block IDs and
@@ -19,7 +18,7 @@ exact maxima require individual observations. Record open-loop arrival,
 rejection, expiration, drop, never-submitted and deadline counts as distinct
 metrics. Unavailable data carries a reason instead of a fabricated value.
 See `examples/run.json` for a deliberately incomplete synthetic environment;
-it therefore cannot establish a host-compatible comparison.
+its missing metadata prevents a run-level comparison.
 
 The target requires an installed nlohmann/json CMake config package, version
 3.11 or newer; 3.12.0 was used for local GCC and Clang checks. Upstream is
@@ -40,7 +39,7 @@ ctest --test-dir build/reporter --output-on-failure
 ```
 
 The standalone `flow-report` test driver reads two TSV files and writes a
-terminal, Markdown, HTML or JSON report to standard output. Exit codes 0, 1
-and 2 indicate success, regression and invalid or inconclusive results,
-respectively. Baseline publication uses a same-filesystem hard link and fails
+terminal, Markdown, HTML or JSON report to standard output. A valid
+comparison returns 0 regardless of direction. Invalid or incompatible
+inputs return 2. Baseline publication uses a same-filesystem hard link and fails
 if the destination exists or the filesystem does not support hard links.

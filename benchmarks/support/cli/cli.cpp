@@ -102,15 +102,17 @@ std::uint64_t number(std::string_view input) {
 bench::comparison_options comparison_policy(const options &args) {
   bench::comparison_options policy;
 
-  const auto text = args.get("--threshold", "5");
+  if (args.values.contains("--threshold")) {
+    const auto text = args.require("--threshold");
 
-  const auto converted = std::from_chars(text.data(), text.data() + text.size(),
-                                         policy.threshold_pct);
-  if (converted.ec != std::errc{} ||
-      converted.ptr != text.data() + text.size() ||
-      !std::isfinite(policy.threshold_pct) || policy.threshold_pct <= 0 ||
-      policy.threshold_pct >= 100) {
-    throw std::runtime_error("--threshold must be a percentage in (0, 100)");
+    const auto converted = std::from_chars(
+        text.data(), text.data() + text.size(), policy.threshold_pct);
+    if (converted.ec != std::errc{} ||
+        converted.ptr != text.data() + text.size() ||
+        !std::isfinite(policy.threshold_pct) || policy.threshold_pct <= 0 ||
+        policy.threshold_pct >= 100) {
+      throw std::runtime_error("--threshold must be a percentage in (0, 100)");
+    }
   }
 
   const auto method = args.get("--method", "independent");

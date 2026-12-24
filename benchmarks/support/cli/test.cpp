@@ -192,14 +192,13 @@ int main(int argc, char **argv) {
                    .find("validate profiled workload:") != std::string::npos);
         expect(!fs::exists(output / "samply.json"));
       };
-  "reporter reproduces the four original CLI artifacts"_test = [reporter,
-                                                                examples] {
+  "reporter comparison formats"_test = [reporter, examples] {
     fixture test(reporter, "golden");
 
     for (const auto *format : {"terminal", "md", "json", "html"}) {
       expect(eq(test.invoke({(examples / "base.tsv").string(),
                              (examples / "current.tsv").string(), format}),
-                1));
+                0));
       const auto actual =
           test.directory / (std::to_string(test.commands) + ".out");
       expect(eq(bytes(actual),
@@ -286,7 +285,7 @@ int main(int argc, char **argv) {
     expect(list.contains("tcp/loopback_send\tnanobench\n"));
   };
 
-  "baseline is immutable and comparison has the declared exit codes"_test =
+  "baseline is immutable and slower runs still produce a report"_test =
       [executable] {
         fixture test(executable, "compare");
         const auto initial = (test.directory / "initial.json").string();
@@ -314,10 +313,23 @@ int main(int argc, char **argv) {
              {"report.terminal", "report.md", "report.json", "report.html"}) {
           expect(fs::is_regular_file(compared / name));
         }
-        expect(eq(
-            test.invoke({"compare", "--baseline", baseline, "--input", slower,
-                         "--out", (test.directory / "regression").string()}),
-            1));
+
+        const auto regression = test.directory / "regression";
+        expect(eq(test.invoke({"compare", "--baseline", baseline, "--input",
+                               slower, "--out", regression.string()}),
+                  0));
+        const auto result =
+            nlohmann::json::parse(bytes(regression / "report.json"));
+        expect(!result.contains("threshold_pct"));
+        expect(result.at("rows").at(0).at("status") == "REGRESSED");
+        expect(eq(test.invoke({"compare", "--baseline", baseline, "--input",
+                               slower, "--threshold", "25", "--out",
+                               (test.directory / "custom").string()}),
+                  0));
+        expect(eq(test.invoke({"compare", "--baseline", baseline, "--input",
+                               slower, "--threshold", "invalid", "--out",
+                               (test.directory / "bad").string()}),
+                  2));
         expect(eq(
             test.invoke({"compare", "--baseline", baseline, "--input", baseline,
                          "--out", (test.directory / "duplicate").string()}),
