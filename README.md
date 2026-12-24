@@ -25,17 +25,15 @@ See [execution and migration](docs/api/execution.md) and the
 Use CMake 4.4 or newer (the verified 4.4 patch release is 4.4.5), Ninja, and
 a GCC or Clang toolchain with C++23 `std::expected`, exceptions, and RTTI.
 The configure probe also checks the C++23 headers and internal wait probe.
-The optional PERF-OBS-02 suite and legacy development tools still require
-Python 3.10 or newer.
 
 ```sh
-cmake --preset gcc
+cmake --preset gcc -DFLOW_UT_INCLUDE=/path/to/boost-ut/include
 cmake --build --preset gcc
 ctest --preset gcc
 cmake --install build/gcc --prefix "$PWD/build/prefix"
 ```
 
-With `BUILD_TESTING=ON`, the native evidence tests require Boost.UT headers,
+With `BUILD_TESTING=ON`, the tests require Boost.UT headers,
 nlohmann/json 3.12 or newer, and pugixml 1.14 or newer. Install CMake config
 packages for nlohmann/json and pugixml and set `FLOW_UT_INCLUDE` to the
 folder containing `boost/ut.hpp` when it is not on the default include path:
@@ -109,11 +107,20 @@ explicitly out-of-profile test, pass `--allow-skip NAME REASON`
 to retain the skip and its reason in the verdict. The runner checks child
 reports independently of the outer CTest exit code.
 
+## Benchmarks and profiling
+
+The [benchmark guide](benchmarks/README.md) covers the optional Linux C++23
+CLI, raw measurements, baseline comparisons and linked Samply and Perfetto
+profiles. Enable `SCHED_FLOW_BUILD_BENCHMARKS` to build `flow-bench`.
+
 ## Format C and C++ sources
 
-The formatting profile uses Python 3.10+, Linux x86-64, Bubblewrap, and
+The formatting profile uses Linux x86-64, Bubblewrap, CMake, Ninja, and
 the Arch package versions pinned in `tools/format-toolchain.json`. Normal
 builds use the existing GCC and Clang presets independently of this profile.
+
+The [native formatter guide](tools/native-format/README.md) lists its private
+build dependencies and the compilation contexts for standalone targets.
 
 Build [clang-wsl](https://github.com/moeryomenko/clang-wsl) from the signed
 commit in the manifest. Verify the commit against the listed maintainer
@@ -126,9 +133,14 @@ cmake -S /path/to/clang-wsl -B /path/to/clang-wsl-build -G Ninja \
   -DClang_DIR=/usr/lib/cmake/clang
 cmake --build /path/to/clang-wsl-build --target clang-wsl-format --parallel 2
 formatter=/path/to/clang-wsl-build/clang-wsl-format
-python3 tools/format-source.py prepare --clang-dir /usr/lib/cmake/clang
-python3 tools/format-source.py check --formatter "$formatter"
-python3 tools/format-source.py write --formatter "$formatter" examples/hosted.cpp
+cmake -S tools/native-format -B build/native-format -G Ninja \
+  -DFLOW_FORMAT_REQUIRE_EXECUTABLE=ON -DBUILD_TESTING=ON \
+  -DFLOW_UT_INCLUDE_DIR=/path/to/boost-ut/include \
+  -DFLOW_FORMATTER_TEST_EXECUTABLE="$formatter"
+cmake --build build/native-format
+build/native-format/flow-native-format prepare --clang-dir /usr/lib/cmake/clang
+build/native-format/flow-native-format check --formatter "$formatter"
+build/native-format/flow-native-format write --formatter "$formatter" examples/hosted.cpp
 ```
 
 The driver verifies a byte pin from a clean rebuild, the loader and shared
@@ -178,8 +190,7 @@ atomic per file. Editors and build tools outside the lock can observe
 intermediate states and must stay idle during publication.
 
 ```sh
-python3 -B -m unittest discover -s tests/format -v
-SCHED_FLOW_TEST_FORMATTER="$formatter" python3 -B -m unittest discover -s tests/format -v
+ctest --test-dir build/native-format --output-on-failure --no-tests=error
 ```
 
 ### Pre-commit formatting
@@ -188,7 +199,7 @@ The Beads pre-commit hook also checks staged C and C++ paths. In this
 checkout the hook lives under `.beads/hooks`. For a checkout with no
 hook path configured, enable the tracked hooks with
 `git config --local core.hooksPath .beads/hooks`. Keep any existing
-custom hook chain and add `python3 -B tools/pre-commit-format.py` to it.
+custom hook chain and invoke `cmake -P tools/native-format/launch.cmake` from it.
 
 After preparing the formatting database in this worktree, set the pinned
 formatter path for Git hooks:
@@ -202,32 +213,6 @@ The hook checks without writing and blocks commits when staged C or C++
 needs formatting. Stage or set aside unstaged changes to tracked C/C++ and
 formatter configuration files so the check sees the staged source context.
 Commits without staged C or C++ files can run without clang-wsl.
-
-## Format Python sources
-
-Use Black 25.1.0 with its default style. Install it from PyPI into a
-virtual environment and activate that environment before formatting or
-committing Python changes. The hook uses the environment's `python3`.
-
-```sh
-python3 -m venv /path/to/venv
-. /path/to/venv/bin/activate
-python3 -m pip install 'black==25.1.0'
-```
-
-From the repository root, format all tracked Python files or check them
-without writing.
-
-```sh
-git ls-files -z -- '*.py' | xargs -0 -n 1 python3 -m black --required-version 25.1.0 --
-git ls-files -z -- '*.py' | xargs -0 -n 1 python3 -m black --required-version 25.1.0 --check --
-```
-
-The [tracked pre-commit hook](#pre-commit-formatting) checks the staged
-contents of changed `.py` files. It leaves the working tree and index
-untouched, including on partially staged files. If the check fails, format
-the affected files, review the changes, and stage the intended edits again.
-Commits without staged Python changes can run without Black.
 
 ## Consume the installed package
 

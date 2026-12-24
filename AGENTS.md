@@ -152,6 +152,9 @@ force pushes, or `git commit --no-verify`.
   runs. Check formatting and run clang-tidy before committing.
 - Enable a documented warning set on first-party targets, and treat warnings
   as errors in CI. Do not export the warning set to consumers.
+- Group related declarations, setup, operations, assertions, and cleanup
+  with blank lines. Separate CMake targets and their configuration blocks.
+  Use the same layout in new sources and reviewed changes.
 - Use RAII and value semantics. Do not use owning raw pointers or manual
   `new`/`delete`. Mark single-argument constructors `explicit`.
 - Keep headers self-contained and include what you use. Prefer the standard
@@ -159,15 +162,6 @@ force pushes, or `git commit --no-verify`.
 - Use `std::chrono` types instead of bare numeric time units.
 - Document allocation, blocking, and exception behavior for any API used on
   a scheduling hot path.
-
-## Python conventions
-
-- Use Black 25.1.0 with its default style for tracked `.py` files. Follow
-  the [Python formatting workflow](README.md#format-python-sources) to
-  install the pinned formatter, format changes, and verify them before
-  committing.
-- Keep the formatting check in the pre-commit hook chain. The hook checks
-  staged Python contents so partially staged edits receive the same check.
 
 ## Graph-based execution protocol
 
