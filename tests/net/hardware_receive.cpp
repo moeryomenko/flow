@@ -1,5 +1,7 @@
 #include <flow/linux_uring/net.hpp>
 
+#include <boost/ut.hpp>
+
 #include <liburing.h>
 #include <linux/ethtool.h>
 #include <linux/sockios.h>
@@ -18,6 +20,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <exception>
 #include <latch>
 #include <memory>
 #include <thread>
@@ -42,11 +45,18 @@ const hardware_receive_config request{.enable = true,
                                       .kernel_release = "release",
                                       .kernel_build = "build"};
 
-void check(bool condition, char const *message) {
+// These fixture guards also run in C wrappers, noexcept callbacks and threads.
+void check(bool condition, char const *message) noexcept {
   if (!condition) {
     std::fprintf(stderr, "%s\n", message);
     std::abort();
   }
+}
+
+void verify(bool condition, char const *message) {
+  boost::ut::expect(condition) << message;
+  if (!condition)
+    boost::ut::expect(boost::ut::fatal(false));
 }
 
 auto is_error(auto const &result, int code) -> bool {
@@ -384,75 +394,76 @@ void exercise_receive(bool target_first) {
 
   config.kernel_release =
       config.kernel_build = {}; // Live identity still supplied.
-  check(service.attach(fixture.fd, config, policy).has_value(),
-        "activate service");
-  check(is_error(service.attach(fixture.fd, config, policy), EALREADY),
-        "one attachment only");
-  check(service.poll().has_value() && fixture.arms == 1, "arm on first poll");
+  verify(service.attach(fixture.fd, config, policy).has_value(),
+         "activate service");
+  verify(is_error(service.attach(fixture.fd, config, policy), EALREADY),
+         "one attachment only");
+  verify(service.poll().has_value() && fixture.arms == 1, "arm on first poll");
   fixture.backing[12] = std::byte{42};
   fixture.push(1, budget, IORING_CQE_F_MORE, token | 12U);
   fixture.push(1, 0);
 
   auto event = service.poll();
-  check(event && event->chunk.bytes().data() == fixture.backing + 12 &&
-            event->chunk.bytes().size() == budget &&
-            event->chunk.bytes()[0] == std::byte{42},
-        "exact CQE32 slice is leased from the registration");
+  verify(event && event->chunk.bytes().data() == fixture.backing + 12 &&
+             event->chunk.bytes().size() == budget &&
+             event->chunk.bytes()[0] == std::byte{42},
+         "exact CQE32 slice is leased from the registration");
 
   auto final = service.poll();
-  check(final && !final->eof && final->chunk.bytes().empty() &&
-            *fixture.rq_tail == 0,
-        "finite final neither ends the stream nor refills held bytes");
+  verify(final && !final->eof && final->chunk.bytes().empty() &&
+             *fixture.rq_tail == 0,
+         "finite final neither ends the stream nor refills held bytes");
 
   std::thread release(
       [chunk = std::move(event->chunk)]() mutable { chunk = {}; });
   release.join();
 
-  check(service.poll().has_value() && fixture.arms == 2 &&
-            *fixture.rq_tail == 1 && fixture.rqes[0].off == (token | 12U) &&
-            fixture.rqes[0].len == budget,
-        "rearm with increasing ID and publish released slice exactly once");
+  verify(service.poll().has_value() && fixture.arms == 2 &&
+             *fixture.rq_tail == 1 && fixture.rqes[0].off == (token | 12U) &&
+             fixture.rqes[0].len == budget,
+         "rearm with increasing ID and publish released slice exactly once");
   *fixture.rq_head = *fixture.rq_tail;
   fixture.push(2, 1, IORING_CQE_F_MORE, token | 12U);
   auto reused = service.poll();
-  check(reused && reused->chunk.bytes().size() == 1,
-        "accept refilled range again");
+  verify(reused && reused->chunk.bytes().size() == 1,
+         "accept refilled range again");
 
   fixture.cancel_completes = true;
   fixture.target_first = target_first;
   fixture.push(2, 1, IORING_CQE_F_MORE, token | 16U);
-  check(!service.try_close() && fixture.cancels == 0 &&
-            fixture.ring_exits == 0 && fixture.socket_closes == 0 &&
-            fixture.release_calls == 0 && fixture.backing_unmaps == 0,
-        "close must not start native teardown with a readable lease");
-  check(is_error(service.poll(), ENOTCONN) &&
-            fixture.cq_head + 1 == fixture.cq_tail && *fixture.rq_tail == 1,
-        "a sealed owner cannot deliver the queued positive CQE");
+  verify(!service.try_close() && fixture.cancels == 0 &&
+             fixture.ring_exits == 0 && fixture.socket_closes == 0 &&
+             fixture.release_calls == 0 && fixture.backing_unmaps == 0,
+         "close must not start native teardown with a readable lease");
+  verify(is_error(service.poll(), ENOTCONN) &&
+             fixture.cq_head + 1 == fixture.cq_tail && *fixture.rq_tail == 1,
+         "a sealed owner cannot deliver the queued positive CQE");
   reused->chunk = {};
-  check(is_error(service.poll(), ENOTCONN) && *fixture.rq_tail == 1,
-        "a sealed owner cannot refill a returned lease");
-  check(!service.try_close() && fixture.cancels == 1 &&
-            fixture.ring_exits == 1 && fixture.cq_head == fixture.cq_tail &&
-            fixture.socket_closes == 1 && fixture.release_calls == 1 &&
-            fixture.backing_unmaps == 0 && fixture.refills_at_exit == 1,
-        "cancel/drain cannot publish a refill or prove device retirement");
+  verify(is_error(service.poll(), ENOTCONN) && *fixture.rq_tail == 1,
+         "a sealed owner cannot refill a returned lease");
+  verify(!service.try_close() && fixture.cancels == 1 &&
+             fixture.ring_exits == 1 && fixture.cq_head == fixture.cq_tail &&
+             fixture.socket_closes == 1 && fixture.release_calls == 1 &&
+             fixture.backing_unmaps == 0 && fixture.refills_at_exit == 1,
+         "cancel/drain cannot publish a refill or prove device retirement");
 
   policy->release_observed = true;
 
-  check(service.try_close() && service.try_close() &&
-            fixture.backing_unmaps == 2 && fixture.socket_closes == 1 &&
-            fixture.release_calls == 2,
-        "unmap both areas only after independent release and last lease");
+  verify(service.try_close() && service.try_close() &&
+             fixture.backing_unmaps == 2 && fixture.socket_closes == 1 &&
+             fixture.release_calls == 2,
+         "unmap both areas only after independent release and last lease");
 }
 
 void preconditions() {
   auto rejects = [](auto const &config, auto policy, int code) {
     hardware_receive_service service;
-    check(is_error(service.attach(fixture.fd, config, std::move(policy)), code),
-          "reject activation precondition");
-    check(fixture.registrations == 0 && service.try_close() &&
-              fixture.socket_closes == 0 && fixture.release_calls == 0,
-          "rejection neither registers nor owns socket");
+    verify(
+        is_error(service.attach(fixture.fd, config, std::move(policy)), code),
+        "reject activation precondition");
+    verify(fixture.registrations == 0 && service.try_close() &&
+               fixture.socket_closes == 0 && fixture.release_calls == 0,
+           "rejection neither registers nor owns socket");
   };
 
   auto policy = reset();
@@ -485,7 +496,7 @@ void preconditions() {
   fixture.ns = 31;
   policy->authorized = false;
   rejects(request, policy, EACCES);
-  check(fixture.inits == 0, "no ring setup before authorization");
+  verify(fixture.inits == 0, "no ring setup before authorization");
 
   policy->authorized = true;
   policy->swap_socket = true;
@@ -497,8 +508,8 @@ void preconditions() {
   fixture.no_opcode = false;
   fixture.no_nodrop = true;
   rejects(request, policy, EOPNOTSUPP);
-  check(fixture.ring_exits == 3 && ::close(fixture.fd) == 0,
-        "close unsupported ring and leave fd to caller");
+  verify(fixture.ring_exits == 3 && ::close(fixture.fd) == 0,
+         "close unsupported ring and leave fd to caller");
 }
 
 void ambiguous_registration(bool malformed_reply) {
@@ -508,46 +519,46 @@ void ambiguous_registration(bool malformed_reply) {
   fixture.register_error = !malformed_reply;
 
   hardware_receive_service service;
-  check(is_error(service.attach(fixture.fd, request, policy),
-                 malformed_reply ? EPROTO : EOPNOTSUPP),
-        "failed registration returns the error");
-  check(fixture.registrations == 1 && fixture.ring_exits == 1 &&
-            fixture.socket_closes == 0 && !service.try_close() &&
-            fixture.backing_unmaps == 0,
-        "ambiguous registration retains both mappings, not the socket");
+  verify(is_error(service.attach(fixture.fd, request, policy),
+                  malformed_reply ? EPROTO : EOPNOTSUPP),
+         "failed registration returns the error");
+  verify(fixture.registrations == 1 && fixture.ring_exits == 1 &&
+             fixture.socket_closes == 0 && !service.try_close() &&
+             fixture.backing_unmaps == 0,
+         "ambiguous registration retains both mappings, not the socket");
 
   policy->release_observed = true;
 
-  check(service.try_close() && fixture.backing_unmaps == 2 &&
-            ::close(fixture.fd) == 0,
-        "only independent release reclaims failed registration mappings");
+  verify(service.try_close() && fixture.backing_unmaps == 2 &&
+             ::close(fixture.fd) == 0,
+         "only independent release reclaims failed registration mappings");
 }
 
 void broken_receive(bool submit_failure) {
   auto policy = reset();
 
   hardware_receive_service service;
-  check(service.attach(fixture.fd, request, policy).has_value(),
-        "activate service");
+  verify(service.attach(fixture.fd, request, policy).has_value(),
+         "activate service");
   if (submit_failure) {
     fixture.submit_result = -EINTR;
-    check(is_error(service.poll(), EINTR) && is_error(service.poll(), EINTR),
-          "ambiguous submission is terminal and never retried");
+    verify(is_error(service.poll(), EINTR) && is_error(service.poll(), EINTR),
+           "ambiguous submission is terminal and never retried");
   } else {
-    check(service.poll().has_value(), "arm malformed observation case");
+    verify(service.poll().has_value(), "arm malformed observation case");
     fixture.push(1, 1, IORING_CQE_F_MORE, token, 1);
-    check(is_error(service.poll(), EPROTO) && is_error(service.poll(), EPROTO),
-          "malformed CQE publishes no lease and seals admission");
+    verify(is_error(service.poll(), EPROTO) && is_error(service.poll(), EPROTO),
+           "malformed CQE publishes no lease and seals admission");
   }
-  check(!service.try_close() && fixture.arms == 1 &&
-            fixture.cancels == static_cast<unsigned>(!submit_failure) &&
-            fixture.ring_exits == 1 && fixture.backing_unmaps == 0,
-        "missing final cannot block ring exit or cause storage reuse");
+  verify(!service.try_close() && fixture.arms == 1 &&
+             fixture.cancels == static_cast<unsigned>(!submit_failure) &&
+             fixture.ring_exits == 1 && fixture.backing_unmaps == 0,
+         "missing final cannot block ring exit or cause storage reuse");
 
   policy->release_observed = true;
 
-  check(service.try_close() && fixture.backing_unmaps == 2,
-        "release of a broken ring requires independent observation");
+  verify(service.try_close() && fixture.backing_unmaps == 2,
+         "release of a broken ring requires independent observation");
 }
 
 void destructor_without_lease() {
@@ -555,17 +566,17 @@ void destructor_without_lease() {
   policy->release_observed = true;
   {
     hardware_receive_service service;
-    check(service.attach(fixture.fd, request, policy).has_value() &&
-              service.poll().has_value(),
-          "start and arm without a reader or final event");
+    verify(service.attach(fixture.fd, request, policy).has_value() &&
+               service.poll().has_value(),
+           "start and arm without a reader or final event");
   }
 
-  check(fixture.cancels == 1 && fixture.ring_exits == 1 &&
-            fixture.exit_thread == fixture.issuer &&
-            fixture.socket_closes == 1 && fixture.release_calls == 1 &&
-            fixture.backing_unmaps == 2,
-        "destruction without leases finalizes on the owner despite missing "
-        "final");
+  verify(fixture.cancels == 1 && fixture.ring_exits == 1 &&
+             fixture.exit_thread == fixture.issuer &&
+             fixture.socket_closes == 1 && fixture.release_calls == 1 &&
+             fixture.backing_unmaps == 2,
+         "destruction without leases finalizes on the owner despite missing "
+         "final");
 }
 
 void lease_outlives_owner() {
@@ -574,20 +585,20 @@ void lease_outlives_owner() {
   hardware_receive_service::lease retained;
   {
     hardware_receive_service service;
-    check(service.attach(fixture.fd, request, policy).has_value() &&
-              service.poll().has_value(),
-          "start and arm");
+    verify(service.attach(fixture.fd, request, policy).has_value() &&
+               service.poll().has_value(),
+           "start and arm");
     fixture.backing[0] = std::byte{12};
     fixture.push(1, 1, IORING_CQE_F_MORE, token);
     auto event = service.poll();
-    check(event && event->chunk.bytes().size() == 1, "obtain lease");
+    verify(event && event->chunk.bytes().size() == 1, "obtain lease");
     retained = std::move(event->chunk);
     fixture.failed_queue_stop = true;
   }
-  check(fixture.ring_exits == 0 && fixture.backing_unmaps == 0 &&
-            fixture.socket_closes == 0 && fixture.release_calls == 0 &&
-            fixture.cancels == 0 && retained.bytes()[0] == std::byte{12},
-        "destruction with a reader defers ring exit and its simulated write");
+  verify(fixture.ring_exits == 0 && fixture.backing_unmaps == 0 &&
+             fixture.socket_closes == 0 && fixture.release_calls == 0 &&
+             fixture.cancels == 0 && retained.bytes()[0] == std::byte{12},
+         "destruction with a reader defers ring exit and its simulated write");
   std::thread releaser([chunk = std::move(retained)]() mutable {
     check(chunk.bytes()[0] == std::byte{12},
           "foreign reader sees protected bytes");
@@ -596,7 +607,7 @@ void lease_outlives_owner() {
   const auto release_thread = releaser.get_id();
   releaser.join();
 
-  check(
+  verify(
       fixture.ring_exits == 1 && fixture.exit_thread == release_thread &&
           fixture.socket_closes == 1 && fixture.cancels == 0 &&
           fixture.release_calls == 0 && fixture.backing_unmaps == 0 &&
@@ -643,63 +654,64 @@ void close_races_last_reader() {
 
   releaser.join();
 
-  check(!service.try_close() && fixture.exit_thread == fixture.issuer &&
-            fixture.ring_exits == 1 && fixture.socket_closes == 1 &&
-            fixture.backing_unmaps == 0 && fixture.refills_at_exit == 0 &&
-            fixture.cancels == 1 && fixture.backing[0] == std::byte{99},
-        "observe failed queue stop after last-reader return without unmapping");
+  verify(
+      !service.try_close() && fixture.exit_thread == fixture.issuer &&
+          fixture.ring_exits == 1 && fixture.socket_closes == 1 &&
+          fixture.backing_unmaps == 0 && fixture.refills_at_exit == 0 &&
+          fixture.cancels == 1 && fixture.backing[0] == std::byte{99},
+      "observe failed queue stop after last-reader return without unmapping");
 
   policy->release_observed = true;
 
-  check(service.try_close() && fixture.backing_unmaps == 2,
-        "a later independent observation permits reclaiming both mappings");
+  verify(service.try_close() && fixture.backing_unmaps == 2,
+         "a later independent observation permits reclaiming both mappings");
 }
 
 void eof_and_corruption() {
   auto policy = reset();
 
   hardware_receive_service service;
-  check(service.attach(fixture.fd, request, policy).has_value() &&
-            service.poll().has_value(),
-        "start short round");
+  verify(service.attach(fixture.fd, request, policy).has_value() &&
+             service.poll().has_value(),
+         "start short round");
   fixture.push(1, 0);
 
   auto eof = service.poll();
-  check(eof && eof->eof && service.poll()->eof && fixture.arms == 1,
-        "short zero final is stable EOF");
+  verify(eof && eof->eof && service.poll()->eof && fixture.arms == 1,
+         "short zero final is stable EOF");
   fixture.push(2, 0);
-  check(is_error(service.poll(), EPROTO), "reject unexpected CQE after final");
+  verify(is_error(service.poll(), EPROTO), "reject unexpected CQE after final");
   policy->release_observed = true;
 
-  check(service.try_close() && fixture.cancels == 0, "close without rearm");
+  verify(service.try_close() && fixture.cancels == 0, "close without rearm");
 }
 
 void reject_overlapping_lease_and_cq_overflow(bool overflow) {
   auto policy = reset();
 
   hardware_receive_service service;
-  check(service.attach(fixture.fd, request, policy).has_value() &&
-            service.poll().has_value(),
-        "activate for invalid continuation");
+  verify(service.attach(fixture.fd, request, policy).has_value() &&
+             service.poll().has_value(),
+         "activate for invalid continuation");
   fixture.push(1, 2, IORING_CQE_F_MORE, token | 8U);
   auto first = service.poll();
-  check(first && first->chunk.bytes().size() == 2, "first slice is valid");
+  verify(first && first->chunk.bytes().size() == 2, "first slice is valid");
   if (overflow)
     fixture.sq_flags = IORING_SQ_CQ_OVERFLOW;
   else
     fixture.push(1, 2, IORING_CQE_F_MORE, token | 9U);
-  check(is_error(service.poll(), overflow ? EOVERFLOW : EPROTO) &&
-            *fixture.rq_tail == 0 && first->chunk.bytes().size() == 2,
-        "fail closed and preserve the already published lease");
+  verify(is_error(service.poll(), overflow ? EOVERFLOW : EPROTO) &&
+             *fixture.rq_tail == 0 && first->chunk.bytes().size() == 2,
+         "fail closed and preserve the already published lease");
   policy->release_observed = true;
-  check(!service.try_close() && fixture.ring_exits == 0 &&
-            fixture.cancels == 0 && fixture.release_calls == 0 &&
-            is_error(service.poll(), ENOTCONN),
-        "lease keeps the ring alive after a failed continuation");
+  verify(!service.try_close() && fixture.ring_exits == 0 &&
+             fixture.cancels == 0 && fixture.release_calls == 0 &&
+             is_error(service.poll(), ENOTCONN),
+         "lease keeps the ring alive after a failed continuation");
   first->chunk = {};
 
-  check(service.try_close() && fixture.backing_unmaps == 2,
-        "teardown releases after both barriers");
+  verify(service.try_close() && fixture.backing_unmaps == 2,
+         "teardown releases after both barriers");
 }
 
 void exhaustion_counts_quarantine() {
@@ -710,49 +722,63 @@ void exhaustion_counts_quarantine() {
     fixture.register_error = true;
     {
       hardware_receive_service service;
-      check(is_error(service.attach(fixture.fd, request, policy), EOPNOTSUPP),
-            "simulate another uncertain registration");
+      verify(is_error(service.attach(fixture.fd, request, policy), EOPNOTSUPP),
+             "simulate another uncertain registration");
     }
-    check(fixture.ring_exits == 1 && fixture.backing_unmaps == 0 &&
-              ::close(fixture.fd) == 0,
-          "quarantine failed registration within budget");
+    verify(fixture.ring_exits == 1 && fixture.backing_unmaps == 0 &&
+               ::close(fixture.fd) == 0,
+           "quarantine failed registration within budget");
   }
   auto policy = reset();
 
   hardware_receive_service service;
-  check(is_error(service.attach(fixture.fd, request, policy), ENOSPC) &&
-            fixture.inits == 0 && fixture.registrations == 0 &&
-            ::close(fixture.fd) == 0,
-        "reject after four quarantined reservations");
+  verify(is_error(service.attach(fixture.fd, request, policy), ENOSPC) &&
+             fixture.inits == 0 && fixture.registrations == 0 &&
+             ::close(fixture.fd) == 0,
+         "reject after four quarantined reservations");
 }
 } // namespace
 
-int main() {
-  preconditions();
-
-  ambiguous_registration(true);
-
-  ambiguous_registration(false);
-
-  exercise_receive(false);
-
-  exercise_receive(true);
-
-  broken_receive(false);
-
-  broken_receive(true);
-
-  reject_overlapping_lease_and_cq_overflow(false);
-
-  reject_overlapping_lease_and_cq_overflow(true);
-
-  eof_and_corruption();
-
-  destructor_without_lease();
-
-  close_races_last_reader();
-
-  lease_outlives_owner();
-
-  exhaustion_counts_quarantine();
+int main() try {
+  using namespace boost::ut;
+  "activation preconditions fail closed"_test = &preconditions;
+  "malformed registration retains mappings"_test = [] {
+    ambiguous_registration(true);
+  };
+  "unsupported registration retains mappings"_test = [] {
+    ambiguous_registration(false);
+  };
+  "receive retires after cancel-first completion"_test = [] {
+    exercise_receive(false);
+  };
+  "receive retires after target-first completion"_test = [] {
+    exercise_receive(true);
+  };
+  "malformed receive seals admission"_test = [] { broken_receive(false); };
+  "failed submission seals admission"_test = [] { broken_receive(true); };
+  "overlapping lease fails closed"_test = [] {
+    reject_overlapping_lease_and_cq_overflow(false);
+  };
+  "completion overflow fails closed"_test = [] {
+    reject_overlapping_lease_and_cq_overflow(true);
+  };
+  "EOF and unexpected completion"_test = &eof_and_corruption;
+  "destruction without a lease retires resources"_test =
+      &destructor_without_lease;
+  "close racing last reader preserves release ordering"_test =
+      &close_races_last_reader;
+  // The unreturned lease creates the first quarantine reservation used by the
+  // exhaustion check. Keep these dependent transitions in the same case.
+  "last lease quarantine contributes to exhaustion"_test = [] {
+    lease_outlives_owner();
+    exhaustion_counts_quarantine();
+  };
+  return cfg<override>.run();
+} catch (std::exception const &error) {
+  std::fprintf(stderr, "hardware receive model test failed: %s\n",
+               error.what());
+  return 1;
+} catch (...) {
+  std::fputs("hardware receive model test failed: unknown exception\n", stderr);
+  return 1;
 }

@@ -10,6 +10,8 @@ if(TARGET flow::linux_uring)
     add_executable(flow-net-hardware-receive-test hardware_receive.cpp)
     target_link_libraries(flow-net-hardware-receive-test PRIVATE
       flow::linux_uring PkgConfig::FlowLiburing)
+    target_include_directories(flow-net-hardware-receive-test SYSTEM PRIVATE
+      "${BOOST_UT_INCLUDE_DIR}")
     set_target_properties(flow-net-hardware-receive-test PROPERTIES
       CXX_EXTENSIONS OFF CXX_SCAN_FOR_MODULES OFF COMPILE_WARNING_AS_ERROR ON)
     target_compile_options(flow-net-hardware-receive-test PRIVATE -Wall -Wextra -Wpedantic)
