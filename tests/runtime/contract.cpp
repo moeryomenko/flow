@@ -3,18 +3,25 @@
 
 #include <flow/runtime.hpp>
 
+#include <boost/ut.hpp>
+
 #include <array>
 #include <chrono>
-#include <cstdlib>
 #include <limits>
 #include <optional>
 #include <sched.h>
+#include <source_location>
 #include <type_traits>
 
 namespace sf = sched_flow;
 namespace dev = sf::runtime_detail;
 
 namespace {
+
+void require(bool condition,
+             std::source_location where = std::source_location::current()) {
+  boost::ut::expect(condition, where) << boost::ut::fatal;
+}
 
 // Exercise every cursor, target slot and initial occupancy. The target is
 // initially in the future, then becomes due while hot work is being refilled.
@@ -50,9 +57,9 @@ void scheduled_io_future_progress() {
         install(seed, immediate);
 
         std::optional<queue::time_point> next;
-        if (work.take(due - 2ns, false, next).context != &work.entries[seed] ||
-            next)
-          std::abort();
+        require(!(work.take(due - 2ns, false, next).context !=
+                      &work.entries[seed] ||
+                  next));
 
         for (std::size_t slot = 0; slot != queue::capacity; ++slot) {
           if (slot != target && (mask & (1U << slot)))
@@ -66,9 +73,8 @@ void scheduled_io_future_progress() {
         std::optional<queue::time_point> future;
 
         const auto before = work.take(due - 1ns, false, future);
-        if (before.context == &work.entries[target] || future != due ||
-            !work.entries[target].complete)
-          std::abort();
+        require(!(before.context == &work.entries[target] || future != due ||
+                  !work.entries[target].complete));
 
         if (before.complete) {
           for (std::size_t slot = 0; slot != queue::capacity; ++slot)
@@ -88,31 +94,28 @@ void scheduled_io_future_progress() {
           std::optional<queue::time_point> remaining;
 
           const auto selected = work.take(due, false, remaining);
-          if (!selected.complete || remaining)
-            std::abort();
+          require(!(!selected.complete || remaining));
 
           if (selected.context == &work.entries[target]) {
-            if (work.entries[target].complete)
-              std::abort();
+            require(!(work.entries[target].complete));
 
             rank = turn;
 
             break;
           }
+
           for (std::size_t slot = 0; slot != queue::capacity; ++slot)
             if (selected.context == &work.entries[slot])
               install(slot, immediate);
         }
 
-        if (!rank)
-          std::abort();
+        require(!(!rank));
         if (rank > worst_rank)
           worst_rank = rank;
       }
     }
   }
-  if (worst_rank != queue::capacity)
-    std::abort();
+  require(!(worst_rank != queue::capacity));
 }
 
 void scheduled_io_progress() {
@@ -138,13 +141,13 @@ void scheduled_io_progress() {
         entry = {slot + 1 == occupied ? due : immediate, &entry, complete,
                  stopping};
       }
+
       for (std::size_t turn = 0; turn != occupied; ++turn) {
         std::optional<queue::time_point> next;
         const auto selected = work.take(now, false, next);
         auto &entry = work.entries[turn];
 
-        if (selected.context != &entry || entry.complete || next)
-          std::abort();
+        require(!(selected.context != &entry || entry.complete || next));
 
         // A callback immediately reuses the vacancy at its original index.
         entry = {immediate, &entry, complete, stopping};
@@ -158,42 +161,35 @@ void scheduled_io_progress() {
   timers.entries[1] = {immediate, &timers.entries[1], complete, stopping};
 
   std::optional<queue::time_point> next;
-  if (timers.take(now, false, next).context != &timers.entries[1] ||
-      next != now + 5ms)
-    std::abort();
+  require(!(timers.take(now, false, next).context != &timers.entries[1] ||
+            next != now + 5ms));
 
   timers.entries[2] = {now + 2ms, &timers.entries[2], complete, stopping};
 
   next.reset();
-  if (timers.take(now + 1ms, false, next).complete || next != now + 2ms)
-    std::abort();
+  require(!(timers.take(now + 1ms, false, next).complete || next != now + 2ms));
 
   next.reset();
-  if (timers.take(now + 2ms, false, next).context != &timers.entries[2] ||
-      next != now + 5ms)
-    std::abort();
+  require(!(timers.take(now + 2ms, false, next).context != &timers.entries[2] ||
+            next != now + 5ms));
 
   next.reset();
-  if (timers.take(now + 2ms, true, next).context != &timers.entries[0] ||
-      next || timers.take(now + 2ms, true, next).complete)
-    std::abort();
+  require(!(timers.take(now + 2ms, true, next).context != &timers.entries[0] ||
+            next || timers.take(now + 2ms, true, next).complete));
 }
 
 } // namespace
 
-int main() {
-  scheduled_io_progress();
-
-  scheduled_io_future_progress();
+void runtime_contract() {
   // Synthetic close error, independent of provider support for fault injection.
   const std::array<std::optional<sf::io::io_error>, 2> errors{
       std::nullopt, sf::io::io_error{}};
 
   const std::array stopped{sf::runtime_node_result{sf::flow::outcome::stopped}};
-  if (dev::classify_flow({}, errors) != sf::runtime_flow_failure_kind::failed ||
-      dev::classify_flow(stopped, errors) !=
-          sf::runtime_flow_failure_kind::failed)
-    std::abort();
+  require(!(dev::classify_flow({}, errors) !=
+                sf::runtime_flow_failure_kind::failed ||
+            dev::classify_flow(stopped, errors) !=
+                sf::runtime_flow_failure_kind::failed));
 
   static_assert(noexcept(std::declval<sf::runtime &>().try_submit(
       sf::flow::description{}, {}, {}, {})));
@@ -214,8 +210,7 @@ int main() {
   static_assert(sf::native_detail::scheduler<sf::io::scheduler>);
 
   const auto invalid = requirements_observing({});
-  if (invalid || invalid.error().field != sf::runtime_field::agent_mode)
-    std::abort();
+  require(!(invalid || invalid.error().field != sf::runtime_field::agent_mode));
 
   using namespace std::chrono_literals;
 
@@ -225,23 +220,20 @@ int main() {
                                 2ms, 4ms, 5ms, 1us, 1us, 1us, 3}};
 
   const auto invalid_policy = sf::runtime_requirements(config);
-  if (invalid_policy ||
-      invalid_policy.error().field != sf::runtime_field::adaptive_prefetch)
-    std::abort();
+  require(!(invalid_policy || invalid_policy.error().field !=
+                                  sf::runtime_field::adaptive_prefetch));
 
   config.adaptive_prefetch->trial_limit = 6ms;
 
-  if (!sf::runtime_requirements(config))
-    std::abort();
+  require(!(!sf::runtime_requirements(config)));
 
   auto resource = std::make_shared<sf::memory::worker_resource>();
   std::array resources{resource};
   config.worker_resources = resources;
 
   const auto caller_resources = sf::runtime_requirements(config);
-  if (caller_resources ||
-      caller_resources.error().field != sf::runtime_field::worker_resources)
-    std::abort();
+  require(!(caller_resources || caller_resources.error().field !=
+                                    sf::runtime_field::worker_resources));
 
   config.worker_resources = {};
 
@@ -249,12 +241,10 @@ int main() {
                                             .burst = {514, 257, 64, 64}};
 
   const auto layout = sf::runtime_requirements_fixed_cpu(config, fixed);
-  if (!layout || layout->bytes != requirements_observing(config)->bytes)
-    std::abort();
+  require(!(!layout || layout->bytes != requirements_observing(config)->bytes));
 
   const auto unbound = make_observing(config);
-  if (unbound || unbound.error().field != sf::runtime_field::control)
-    std::abort();
+  require(!(unbound || unbound.error().field != sf::runtime_field::control));
 
   for (auto profile : {
            sf::runtime_fixed_cpu_profile{{1, 1, 0, 1}, fixed.burst},
@@ -266,73 +256,65 @@ int main() {
     const auto plan = sf::runtime_requirements_fixed_cpu(config, profile);
 
     const auto owner = sf::make_runtime_fixed_cpu(config, profile);
-    if (plan || owner || plan.error().field != sf::runtime_field::cpu ||
-        owner.error().field != sf::runtime_field::cpu ||
-        plan.error().cause !=
-            sf::initialization_failure::invalid_configuration ||
-        owner.error().cause != plan.error().cause)
-      std::abort();
+    require(!(plan || owner || plan.error().field != sf::runtime_field::cpu ||
+              owner.error().field != sf::runtime_field::cpu ||
+              plan.error().cause !=
+                  sf::initialization_failure::invalid_configuration ||
+              owner.error().cause != plan.error().cause));
   }
 
   config.kernel_release = "example release";
 
   auto mismatch = sf::runtime_requirements(config);
-  if (mismatch || mismatch.error().field != sf::runtime_field::provider)
-    std::abort();
+  require(!(mismatch || mismatch.error().field != sf::runtime_field::provider));
 
   config.kernel_build = "example build";
 
-  if (!sf::runtime_requirements(config))
-    std::abort();
+  require(!(!sf::runtime_requirements(config)));
 
   config.development_probe = true;
 
   mismatch = sf::runtime_requirements(config);
-  if (mismatch || mismatch.error().field != sf::runtime_field::provider)
-    std::abort();
+  require(!(mismatch || mismatch.error().field != sf::runtime_field::provider));
 
   sf::runtime_config smt{.agent_mode = sf::runtime_agent_mode::runtime_owned,
                          .cpu = 0,
                          .authorized_threads = 4,
                          .development_probe = true};
-  if (sf::runtime_requirements(smt) ||
-      dev::development_smt_requirements(smt, {0, 1}) ||
-      dev::development_smt_requirements(smt, {1, 0}) ||
-      dev::development_smt_requirements(smt, {1, 3}) ||
-      dev::development_smt_requirements(smt, {-1, 1}))
-    std::abort();
+  require(!(sf::runtime_requirements(smt) ||
+            dev::development_smt_requirements(smt, {0, 1}) ||
+            dev::development_smt_requirements(smt, {1, 0}) ||
+            dev::development_smt_requirements(smt, {1, 3}) ||
+            dev::development_smt_requirements(smt, {-1, 1})));
 
   auto ordinary_config = smt;
 
   ordinary_config.authorized_threads = 3;
   ordinary_config.worker_resources = resources;
 
-  if (!sf::runtime_requirements(ordinary_config))
-    std::abort();
+  require(!(!sf::runtime_requirements(ordinary_config)));
 
   resources[0].reset();
 
-  if (sf::runtime_requirements(ordinary_config))
-    std::abort();
+  require(!(sf::runtime_requirements(ordinary_config)));
 
   ordinary_config.worker_resources = {};
 
   const auto ordinary = sf::runtime_requirements(ordinary_config);
-  if (!ordinary)
-    std::abort();
+  require(!(!ordinary));
+
   for (int peer = 1; peer != CPU_SETSIZE; ++peer) {
     if (const auto one = dev::development_smt_requirements(smt, {peer, 1})) {
       const auto two = dev::development_smt_requirements(smt, {peer, 2});
-      if (!two || one->bytes != two->bytes || one->bytes <= ordinary->bytes ||
-          one->threads != 4)
-        std::abort();
+      require(!(!two || one->bytes != two->bytes ||
+                one->bytes <= ordinary->bytes || one->threads != 4));
 
       break;
     }
   }
   cpu_set_t allowed{};
-  if (::sched_getaffinity(0, sizeof(allowed), &allowed) != 0)
-    std::abort();
+  require(!(::sched_getaffinity(0, sizeof(allowed), &allowed) != 0));
+
   for (int primary = 0; primary != CPU_SETSIZE; ++primary) {
     if (!CPU_ISSET(primary, &allowed))
       continue;
@@ -345,44 +327,41 @@ int main() {
         .allowed_worker_cpus = one_cpu};
 
     const auto single = sf::runtime_requirements(topology);
+
     if (!single &&
         single.error().cause == sf::initialization_failure::unsupported)
       break;
-    if (!single || single->threads != 3 || single->eligible_worker_cpus != 1 ||
-        single->worker_cache_groups != 1)
-      std::abort();
+    require(!(!single || single->threads != 3 ||
+              single->eligible_worker_cpus != 1 ||
+              single->worker_cache_groups != 1));
 
     topology.cpu_policy = sf::runtime_cpu_policy::one_worker_per_logical_cpu;
 
-    if (!sf::runtime_requirements_fixed_cpu(topology, fixed))
-      std::abort();
+    require(!(!sf::runtime_requirements_fixed_cpu(topology, fixed)));
     topology.io_cpu = CPU_SETSIZE;
     auto io_rejected = sf::runtime_requirements(topology);
-    if (io_rejected ||
-        io_rejected.error().field != sf::runtime_field::native_io)
-      std::abort();
+    require(!(io_rejected ||
+              io_rejected.error().field != sf::runtime_field::native_io));
 
     topology.io_cpu.reset();
 
     topology.retirement_cpu = -1;
 
     auto retirement_rejected = sf::runtime_requirements(topology);
-    if (retirement_rejected ||
-        retirement_rejected.error().field != sf::runtime_field::retirement)
-      std::abort();
+    require(!(retirement_rejected || retirement_rejected.error().field !=
+                                         sf::runtime_field::retirement));
 
     topology.retirement_cpu.reset();
 
     const std::array repeated{primary, primary};
     topology.allowed_worker_cpus = repeated;
 
-    if (sf::runtime_requirements(topology))
-      std::abort();
+    require(!(sf::runtime_requirements(topology)));
     const std::array invalid_cpus{primary, CPU_SETSIZE};
     topology.allowed_worker_cpus = invalid_cpus;
 
-    if (sf::runtime_requirements(topology))
-      std::abort();
+    require(!(sf::runtime_requirements(topology)));
+
     for (int denied = 0; denied != CPU_SETSIZE; ++denied) {
       if (CPU_ISSET(denied, &allowed))
         continue;
@@ -390,8 +369,7 @@ int main() {
       topology.allowed_worker_cpus = outside_affinity;
 
       const auto rejected = sf::runtime_requirements(topology);
-      if (rejected || rejected.error().field != sf::runtime_field::cpu)
-        std::abort();
+      require(!(rejected || rejected.error().field != sf::runtime_field::cpu));
 
       break;
     }
@@ -399,9 +377,17 @@ int main() {
     topology.agent_mode = sf::runtime_agent_mode::caller_driven;
     topology.authorized_threads = 0;
 
-    if (sf::runtime_requirements(topology))
-      std::abort();
+    require(!(sf::runtime_requirements(topology)));
 
     break;
   }
+}
+
+int main() {
+  boost::ut::test("scheduled IO progress") = scheduled_io_progress;
+  boost::ut::test("scheduled IO future progress") =
+      scheduled_io_future_progress;
+  boost::ut::test("runtime requirements and validation") = runtime_contract;
+
+  return boost::ut::cfg<boost::ut::override>.run();
 }

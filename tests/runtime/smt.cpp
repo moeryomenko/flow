@@ -1,5 +1,7 @@
 #include "state.hpp"
 
+#include <boost/ut.hpp>
+
 #include <array>
 #include <atomic>
 #include <cerrno>
@@ -8,6 +10,7 @@
 #include <cstdlib>
 #include <memory>
 #include <sched.h>
+#include <source_location>
 #include <string_view>
 #include <thread>
 
@@ -17,6 +20,7 @@ namespace workers = sf::cpu::workers;
 using namespace std::chrono_literals;
 
 namespace {
+
 unsigned create_calls{};
 unsigned join_calls{};
 bool fail_second_create{};
@@ -35,6 +39,7 @@ int wrapped_pthread_create(pthread_t *thread, pthread_attr_t const *attr,
   if (fail_second_create && create_calls == 2)
     return EAGAIN;
   const auto status = actual_pthread_create(thread, attr, entry, context);
+
   if (!status && create_calls >= 3 && create_calls <= 4)
     control_agents[create_calls - 3] = *thread;
 
@@ -45,13 +50,20 @@ int actual_pthread_join(pthread_t, void **) asm("__real_pthread_join");
 int wrapped_pthread_join(pthread_t, void **) asm("__wrap_pthread_join");
 int wrapped_pthread_join(pthread_t thread, void **result) {
   ++join_calls;
+
   return actual_pthread_join(thread, result);
 }
 
 namespace {
-void require(bool condition) {
+
+void hard_require(bool condition) {
   if (!condition)
     std::abort();
+}
+
+void require(bool condition,
+             std::source_location where = std::source_location::current()) {
+  boost::ut::expect(condition, where) << boost::ut::fatal;
 }
 
 int owner_results() {
@@ -77,7 +89,7 @@ int owner_results() {
 
     payload = 42;
 
-    require(cpu_done.fetch_or(2, std::memory_order_release) == 0);
+    hard_require(cpu_done.fetch_or(2, std::memory_order_release) == 0);
     cpu_done.notify_one();
   }};
 
@@ -105,6 +117,7 @@ int owner_results() {
   consumed = 0;
   const auto next = [&](unsigned index) {
     require(index == consumed++);
+
     return true;
   };
   require(dev::drain_cpu_results(cpu_done, 2, next));
@@ -119,6 +132,7 @@ int owner_results() {
 
   native::ring_owner ring{{.entries = 8, .commands = 1, .budgets = {}}};
   const auto started = ring.start_development_probe();
+
   if (!started) {
     const auto error = started.error().native_error;
     require(error == EPERM || error == EACCES || error == ENOSYS ||
@@ -130,12 +144,12 @@ int owner_results() {
   // see both even before a write, and a late wake must not consume reuse.
   std::atomic<bool> release{};
   std::jthread delayed{[&] {
-    require(cpu_done.fetch_or(1, std::memory_order_release) == 0);
+    hard_require(cpu_done.fetch_or(1, std::memory_order_release) == 0);
     cpu_done.notify_one();
 
     release.wait(false);
 
-    require(ring.notify());
+    hard_require(ring.notify());
   }};
   cpu_done.wait(0);
   require(cpu_done.fetch_or(2, std::memory_order_release) == 1);
@@ -181,7 +195,7 @@ int owner_results() {
       else
         vector_result.store(2, std::memory_order_release);
 
-      require(ring.notify());
+      hard_require(ring.notify());
     }};
     producer.join();
 
@@ -199,6 +213,7 @@ int owner_results() {
   }
 
   auto closing = ring.try_close();
+
   for (unsigned i = 0;
        i != 256 && closing == native::close_result::native_pending; ++i)
     closing = ring.try_close();
@@ -210,6 +225,7 @@ int owner_results() {
 
 void wait_for(auto predicate) {
   const auto deadline = std::chrono::steady_clock::now() + 5s;
+
   while (!predicate()) {
     require(std::chrono::steady_clock::now() < deadline);
 
@@ -233,12 +249,12 @@ struct work {
           auto &self = *static_cast<work *>(context);
 
           const auto cpu = ::sched_getcpu();
-          require(cpu >= 0);
+          hard_require(cpu >= 0);
           self.cpu.store(cpu);
           self.release.wait(false);
         },
         +[](void *context, workers::outcome outcome) noexcept {
-          require(outcome == workers::outcome::value);
+          hard_require(outcome == workers::outcome::value);
 
           static_cast<work *>(context)->completed.store(true);
         }};
@@ -271,6 +287,7 @@ auto run_sibling_trial(sf::runtime_config config,
     config.io_cpu = trial.sibling_cpu;
     config.retirement_cpu = config.cpu;
   }
+
   if (production && !distinct) {
     auto per_core = config;
 
@@ -394,8 +411,10 @@ auto run_sibling_trial(sf::runtime_config config,
            error.native_status == ENOSYS ||
            error.native_status == EOPNOTSUPP)) {
         std::puts("SMT development provider is unavailable");
+
         return 77;
       }
+
       std::abort();
     }
 
@@ -423,6 +442,7 @@ auto run_sibling_trial(sf::runtime_config config,
       wait_for([&] { return second.started(); });
 
     const auto sample = dev::observe_development_smt(*owner);
+
     if (production) {
       require(!sample);
     } else {
@@ -471,7 +491,7 @@ auto run_sibling_trial(sf::runtime_config config,
 }
 } // namespace
 
-int main(int argc, char **argv) {
+int run_selected(int argc, char **argv) {
   if (argc == 2 && std::string_view{argv[1]} == "owner-results")
     return owner_results();
 
@@ -483,10 +503,12 @@ int main(int argc, char **argv) {
                             .development_probe = true};
 
   const bool distinct = argc > 1 && std::string_view{argv[1]} == "distinct";
+
   for (int primary = 0; primary != CPU_SETSIZE; ++primary) {
     if (!CPU_ISSET(primary, &allowed))
       continue;
     config.cpu = primary;
+
     for (int peer = primary + 1; peer != CPU_SETSIZE; ++peer) {
       if (!CPU_ISSET(peer, &allowed))
         continue;
@@ -514,9 +536,20 @@ int main(int argc, char **argv) {
       return first ? first : run_sibling_trial(config, {peer, 2});
     }
   }
+
   std::puts(distinct
                 ? "No supported distinct-core pair in the effective CPU set"
                 : "No supported SMT sibling pair in the effective CPU set");
 
   return 77;
+}
+
+int main(int argc, char **argv) {
+  int result{};
+  const std::string_view selection = argc > 1 ? argv[1] : "development";
+  boost::ut::test(selection) = [&] { result = run_selected(argc, argv); };
+
+  const int status = boost::ut::cfg<boost::ut::override>.run();
+
+  return status != 0 ? status : result;
 }

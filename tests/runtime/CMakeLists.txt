@@ -1,4 +1,11 @@
+find_path(flow_runtime_ut_include boost/ut.hpp HINTS "${FLOW_UT_INCLUDE}" REQUIRED)
+
 add_executable(flow-runtime-test contract.cpp)
+target_include_directories(
+  flow-runtime-test
+  SYSTEM
+  PRIVATE "${flow_runtime_ut_include}"
+)
 target_link_libraries(flow-runtime-test PRIVATE flow::runtime)
 target_include_directories(
   flow-runtime-test
@@ -22,6 +29,11 @@ add_test(NAME flow.runtime COMMAND flow-runtime-test)
 set_tests_properties(flow.runtime PROPERTIES LABELS integration TIMEOUT 20)
 
 add_executable(flow-runtime-smt-test smt.cpp)
+target_include_directories(
+  flow-runtime-smt-test
+  SYSTEM
+  PRIVATE "${flow_runtime_ut_include}"
+)
 target_link_libraries(
   flow-runtime-smt-test
   PRIVATE flow::runtime flow-operation-control PkgConfig::FlowLiburing
