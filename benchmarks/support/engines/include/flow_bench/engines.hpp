@@ -72,6 +72,7 @@ public:
     [[nodiscard]] step operator*() const noexcept { return {index_}; }
     iterator &operator++() {
       ++value_;
+
       return *this;
     }
     bool operator!=(iterator const &other) const {
@@ -93,17 +94,20 @@ private:
 };
 
 namespace detail {
+
 struct google_config {
   std::vector<int> threads;
   int repetitions;
   int flow_workers;
   double warmup_seconds;
 };
+
 struct google_registration {
   int threads;
   int repetitions;
   double warmup_seconds;
 };
+
 case_result read_nanobench(std::string id, std::string unit,
                            std::uint64_t batch,
                            ankerl::nanobench::Result const &result);
@@ -123,6 +127,7 @@ struct base_case {
       prepare_fn();
 
     std::vector<case_result> result;
+
     try {
       result = measure();
 
@@ -155,36 +160,45 @@ template <class F> struct micro_case final : base_case {
       : id(std::move(name)), function(std::move(fn)) {}
   micro_case &unit(std::string value) {
     unit_name = std::move(value);
+
     return *this;
   }
   micro_case &epochs(std::size_t value) {
     epoch_count = value;
+
     return *this;
   }
   micro_case &warmup(std::uint64_t value) {
     warmup_count = value;
+
     return *this;
   }
   micro_case &batch(std::uint64_t value) {
     batch_count = value;
+
     return *this;
   }
   micro_case &flow_workers(int value) {
     worker_count = value;
+
     return *this;
   }
   template <class G> micro_case &prepare(G &&fn) {
     prepare_fn = std::forward<G>(fn);
+
     return *this;
   }
   template <class G> micro_case &verify(G &&fn) {
     verify_fn = std::forward<G>(fn);
+
     return *this;
   }
   template <class G> micro_case &teardown(G &&fn) {
     teardown_fn = std::forward<G>(fn);
+
     return *this;
   }
+
   std::vector<case_result> measure() override {
     if (epoch_count == 0 || batch_count == 0 ||
         batch_count > (std::uint64_t{1} << 53U) || worker_count < 1)
@@ -217,36 +231,45 @@ template <class F> struct parallel_case final : base_case {
       : id(std::move(name)), function(std::move(fn)) {}
   parallel_case &unit(std::string value) {
     unit_name = std::move(value);
+
     return *this;
   }
   parallel_case &threads(std::vector<int> value) {
     thread_counts = std::move(value);
+
     return *this;
   }
   parallel_case &repetitions(int value) {
     repetition_count = value;
+
     return *this;
   }
   parallel_case &flow_workers(int value) {
     worker_count = value;
+
     return *this;
   }
   parallel_case &warmup(std::chrono::duration<double> value) {
     warmup_time = value;
+
     return *this;
   }
   template <class G> parallel_case &prepare(G &&fn) {
     prepare_fn = std::forward<G>(fn);
+
     return *this;
   }
   template <class G> parallel_case &verify(G &&fn) {
     verify_fn = std::forward<G>(fn);
+
     return *this;
   }
   template <class G> parallel_case &teardown(G &&fn) {
     teardown_fn = std::forward<G>(fn);
+
     return *this;
   }
+
   std::vector<case_result> measure() override {
     if (thread_counts.empty() || repetition_count < 1 || worker_count < 1 ||
         !std::isfinite(warmup_time.count()) || warmup_time.count() < 0)
@@ -305,6 +328,7 @@ public:
 
     return ref;
   }
+
   std::vector<case_result> run();
 
 private:
@@ -322,6 +346,7 @@ private:
       throw;
     }
   }
+
   std::vector<std::unique_ptr<detail::base_case>> cases_;
   std::set<std::string> names_;
 };

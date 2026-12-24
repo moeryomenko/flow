@@ -6,6 +6,7 @@
 
 namespace flow::bench {
 namespace detail {
+
 case_result read_nanobench(std::string id, std::string unit,
                            std::uint64_t batch,
                            ankerl::nanobench::Result const &result) {
@@ -143,6 +144,7 @@ public:
       }
     }
   }
+
   std::vector<case_result> results;
 
 private:
@@ -168,6 +170,7 @@ std::vector<case_result> run_google(
   char program[] = "flow-bench";
   char *argv[] = {program, nullptr};
   benchmark::Initialize(&argc, argv);
+
   try {
     benchmark::RunSpecifiedBenchmarks(&output);
 
