@@ -1,41 +1,41 @@
+#include <boost/ut.hpp>
+
 #include "placement.hpp"
 
 int main() {
-  const perf_placement::snapshot before{true, 3, 10, {{10, {3}}, {11, {3}}}};
+  using namespace boost::ut;
 
-  auto after = before;
-  if (!perf_placement::matched(before, after, 3))
-    return 1;
+  "placement snapshots require matching affinity and identity"_test = [] {
+    const perf_placement::snapshot before{true, 3, 10, {{10, {3}}, {11, {3}}}};
 
-  after.threads[1].cpus.push_back(4);
+    auto after = before;
+    expect(perf_placement::matched(before, after, 3));
 
-  if (perf_placement::matched(before, after, 3))
-    return 2;
+    after.threads[1].cpus.push_back(4);
 
-  after = before;
+    expect(!perf_placement::matched(before, after, 3));
 
-  after.threads.pop_back();
+    after = before;
 
-  if (perf_placement::matched(before, after, 3))
-    return 3;
+    after.threads.pop_back();
 
-  after = before;
-  after.caller_cpu = 4;
+    expect(!perf_placement::matched(before, after, 3));
 
-  if (perf_placement::matched(before, after, 3))
-    return 4;
+    after = before;
+    after.caller_cpu = 4;
 
-  after = before;
-  after.available = false;
+    expect(!perf_placement::matched(before, after, 3));
 
-  if (perf_placement::matched(before, after, 3))
-    return 5;
+    after = before;
+    after.available = false;
 
-  after = before;
-  after.caller_tid = 99;
+    expect(!perf_placement::matched(before, after, 3));
 
-  if (perf_placement::matched(before, after, 3))
-    return 6;
+    after = before;
+    after.caller_tid = 99;
 
-  return 0;
+    expect(!perf_placement::matched(before, after, 3));
+  };
+
+  return cfg<override>.run();
 }

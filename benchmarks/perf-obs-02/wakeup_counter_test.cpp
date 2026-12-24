@@ -1,5 +1,7 @@
-#include "fabric.hpp"
+#include <boost/ut.hpp>
+
 #include "../../src/memory/diagnostic/perf.hpp"
+#include "fabric.hpp"
 
 #include <array>
 #include <chrono>
@@ -10,46 +12,53 @@ namespace obs = sched_flow::perf_obs02;
 using namespace std::chrono_literals;
 
 int main() {
-  cpu::admission::configuration_policy policy{};
+  using namespace boost::ut;
 
-  std::array cores{cpu::admission::core_state{1}};
+  "finishing a parked worker sends one notification"_test = [] {
+    cpu::admission::configuration_policy policy{};
 
-  std::array<cpu::workers::slot, 1> queue{};
+    std::array cores{cpu::admission::core_state{1}};
 
-  std::array lanes{cpu::workers::lane{0, true}};
+    std::array<cpu::workers::slot, 1> queue{};
 
-  cpu::workers::fabric fabric(queue, cores, lanes, policy, {}, 1, {}, {});
-  if (!fabric.valid() || !obs::enable())
-    return 1;
+    std::array lanes{cpu::workers::lane{0, true}};
 
-  std::thread worker([&] { fabric.run(0); });
+    cpu::workers::fabric fabric(queue, cores, lanes, policy, {}, 1, {}, {});
+    expect(fatal(fabric.valid() && obs::enable()));
 
-  auto const deadline = cpu::workers::fabric::clock::now() + 3s;
-  while (!fabric.inspect_parking(0).parked) {
-    if (cpu::workers::fabric::clock::now() >= deadline) {
-      fabric.finish();
+    std::thread worker([&] { fabric.run(0); });
 
-      worker.join();
+    auto const deadline = cpu::workers::fabric::clock::now() + 3s;
 
-      return 2;
+    while (!fabric.inspect_parking(0).parked) {
+      if (cpu::workers::fabric::clock::now() >= deadline) {
+        fabric.finish();
+
+        worker.join();
+
+        expect(false);
+        return;
+      }
+
+      std::this_thread::yield();
     }
 
-    std::this_thread::yield();
-  }
+    fabric.finish();
 
-  fabric.finish();
+    worker.join();
 
-  worker.join();
+    auto const recorded = obs::collect();
 
-  auto const recorded = obs::collect();
+    expect(fatal(!recorded.overflow));
 
-  if (recorded.overflow)
-    return 3;
+    std::uint64_t notifications{};
 
-  std::uint64_t notifications{};
-  for (std::size_t index = 0; index != recorded.size; ++index)
-    notifications += recorded.threads[index].counts[static_cast<std::size_t>(
-        obs::event::fabric_notify_one_calls)];
+    for (std::size_t index = 0; index != recorded.size; ++index)
+      notifications += recorded.threads[index].counts[static_cast<std::size_t>(
+          obs::event::fabric_notify_one_calls)];
 
-  return notifications == 1 ? 0 : 4;
+    expect(notifications == 1);
+  };
+
+  return cfg<override>.run();
 }

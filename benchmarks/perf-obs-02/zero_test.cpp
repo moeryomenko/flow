@@ -1,3 +1,5 @@
+#include <boost/ut.hpp>
+
 #include <flow/cpu.hpp>
 #include <flow/hosted.hpp>
 
@@ -39,73 +41,78 @@ int main() {
   if (!handle)
     return 77;
 
-  alignas(64) std::array<float, 16> input{}, output{};
-  input.fill(3.0F);
+  using namespace boost::ut;
 
-  output.fill(-7.0F);
+  "zero dispatch rejects empty bindings and stops after shutdown"_test = [&] {
+    alignas(64) std::array<float, 16> input{}, output{};
+    input.fill(3.0F);
 
-  mem::root_account root;
-  if (!root.configure(sizeof(input) + sizeof(output), sizeof(float), 2))
-    return 1;
+    output.fill(-7.0F);
 
-  mem::unit_slot first(root), second(root);
-  const std::array requests{
-      mem::reserve_request{&first, std::as_writable_bytes(std::span{input}),
-                           sizeof(input), 64},
-      mem::reserve_request{&second, std::as_writable_bytes(std::span{output}),
-                           sizeof(output), 64}};
+    mem::root_account root;
+    expect(fatal(static_cast<bool>(
+        root.configure(sizeof(input) + sizeof(output), sizeof(float), 2))));
 
-  std::array<mem::reservation, 2> reservations;
-  if (!root.try_reserve(requests, reservations))
-    return 2;
+    mem::unit_slot first(root), second(root);
+    const std::array requests{
+        mem::reserve_request{&first, std::as_writable_bytes(std::span{input}),
+                             sizeof(input), 64},
+        mem::reserve_request{&second, std::as_writable_bytes(std::span{output}),
+                             sizeof(output), 64}};
 
-  auto in = reservations[0].materialize();
-  auto out = reservations[1].materialize();
+    std::array<mem::reservation, 2> reservations;
+    expect(fatal(static_cast<bool>(root.try_reserve(requests, reservations))));
 
-  auto empty_input = mem::const_buffer_lease::slice(in, 0, 0);
+    auto in = reservations[0].materialize();
+    auto out = reservations[1].materialize();
 
-  auto empty_output = out.slice(0, 0, mem::access_mode::read_write);
+    auto empty_input = mem::const_buffer_lease::slice(in, 0, 0);
 
-  auto full_input = mem::const_buffer_lease::slice(in, 0, sizeof(input));
+    auto empty_output = out.slice(0, 0, mem::access_mode::read_write);
 
-  auto full_output = out.slice(0, sizeof(output), mem::access_mode::read_write);
-  if (!empty_input || !empty_output || !full_input || !full_output)
-    return 3;
+    auto full_input = mem::const_buffer_lease::slice(in, 0, sizeof(input));
 
-  observation observed;
+    auto full_output =
+        out.slice(0, sizeof(output), mem::access_mode::read_write);
+    expect(
+        fatal(!(!empty_input || !empty_output || !full_input || !full_output)));
 
-  auto sender =
-      sf::cpu::dispatch(scheduler, *handle, {*empty_input, *empty_output});
-  auto operation = ex::connect(sender, receiver{&observed});
-  ex::start(operation);
+    observation observed;
 
-  const bool inline_error =
-      observed.calls.load(std::memory_order_acquire) == 1 &&
-      observed.result.load(std::memory_order_relaxed) == 3;
+    auto sender =
+        sf::cpu::dispatch(scheduler, *handle, {*empty_input, *empty_output});
+    auto operation = ex::connect(sender, receiver{&observed});
+    ex::start(operation);
 
-  pool.finish();
-  pool.join();
+    const bool inline_error =
+        observed.calls.load(std::memory_order_acquire) == 1 &&
+        observed.result.load(std::memory_order_relaxed) == 3;
 
-  // Dispatch through a retained handle on a closed, still-live pool must
-  // report stopped exactly once and leave the output untouched. This does
-  // not test stale or recycled registry handles.
-  observation post_shutdown;
+    pool.finish();
+    pool.join();
 
-  auto post_shutdown_sender =
-      sf::cpu::dispatch(scheduler, *handle, {*full_input, *full_output});
-  auto post_shutdown_operation =
-      ex::connect(post_shutdown_sender, receiver{&post_shutdown});
-  ex::start(post_shutdown_operation);
+    // Dispatch through a retained handle on a closed, still-live pool must
+    // report stopped exactly once and leave the output untouched. This does
+    // not test stale or recycled registry handles.
+    observation post_shutdown;
 
-  const bool stopped_once =
-      post_shutdown.calls.load(std::memory_order_acquire) == 1 &&
-      post_shutdown.result.load(std::memory_order_relaxed) == 2;
+    auto post_shutdown_sender =
+        sf::cpu::dispatch(scheduler, *handle, {*full_input, *full_output});
+    auto post_shutdown_operation =
+        ex::connect(post_shutdown_sender, receiver{&post_shutdown});
+    ex::start(post_shutdown_operation);
 
-  const bool output_untouched =
-      std::ranges::all_of(output, [](float value) { return value == -7.0F; });
+    const bool stopped_once =
+        post_shutdown.calls.load(std::memory_order_acquire) == 1 &&
+        post_shutdown.result.load(std::memory_order_relaxed) == 2;
 
-  return inline_error && observed.calls.load(std::memory_order_acquire) == 1 &&
-                 stopped_once && output_untouched
-             ? 0
-             : 4;
+    const bool output_untouched =
+        std::ranges::all_of(output, [](float value) { return value == -7.0F; });
+
+    expect(inline_error &&
+           observed.calls.load(std::memory_order_acquire) == 1 &&
+           stopped_once && output_untouched);
+  };
+
+  return cfg<override>.run();
 }

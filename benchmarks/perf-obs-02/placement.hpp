@@ -1,8 +1,8 @@
 #pragma once
 
 #include <algorithm>
-#include <charconv>
 #include <cerrno>
+#include <charconv>
 #include <dirent.h>
 #include <memory>
 #include <ostream>
@@ -14,6 +14,7 @@
 #include <vector>
 
 namespace perf_placement {
+
 struct thread {
   int tid{};
   std::vector<int> cpus;
@@ -43,12 +44,17 @@ inline auto capture() -> snapshot {
 
   result.caller_cpu = ::sched_getcpu();
   result.caller_tid = static_cast<int>(::syscall(SYS_gettid));
-  const std::unique_ptr<DIR, decltype(&closedir)> directory(
-      ::opendir("/proc/self/task"), &closedir);
+  const auto close_directory = [](DIR *directory) noexcept {
+    static_cast<void>(::closedir(directory));
+  };
+
+  const std::unique_ptr<DIR, decltype(close_directory)> directory(
+      ::opendir("/proc/self/task"), close_directory);
   if (!directory || result.caller_cpu < 0 || result.caller_tid <= 0)
     return result;
 
   result.available = true;
+
   for (;;) {
     errno = 0;
     auto *entry = ::readdir(directory.get());
@@ -57,6 +63,7 @@ inline auto capture() -> snapshot {
         result.available = false;
       break;
     }
+
     const std::string_view name(entry->d_name);
 
     int tid{};
@@ -74,11 +81,13 @@ inline auto capture() -> snapshot {
     }
 
     thread item{.tid = tid, .cpus = {}};
+
     for (int cpu = 0; cpu < CPU_SETSIZE; ++cpu)
       if (CPU_ISSET(cpu, &mask))
         item.cpus.push_back(cpu);
     result.threads.push_back(std::move(item));
   }
+
   std::sort(result.threads.begin(), result.threads.end(),
             [](const thread &a, const thread &b) { return a.tid < b.tid; });
   if (result.threads.empty())

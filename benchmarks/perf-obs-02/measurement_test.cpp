@@ -1,3 +1,5 @@
+#include <boost/ut.hpp>
+
 #include "measurement.hpp"
 
 #include <atomic>
@@ -5,40 +7,44 @@
 #include <thread>
 
 int main() {
-  std::atomic<bool> published{}, release{}, finished{};
+  using namespace boost::ut;
 
-  perf_measure::window timing;
-  timing.begin();
+  "drain timing includes worker completion"_test = [] {
+    std::atomic<bool> published{}, release{}, finished{};
 
-  std::thread worker([&] {
-    published.store(true, std::memory_order_release);
-    published.notify_one();
+    perf_measure::window timing;
+    timing.begin();
 
-    while (!release.load(std::memory_order_acquire))
-      release.wait(false, std::memory_order_acquire);
+    std::thread worker([&] {
+      published.store(true, std::memory_order_release);
+      published.notify_one();
 
-    finished.store(true, std::memory_order_release);
-  });
-  while (!published.load(std::memory_order_acquire))
-    published.wait(false, std::memory_order_acquire);
+      while (!release.load(std::memory_order_acquire))
+        release.wait(false, std::memory_order_acquire);
 
-  timing.finish_execution();
+      finished.store(true, std::memory_order_release);
+    });
 
-  if (finished.load(std::memory_order_acquire))
-    return 1;
+    while (!published.load(std::memory_order_acquire))
+      published.wait(false, std::memory_order_acquire);
 
-  std::this_thread::sleep_for(std::chrono::milliseconds{5});
+    timing.finish_execution();
 
-  release.store(true, std::memory_order_release);
-  release.notify_one();
+    expect(!finished.load(std::memory_order_acquire));
 
-  worker.join();
+    std::this_thread::sleep_for(std::chrono::milliseconds{5});
 
-  timing.finish_drain();
+    release.store(true, std::memory_order_release);
+    release.notify_one();
 
-  return finished.load(std::memory_order_acquire) &&
-                 timing.drain_wall_ns > timing.execution_wall_ns &&
-                 timing.drain_cpu_ns >= timing.execution_cpu_ns
-             ? 0
-             : 2;
+    worker.join();
+
+    timing.finish_drain();
+
+    expect(finished.load(std::memory_order_acquire) &&
+           timing.drain_wall_ns > timing.execution_wall_ns &&
+           timing.drain_cpu_ns >= timing.execution_cpu_ns);
+  };
+
+  return cfg<override>.run();
 }

@@ -1,6 +1,8 @@
-#include "fabric.hpp"
+#include <boost/ut.hpp>
+
 #include "../../src/memory/diagnostic/perf.hpp"
 #include "batch.hpp"
+#include "fabric.hpp"
 
 #include <array>
 
@@ -8,111 +10,114 @@ namespace cpu = sched_flow::cpu;
 namespace obs = sched_flow::perf_obs02;
 
 int main() {
-  cpu::admission::configuration_policy policy{};
+  using namespace boost::ut;
 
-  policy.mode = cpu::admission::mode::observe;
+  "existing observer and retry completion timestamps"_test = [] {
+    cpu::admission::configuration_policy policy{};
 
-  std::array cores{cpu::admission::core_state{1}};
+    policy.mode = cpu::admission::mode::observe;
 
-  std::array<cpu::workers::slot, 1> queue{};
+    std::array cores{cpu::admission::core_state{1}};
 
-  std::array lanes{cpu::workers::lane{0, true}};
-  cpu::workers::fabric fabric(queue, cores, lanes, policy, {1, 0, 0, 0}, 1, {},
-                              {});
+    std::array<cpu::workers::slot, 1> queue{};
 
-  struct state {
-    unsigned settled{}, completed{};
-  } state;
-  cpu::workers::work item{
-      .plan = {cpu::admission::service_class::normal, {1, 0, 0, 0}, {}},
-      .view = cpu::workers::placement::vector,
-      .context = &state,
-      .execute = +[](void *) noexcept {},
-      .complete =
-          +[](void *context, cpu::workers::outcome outcome) noexcept {
-            if (outcome == cpu::workers::outcome::value)
-              ++static_cast<struct state *>(context)->completed;
-          },
-      .observer = {.context = &state,
-                   .on_settled = +[](void *context) noexcept {
-                     ++static_cast<struct state *>(context)->settled;
-                   }}};
+    std::array lanes{cpu::workers::lane{0, true}};
+    cpu::workers::fabric fabric(queue, cores, lanes, policy, {1, 0, 0, 0}, 1,
+                                {}, {});
 
-  if (!obs::enable())
-    return 1;
+    struct state {
+      unsigned settled{}, completed{};
+    } state;
+    cpu::workers::work item{
+        .plan = {cpu::admission::service_class::normal, {1, 0, 0, 0}, {}},
+        .view = cpu::workers::placement::vector,
+        .context = &state,
+        .execute = +[](void *) noexcept {},
+        .complete =
+            +[](void *context, cpu::workers::outcome outcome) noexcept {
+              if (outcome == cpu::workers::outcome::value)
+                ++static_cast<struct state *>(context)->completed;
+            },
+        .observer = {.context = &state,
+                     .on_settled = +[](void *context) noexcept {
+                       ++static_cast<struct state *>(context)->settled;
+                     }}};
 
-  obs::phase_record phase;
-  auto *previous = obs::set_phase(&phase);
+    expect(fatal(obs::enable()));
 
-  const auto status = fabric.publish(item);
-
-  obs::set_phase(previous);
-
-  if (status != cpu::workers::publication::accepted)
-    return 2;
-
-  if (!fabric.drive(0, {}).progressed)
-    return 3;
-
-  if (state.settled != 1)
-    return 4;
-
-  if (state.completed != 1)
-    return 5;
-
-  const auto retry_completion_is_ignored = [](cpu::dispatch_error retry) {
     obs::phase_record phase;
+    auto *previous = obs::set_phase(&phase);
 
-    perf_batch::phase_sample sample;
+    const auto status = fabric.publish(item);
 
-    sample.runtime_phase = &phase;
+    obs::set_phase(previous);
 
-    perf_batch::completion completion;
+    expect(fatal(status == cpu::workers::publication::accepted));
 
-    completion.sample = &sample;
+    expect(fatal(fabric.drive(0, {}).progressed));
 
-    perf_batch::receiver receiver{&completion};
+    expect(fatal(state.settled == 1));
 
-    auto *previous_phase = obs::set_phase(&phase);
+    expect(fatal(state.completed == 1));
 
-    std::move(receiver).set_error(retry);
+    const auto retry_completion_is_ignored = [](cpu::dispatch_error retry) {
+      obs::phase_record phase;
 
-    const auto retry_timestamp = phase
-                                     .timestamps[static_cast<std::size_t>(
-                                         obs::phase_point::completion_publish)]
-                                     .load(std::memory_order_relaxed);
-    completion.calls.store(0, std::memory_order_relaxed);
-    completion.state.store(perf_batch::result::pending,
-                           std::memory_order_relaxed);
+      perf_batch::phase_sample sample;
 
-    obs::mark_current_first(obs::phase_point::submit);
+      sample.runtime_phase = &phase;
 
-    obs::mark_current_first(obs::phase_point::queue);
+      perf_batch::completion completion;
 
-    obs::mark_current_first(obs::phase_point::kernel_start);
+      completion.sample = &sample;
 
-    perf_batch::receiver successful_receiver{&completion};
-    std::move(successful_receiver).set_value();
+      perf_batch::receiver receiver{&completion};
 
-    const auto final_timestamp = phase
-                                     .timestamps[static_cast<std::size_t>(
-                                         obs::phase_point::completion_publish)]
-                                     .load(std::memory_order_relaxed);
-    const auto kernel_timestamp = phase
-                                      .timestamps[static_cast<std::size_t>(
-                                          obs::phase_point::kernel_start)]
-                                      .load(std::memory_order_relaxed);
+      auto *previous_phase = obs::set_phase(&phase);
 
-    obs::set_phase(previous_phase);
+      std::move(receiver).set_error(retry);
 
-    return retry_timestamp == 0 && final_timestamp >= kernel_timestamp;
+      const auto retry_timestamp =
+          phase
+              .timestamps[static_cast<std::size_t>(
+                  obs::phase_point::completion_publish)]
+              .load(std::memory_order_relaxed);
+      completion.calls.store(0, std::memory_order_relaxed);
+      completion.state.store(perf_batch::result::pending,
+                             std::memory_order_relaxed);
+
+      obs::mark_current_first(obs::phase_point::submit);
+
+      obs::mark_current_first(obs::phase_point::queue);
+
+      obs::mark_current_first(obs::phase_point::kernel_start);
+
+      perf_batch::receiver successful_receiver{&completion};
+      std::move(successful_receiver).set_value();
+
+      const auto final_timestamp =
+          phase
+              .timestamps[static_cast<std::size_t>(
+                  obs::phase_point::completion_publish)]
+              .load(std::memory_order_relaxed);
+      const auto kernel_timestamp = phase
+                                        .timestamps[static_cast<std::size_t>(
+                                            obs::phase_point::kernel_start)]
+                                        .load(std::memory_order_relaxed);
+
+      obs::set_phase(previous_phase);
+
+      return retry_timestamp == 0 && final_timestamp >= kernel_timestamp;
+    };
+    const bool busy_retry_ok =
+        retry_completion_is_ignored(cpu::dispatch_error::busy);
+    const bool full_retry_ok =
+        retry_completion_is_ignored(cpu::dispatch_error::queue_full);
+
+    obs::disable();
+
+    expect(busy_retry_ok && full_retry_ok);
   };
-  const bool busy_retry_ok =
-      retry_completion_is_ignored(cpu::dispatch_error::busy);
-  const bool full_retry_ok =
-      retry_completion_is_ignored(cpu::dispatch_error::queue_full);
 
-  obs::disable();
-
-  return busy_retry_ok && full_retry_ok ? 0 : 7;
+  return cfg<override>.run();
 }
