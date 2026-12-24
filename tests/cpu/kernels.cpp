@@ -3,6 +3,8 @@
 
 #include <flow/cpu.hpp>
 
+#include <boost/ut.hpp>
+
 #include <algorithm>
 #include <array>
 #include <cstdio>
@@ -34,35 +36,41 @@ void check(bool value,
   }
 }
 
+void verify(bool value,
+            std::source_location where = std::source_location::current()) {
+  boost::ut::expect(value);
+  check(value, where);
+}
+
 void policy() {
   using namespace cpu::kernels;
   using enum cpu::vector_isa;
   constexpr auto basic_avx = (1U << 26U) | (1U << 27U) | (1U << 28U);
   constexpr auto basic_fma = basic_avx | (1U << 12U);
   constexpr auto extended = (1U << 5U) | (1U << 16U);
-  check(!supported(decode(basic_avx ^ (1U << 27U), extended, 0xe6), avx2));
-  check(!supported(decode(basic_avx, extended, 0x02), avx2));
-  check(supported(decode(basic_avx, extended, 0x06), avx2));
-  check(!supported(decode(basic_avx, extended, 0xe6), avx2_fma));
-  check(supported(decode(basic_fma, extended, 0x06), avx2_fma));
-  check(!supported(decode(basic_fma, extended, 0x66), avx512f));
-  check(!supported(decode(basic_avx, extended, 0xe6), avx512f));
-  check(supported(decode(basic_fma, extended, 0xe6), avx512f));
-  check(!supported(capabilities{false, true, true}, avx512f));
+  verify(!supported(decode(basic_avx ^ (1U << 27U), extended, 0xe6), avx2));
+  verify(!supported(decode(basic_avx, extended, 0x02), avx2));
+  verify(supported(decode(basic_avx, extended, 0x06), avx2));
+  verify(!supported(decode(basic_avx, extended, 0xe6), avx2_fma));
+  verify(supported(decode(basic_fma, extended, 0x06), avx2_fma));
+  verify(!supported(decode(basic_fma, extended, 0x66), avx512f));
+  verify(!supported(decode(basic_avx, extended, 0xe6), avx512f));
+  verify(supported(decode(basic_fma, extended, 0xe6), avx512f));
+  verify(!supported(capabilities{false, true, true}, avx512f));
   auto const mixed = intersect(decode(basic_fma, extended, 0xe6),
                                decode(basic_avx, extended, 0x06));
-  check(supported(mixed, avx2) && !supported(mixed, avx2_fma) &&
-        !supported(mixed, avx512f));
+  verify(supported(mixed, avx2) && !supported(mixed, avx2_fma) &&
+         !supported(mixed, avx512f));
 
   ex::fixed_thread_pool pool{1, 2};
   auto handle = cpu::register_kernel(pool.get_vector_scheduler(), {});
-  check(!handle && handle.error() == cpu::kernel_error::unsupported);
+  verify(!handle && handle.error() == cpu::kernel_error::unsupported);
   auto invalid =
       cpu::register_kernel(pool.get_vector_scheduler(), {.isa = avx2_fma});
-  check(!invalid && invalid.error() == cpu::kernel_error::invalid_manifest);
+  verify(!invalid && invalid.error() == cpu::kernel_error::invalid_manifest);
   invalid = cpu::register_kernel(pool.get_vector_scheduler(),
                                  {.kind = cpu::kernel_kind::probe_u32});
-  check(!invalid && invalid.error() == cpu::kernel_error::invalid_manifest);
+  verify(!invalid && invalid.error() == cpu::kernel_error::invalid_manifest);
 }
 
 enum class signal { none, value, stopped, other_error, busy };
@@ -149,7 +157,7 @@ void explicit_task_fallback() {
     result.done.acquire();
     if (result.result == signal::busy)
       continue;
-    check(result.result == signal::value && value == 42);
+    verify(result.result == signal::value && value == 42);
     break;
   }
 }
@@ -159,15 +167,15 @@ memory::lease retain(memory::unit_slot &slot, memory::root_account &root,
                      std::span<std::byte> bytes, std::size_t alignment = 4) {
   memory::reserve_request request{&slot, bytes, bytes.size(), alignment};
   memory::reservation reserved;
-  check(root.try_reserve(std::span(&request, 1), std::span(&reserved, 1))
-            .has_value());
+  verify(root.try_reserve(std::span(&request, 1), std::span(&reserved, 1))
+             .has_value());
   return reserved.materialize();
 }
 
 memory::const_buffer_lease read_slice(memory::lease const &parent,
                                       std::size_t offset, std::size_t bytes) {
   auto slice = memory::const_buffer_lease::slice(parent, offset, bytes);
-  check(slice.has_value());
+  verify(slice.has_value());
   return std::move(*slice);
 }
 
@@ -178,13 +186,13 @@ void run(cpu::vector_scheduler scheduler, cpu::kernel_handle kernel,
          unsigned *polls = nullptr, unsigned stop_at = 0) {
   do {
     auto sender = cpu::dispatch(scheduler, kernel, bindings, options);
-    check(ex::get_completion_scheduler<ex::set_value_t>(ex::get_env(sender)) ==
-          scheduler);
+    verify(ex::get_completion_scheduler<ex::set_value_t>(ex::get_env(sender)) ==
+           scheduler);
     auto operation = ex::connect(sender, receiver{&out, stop, polls, stop_at});
     ex::start(operation);
     out.done.acquire();
     if (out.result == signal::busy) {
-      check(polls == nullptr || *polls == 1);
+      verify(polls == nullptr || *polls == 1);
       if (polls != nullptr)
         *polls = 0;
       std::this_thread::yield();
@@ -201,16 +209,16 @@ void guard_and_numeric(ex::fixed_thread_pool &pool, cpu::kernel_handle avx2,
   auto const mapped = readable + page_size;
   auto *mapping = mmap(nullptr, mapped, PROT_READ | PROT_WRITE,
                        MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
-  check(mapping != MAP_FAILED);
+  verify(mapping != MAP_FAILED);
   auto *bytes = static_cast<std::byte *>(mapping);
-  check(mprotect(bytes + readable, page_size, PROT_NONE) == 0);
+  verify(mprotect(bytes + readable, page_size, PROT_NONE) == 0);
   auto *elements = reinterpret_cast<float *>(bytes + readable) - length;
   std::ranges::fill_n(elements, length, 1.0F + 0x1p-23F);
   alignas(64) std::array<float, length + 2> output;
   output.fill(55.0F);
   {
     memory::root_account root;
-    check(root.configure(2 * mapped, 1, 2).has_value());
+    verify(root.configure(2 * mapped, 1, 2).has_value());
     memory::unit_slot source(root), sink(root);
     auto parent = retain(source, root, {bytes, mapped});
     auto destination =
@@ -219,15 +227,15 @@ void guard_and_numeric(ex::fixed_thread_pool &pool, cpu::kernel_handle avx2,
                             length * sizeof(float));
     auto tail = destination.slice(sizeof(float), length * sizeof(float),
                                   memory::access_mode::read_write);
-    check(tail.has_value());
+    verify(tail.has_value());
     cpu::kernel_bindings const bindings{input, *tail};
     observation result;
     auto scheduler = pool.get_vector_scheduler();
     run(scheduler, avx2, bindings, result, {1.0F - 0x1p-23F, -1.0F});
-    check(result.result == signal::value && result.mxcsr == worker_mxcsr);
-    check(std::ranges::all_of(std::span(output).subspan(1, length),
-                              [](float x) { return x == 0.0F; }));
-    check(output.front() == 55.0F && output.back() == 55.0F);
+    verify(result.result == signal::value && result.mxcsr == worker_mxcsr);
+    verify(std::ranges::all_of(std::span(output).subspan(1, length),
+                               [](float x) { return x == 0.0F; }));
+    verify(output.front() == 55.0F && output.back() == 55.0F);
     std::puts("native AVX2 split: guarded exact slice, tail and MXCSR");
 
     auto fma = cpu::register_kernel(scheduler,
@@ -235,18 +243,18 @@ void guard_and_numeric(ex::fixed_thread_pool &pool, cpu::kernel_handle avx2,
                                      .numerical = cpu::numerical_mode::fused});
     if (fma) {
       run(scheduler, *fma, bindings, result, {1.0F - 0x1p-23F, -1.0F});
-      check(result.result == signal::value && result.mxcsr == worker_mxcsr);
-      check(std::ranges::all_of(std::span(output).subspan(1, length),
-                                [](float x) { return x == -0x1p-46F; }));
+      verify(result.result == signal::value && result.mxcsr == worker_mxcsr);
+      verify(std::ranges::all_of(std::span(output).subspan(1, length),
+                                 [](float x) { return x == -0x1p-46F; }));
       std::puts("native AVX2/FMA: fused result differs from split");
     }
     auto wide =
         cpu::register_kernel(scheduler, {.isa = cpu::vector_isa::avx512f});
     if (wide) {
       run(scheduler, *wide, bindings, result, {1.0F - 0x1p-23F, -1.0F});
-      check(result.result == signal::value && result.mxcsr == worker_mxcsr);
-      check(std::ranges::all_of(std::span(output).subspan(1, length),
-                                [](float x) { return x == 0.0F; }));
+      verify(result.result == signal::value && result.mxcsr == worker_mxcsr);
+      verify(std::ranges::all_of(std::span(output).subspan(1, length),
+                                 [](float x) { return x == 0.0F; }));
       std::puts("native AVX-512F split: guarded exact slice and tail");
     }
 
@@ -254,25 +262,25 @@ void guard_and_numeric(ex::fixed_thread_pool &pool, cpu::kernel_handle avx2,
     // not inherit either, and must restore both before unrelated receiver work.
     elements[0] = std::numeric_limits<float>::denorm_min();
     run(scheduler, avx2, bindings, result, {2.0F, 0.0F});
-    check(result.result == signal::value && result.mxcsr == worker_mxcsr);
-    check(output[1] == 2.0F * std::numeric_limits<float>::denorm_min());
+    verify(result.result == signal::value && result.mxcsr == worker_mxcsr);
+    verify(output[1] == 2.0F * std::numeric_limits<float>::denorm_min());
 
     auto overlapping =
         read_slice(destination, sizeof(float), length * sizeof(float));
     run(scheduler, avx2, {overlapping, *tail}, result);
-    check(result.result == signal::other_error &&
-          result.error == cpu::dispatch_error::invalid_bindings);
+    verify(result.result == signal::other_error &&
+           result.error == cpu::dispatch_error::invalid_bindings);
     auto misaligned = read_slice(parent, readable - length * sizeof(float) - 1,
                                  length * sizeof(float));
     run(scheduler, avx2, {misaligned, *tail}, result);
-    check(result.result == signal::other_error &&
-          result.error == cpu::dispatch_error::invalid_bindings);
+    verify(result.result == signal::other_error &&
+           result.error == cpu::dispatch_error::invalid_bindings);
     ex::fixed_thread_pool other{1, 2};
     run(other.get_vector_scheduler(), avx2, bindings, result);
-    check(result.result == signal::other_error &&
-          result.error == cpu::dispatch_error::wrong_pool);
+    verify(result.result == signal::other_error &&
+           result.error == cpu::dispatch_error::wrong_pool);
   }
-  check(munmap(mapping, mapped) == 0);
+  verify(munmap(mapping, mapped) == 0);
 }
 
 void probes(cpu::vector_scheduler scheduler) {
@@ -290,9 +298,9 @@ void probes(cpu::vector_scheduler scheduler) {
   auto const mapped = 3 * page_size;
   auto *mapping =
       mmap(nullptr, mapped, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
-  check(mapping != MAP_FAILED);
+  verify(mapping != MAP_FAILED);
   auto *readable = static_cast<std::byte *>(mapping) + page_size;
-  check(mprotect(readable, page_size, PROT_READ | PROT_WRITE) == 0);
+  verify(mprotect(readable, page_size, PROT_READ | PROT_WRITE) == 0);
   auto starts = initial;
   decltype(starts) output;
   decltype(starts) expected;
@@ -302,7 +310,7 @@ void probes(cpu::vector_scheduler scheduler) {
     return index < next.size() ? index : terminal;
   });
   memory::root_account root;
-  check(root.configure(512, 1, 3).has_value());
+  verify(root.configure(512, 1, 3).has_value());
   memory::unit_slot next_slot(root), starts_slot(root), output_slot(root);
   for (auto *table_bytes : {readable, readable + page_size - sizeof(next)}) {
     std::memcpy(table_bytes, next.data(), sizeof(next));
@@ -315,7 +323,7 @@ void probes(cpu::vector_scheduler scheduler) {
     auto const bind = [&](std::size_t count) {
       auto const bytes = count * sizeof(std::uint32_t);
       auto destination = to.slice(0, bytes, memory::access_mode::read_write);
-      check(destination.has_value());
+      verify(destination.has_value());
       return cpu::kernel_bindings{input, *destination,
                                   read_slice(from, 0, bytes)};
     };
@@ -326,16 +334,16 @@ void probes(cpu::vector_scheduler scheduler) {
                                            .probe_hops = hops,
                                            .probe_rounds_per_segment = rounds,
                                            .prefetch_next = prefetch});
-      check(kernel.has_value());
+      verify(kernel.has_value());
       for (std::size_t tail = 1; tail <= group_size; ++tail) {
         auto const count = group_size + tail;
         observation result;
         output.fill(untouched);
         run(scheduler, *kernel, bind(count), result);
-        check(result.result == signal::value);
-        check(std::ranges::equal(std::span(output).first(count),
-                                 std::span(expected).first(count)));
-        check(
+        verify(result.result == signal::value);
+        verify(std::ranges::equal(std::span(output).first(count),
+                                  std::span(expected).first(count)));
+        verify(
             std::ranges::all_of(std::span(output).subspan(count),
                                 [](auto index) { return index == untouched; }));
       }
@@ -353,18 +361,18 @@ void probes(cpu::vector_scheduler scheduler) {
         unsigned polls{};
         run(scheduler, *kernel, bind(output.size()), result, {}, &source,
             &polls, stop_at);
-        check(result.result == signal::stopped && polls == stop_at);
+        verify(result.result == signal::stopped && polls == stop_at);
         auto const written = finished == segments ? group_size : 0U;
-        check(
+        verify(
             std::ranges::all_of(std::span(output).first(written),
                                 [](auto index) { return index == terminal; }));
-        check(
+        verify(
             std::ranges::all_of(std::span(output).subspan(written),
                                 [](auto index) { return index == untouched; }));
       }
     }
   }
-  check(munmap(mapping, mapped) == 0);
+  verify(munmap(mapping, mapped) == 0);
   std::puts(
       "native AMAC: guarded masked gathers, demand/prefetch, yields and stop");
 }
@@ -376,7 +384,7 @@ void streaming(cpu::vector_scheduler scheduler, bool two_issuers) {
   input.fill(2.0F);
   output.fill(55.0F);
   memory::root_account root;
-  check(root.configure(sizeof(input) + sizeof(output), 1, 2).has_value());
+  verify(root.configure(sizeof(input) + sizeof(output), 1, 2).has_value());
   memory::unit_slot source(root), sink(root);
   auto from =
       retain(source, root, std::as_writable_bytes(std::span(input)), 64);
@@ -393,29 +401,29 @@ void streaming(cpu::vector_scheduler scheduler, bool two_issuers) {
         to.slice(0, elements * sizeof(float), memory::access_mode::read_write);
     auto second = to.slice(elements * sizeof(float), elements * sizeof(float),
                            memory::access_mode::read_write);
-    check(first.has_value() && second.has_value());
+    verify(first.has_value() && second.has_value());
     auto misaligned = to.slice(sizeof(float), elements * sizeof(float),
                                memory::access_mode::read_write);
-    check(misaligned.has_value());
+    verify(misaligned.has_value());
     observation a, b;
     run(scheduler, *kernel, {read, *misaligned}, a);
-    check(a.result == signal::other_error &&
-          a.error == cpu::dispatch_error::invalid_bindings);
+    verify(a.result == signal::other_error &&
+           a.error == cpu::dispatch_error::invalid_bindings);
     std::binary_semaphore permit{0};
     sched_flow_test::test_latch left{1};
     a.release = two_issuers ? &permit : nullptr;
     a.left = &left;
     output.fill(55.0F);
     run(scheduler, *kernel, {read, *first}, a, {2.0F, 1.0F});
-    check(a.result == signal::value && a.cpu >= 0);
-    check(std::ranges::all_of(std::span(output).first(elements),
-                              [](float x) { return x == 5.0F; }));
+    verify(a.result == signal::value && a.cpu >= 0);
+    verify(std::ranges::all_of(std::span(output).first(elements),
+                               [](float x) { return x == 5.0F; }));
     run(scheduler, *kernel, {read, *second}, b, {2.0F, 2.0F});
-    check(b.result == signal::value && b.cpu >= 0);
-    check(std::ranges::all_of(std::span(output).last(elements),
-                              [](float x) { return x == 6.0F; }));
+    verify(b.result == signal::value && b.cpu >= 0);
+    verify(std::ranges::all_of(std::span(output).last(elements),
+                               [](float x) { return x == 6.0F; }));
     if (two_issuers) {
-      check(a.cpu != b.cpu);
+      verify(a.cpu != b.cpu);
       permit.release();
       left.wait();
     }
@@ -431,10 +439,13 @@ void streaming(cpu::vector_scheduler scheduler, bool two_issuers) {
 
 int main(int argc, char **argv) {
   check(argc == 2);
+  using namespace boost::ut;
   if (std::string_view(argv[1]) == "policy") {
-    policy();
-    explicit_task_fallback();
-    return 0;
+    [[maybe_unused]] suite kernel_policy = [] {
+      "kernels/capability and manifest policy"_test = policy;
+      "kernels/explicit task fallback"_test = explicit_task_fallback;
+    };
+    return cfg<override>.run();
   }
 #if defined(__linux__) && defined(__x86_64__)
   if (!cpu::kernels::distinct_cpus(1).empty()) {
@@ -448,10 +459,16 @@ int main(int argc, char **argv) {
     auto scheduler = pool.get_vector_scheduler();
     auto avx2 = cpu::register_kernel(scheduler, {});
     if (avx2) {
-      guard_and_numeric(pool, *avx2, worker_mxcsr);
-      probes(scheduler);
-      streaming(scheduler, two_issuers);
-      return 0;
+      "kernels/guarded numeric and ISA dispatch"_test = [&] {
+        guard_and_numeric(pool, *avx2, worker_mxcsr);
+      };
+      "kernels/guarded probe and cancellation"_test = [&] {
+        probes(scheduler);
+      };
+      "kernels/streaming dispatch"_test = [&] {
+        streaming(scheduler, two_issuers);
+      };
+      return cfg<override>.run();
     }
   }
 #endif
