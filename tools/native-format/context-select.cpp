@@ -143,6 +143,10 @@ auto select_context(fs::path const &path, std::set<std::string> const &known,
   }
 
   flags.emplace_back("-I/src/build/format/tests/uring-fixture");
+  if (text == "tests/io/uring_batch.cpp" ||
+      text == "tests/io/uring_bundle_native.cpp") {
+    flags.emplace_back("-I/src/build/format-ut/include");
+  }
   if (text == "include/flow/ext/scope.hpp" ||
       text == "include/flow/detail/scope-spawn.hpp") {
     flags.erase(flags.begin(), flags.begin() + 2);
