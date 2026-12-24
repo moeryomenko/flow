@@ -1,6 +1,8 @@
 #include "consumer/signature-fixtures.hpp"
 #include <flow/execution.hpp>
 
+#include <boost/ut.hpp>
+
 #include <array>
 #include <concepts>
 #include <memory>
@@ -570,25 +572,31 @@ bool domain_order() {
 } // namespace
 
 int main() {
-  auto closure = increment{} | increment{};
-
-  auto consuming = increment{} | scale(2);
-
-  auto aggregate_result = flow::execution::sync_wait(
-      ex::transform_sender(aggregate_leaf{{}, 42, {}}, ex::env<>{}));
-  auto four_result = ex::sync_wait(
-      ex::transform_sender(aggregate_four{{}, 43, {}, 7}, ex::env<>{}));
-
-  return ex::apply_sender(ex::default_domain{}, aggregate_apply_tag{},
-                          aggregate_four{{}, 44, {}, 7}) == 44 &&
-                 four_result && std::get<0>(*four_result) == 43 &&
-                 domain_order() && aggregate_result &&
-                 std::get<0>(*aggregate_result) == 42 &&
-                 (opaque_leaf{40} | closure).value == 42 &&
-                 (opaque_leaf{19} | closure).value == 21 &&
-                 (opaque_leaf{20} | std::move(consuming)).value == 42
-             ? 0
-             : 1;
+  using namespace boost::ut;
+  "aggregate senders transform and apply"_test = [] {
+    auto aggregate_result = ex::sync_wait(
+        ex::transform_sender(aggregate_leaf{{}, 42, {}}, ex::env<>{}));
+    auto four_result = ex::sync_wait(
+        ex::transform_sender(aggregate_four{{}, 43, {}, 7}, ex::env<>{}));
+    expect(eq(ex::apply_sender(ex::default_domain{}, aggregate_apply_tag{},
+                               aggregate_four{{}, 44, {}, 7}),
+              44));
+    expect(static_cast<bool>(four_result)) << fatal;
+    expect(eq(std::get<0>(*four_result), 43));
+    expect(static_cast<bool>(aggregate_result)) << fatal;
+    expect(eq(std::get<0>(*aggregate_result), 42));
+  };
+  "domain transformations preserve event order"_test = [] {
+    expect(domain_order());
+  };
+  "composed sender closures retain reuse and move semantics"_test = [] {
+    auto closure = increment{} | increment{};
+    auto consuming = increment{} | scale(2);
+    expect(eq((opaque_leaf{40} | closure).value, 42));
+    expect(eq((opaque_leaf{19} | closure).value, 21));
+    expect(eq((opaque_leaf{20} | std::move(consuming)).value, 42));
+  };
+  return cfg<override>.run();
 }
 
 namespace signature_test {

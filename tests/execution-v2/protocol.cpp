@@ -1,6 +1,8 @@
 #include "consumer/signature-fixtures.hpp"
 #include <flow/execution.hpp>
 
+#include <boost/ut.hpp>
+
 #include <concepts>
 #include <exception>
 #include <functional>
@@ -455,16 +457,18 @@ static_assert(noexcept(ex::get_forward_progress_guarantee(probe_scheduler{0})));
 } // namespace
 
 int main() {
-  int result = 0;
-
-  auto operation = ex::connect(leaf{}, integer_receiver{&result});
-  if (result != 0) {
-    return 1;
-  }
-
-  ex::start(operation);
-
-  return result == 42 && ex::dependent_sender<dependent_leaf> ? 0 : 1;
+  using namespace boost::ut;
+  "connect does not start the operation"_test = [] {
+    int result = 0;
+    auto operation = ex::connect(leaf{}, integer_receiver{&result});
+    expect(eq(result, 0)) << fatal;
+    ex::start(operation);
+    expect(eq(result, 42));
+  };
+  "dependent sender is recognized"_test = [] {
+    expect(ex::dependent_sender<dependent_leaf>);
+  };
+  return cfg<override>.run();
 }
 
 namespace signature_test {
