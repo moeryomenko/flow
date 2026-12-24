@@ -2,6 +2,7 @@ find_package(Threads REQUIRED)
 find_path(BOOST_UT_INCLUDE_DIR boost/ut.hpp HINTS "${FLOW_UT_INCLUDE}" REQUIRED)
 
 add_executable(flow-memory-test account.cpp)
+target_include_directories(flow-memory-test SYSTEM PRIVATE "${BOOST_UT_INCLUDE_DIR}")
 target_link_libraries(flow-memory-test PRIVATE flow::memory Threads::Threads)
 set_target_properties(flow-memory-test PROPERTIES
   CXX_EXTENSIONS OFF

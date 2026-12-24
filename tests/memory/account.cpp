@@ -1,5 +1,7 @@
 #include <flow/memory.hpp>
 
+#include <boost/ut.hpp>
+
 #include <array>
 #include <atomic>
 #include <barrier>
@@ -13,7 +15,9 @@
 
 namespace {
 thread_local bool forbid_allocations = false;
-}
+thread_local std::size_t guarded_checks = 0;
+thread_local std::array<bool, 256> guarded_results{};
+} // namespace
 
 void *operator new(std::size_t size) {
   if (!forbid_allocations) {
@@ -40,7 +44,14 @@ namespace mem = sched_flow::memory;
 template <class T>
 void check(T const &condition, std::source_location const source =
                                    std::source_location::current()) {
-  if (!static_cast<bool>(condition)) {
+  const bool passed = static_cast<bool>(condition);
+  if (forbid_allocations) {
+    if (guarded_checks == guarded_results.size())
+      std::abort();
+    guarded_results[guarded_checks++] = passed;
+  } else
+    boost::ut::expect(passed);
+  if (!passed) {
     std::fprintf(stderr, "%s:%u: check failed\n", source.file_name(),
                  source.line());
     std::abort();
@@ -56,6 +67,7 @@ void usage(mem::root_account const &root, std::size_t retained,
 }
 
 void shared_input_and_promised_output() {
+  guarded_checks = 0;
   forbid_allocations = true;
   constexpr auto kib = std::size_t{1024};
   mem::root_account root;
@@ -117,6 +129,8 @@ void shared_input_and_promised_output() {
   reused.reset();
   usage(root, 0, 0, 192 * kib);
   forbid_allocations = false;
+  for (std::size_t i = 0; i < guarded_checks; ++i)
+    boost::ut::expect(guarded_results[i]);
 }
 
 void checked_batch_and_abandonment() {
@@ -229,8 +243,10 @@ void concurrent_admission() {
   std::barrier release(workers + 1);
   std::array<std::jthread, workers> threads;
   std::atomic<int> accepted{0};
+  std::atomic<std::size_t> worker_checks{0};
   for (int index = 0; index < workers; ++index) {
     threads[index] = std::jthread([&, index] {
+      guarded_checks = 0;
       forbid_allocations = true;
       mem::unit_slot slot(root);
       std::array<std::byte, 1> backing{};
@@ -260,6 +276,7 @@ void concurrent_admission() {
         }
       }
       forbid_allocations = false;
+      worker_checks.fetch_add(guarded_checks, std::memory_order_relaxed);
     });
   }
   for (int round = 0; round < rounds; ++round) {
@@ -276,6 +293,7 @@ void concurrent_admission() {
   for (auto &thread : threads) {
     thread.join();
   }
+  check(worker_checks.load(std::memory_order_relaxed) > 0);
   usage(root, 0, 0, cap);
 }
 
@@ -292,14 +310,17 @@ void concurrent_lease_release() {
   auto const identity = lease.identity();
   std::barrier release(workers + 1);
   std::array<std::jthread, workers> threads;
+  std::atomic<std::size_t> worker_checks{0};
   for (auto &thread : threads) {
     thread = std::jthread([&, reference = lease] {
+      guarded_checks = 0;
       forbid_allocations = true;
       auto sublease = reference.slice(2, 4, mem::access_mode::read_only);
       check(sublease && sublease->identity() == identity);
       release.arrive_and_wait();
       sublease->reset();
       forbid_allocations = false;
+      worker_checks.fetch_add(guarded_checks, std::memory_order_relaxed);
     });
   }
   lease.reset();
@@ -308,15 +329,22 @@ void concurrent_lease_release() {
   for (auto &thread : threads) {
     thread.join();
   }
+  check(worker_checks.load(std::memory_order_relaxed) == workers);
   check(slot.idle());
   usage(root, 0, 0, 32);
 }
 } // namespace
 
-int main() {
-  shared_input_and_promised_output();
-  checked_batch_and_abandonment();
-  conservative_import();
-  concurrent_admission();
-  concurrent_lease_release();
+int main(int argc, const char **argv) {
+  using namespace boost::ut;
+  [[maybe_unused]] suite accounts = [] {
+    "account/shared input and promised output"_test =
+        shared_input_and_promised_output;
+    "account/batch validation and abandonment"_test =
+        checked_batch_and_abandonment;
+    "account/conservative import"_test = conservative_import;
+    "account/concurrent admission"_test = concurrent_admission;
+    "account/concurrent lease release"_test = concurrent_lease_release;
+  };
+  return cfg<override>.run({.argc = argc, .argv = argv});
 }
