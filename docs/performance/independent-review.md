@@ -1,5 +1,8 @@
 # Performance engineering independent review
 
+> Historical record: the experiments and tooling described below are no
+> longer current procedures. See the [benchmark guide](../../benchmarks/README.md) for current use.
+
 Fresh verifier sessions checked digest-bound candidates in an isolated
 worktree based on `2bc7a70bd19fcd71bb6db39c2439f7f47854be6c`. Review
 receipts and correction history are recorded in Beads.
@@ -22,12 +25,6 @@ those corrections and found a second cancellation window between process
 creation and cleanup registration. The final verifier reproduced that
 signal timing and confirmed that the child was killed and reaped while
 the measurement lock was still held.
-
-Lead verification ran the Clang native build's CTest suite (119 passed),
-the GCC preset's suite (45 passed), and the benchmark Python suite
-(195 collected, 28 fixture-dependent skips). The corrected runner also
-passed its nine focused tests after the full lead Python run. The local
-performance verdict is `INCONCLUSIVE`. See [the archived results](archive/research-results.md).
 
 ## Runtime, memory, I/O, and comparative fixtures
 

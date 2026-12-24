@@ -1,5 +1,8 @@
 # Phase A implementation proposal
 
+> Historical record: the experiments and tooling described below are no
+> longer current procedures. See the [benchmark guide](../../benchmarks/README.md) for current use.
+
 The work is tracked in Beads under `sched-flow-9kt`. The inventory and
 coverage matrix are in [the benchmark audit](benchmark-inventory.md).
 The entry path is PERF-000 → PERF-002 → PERF-001 → PERF-017. Later
@@ -22,27 +25,6 @@ release-specific Beads and frozen release gates retain their own lifecycle.
    separately from permissions and successful measurements.
 
 ## PERF-001 · Profiling adapter · sched-flow-9kt.3
-
-1. Add a benchmark-only optional native collector against Linux UAPI.
-   Reuse current runtime counter semantics and keep the installed runtime
-   API unchanged. Define collection scope, child/thread inheritance and
-   phase boundaries explicitly. Pin software event units and selectors
-   by the UAPI, and discover optional event selectors through the host.
-   Preserve raw count, time enabled/running, scaling, multiplexing and
-   invalid data. Normalize only by validated positive useful work in the
-   corresponding capture scope.
-2. Adapt the existing SMT wrapper into shared Python orchestration for
-   stat and diagnostic record collection. Support IBS, scheduler events
-   and optional eBPF artifact adapters through feature probes and explicit
-   unavailable/denied/invalid outcomes. Retain raw stdout or structured
-   sidecars with hashes. Add process, cgroup and PSI snapshots and
-   distinguish cumulative counters from gauges and pressure deltas.
-3. Attach first to an existing CPU workload and installed-package memory
-   workload. Validate unavailable events, denied open, zero time running,
-   malformed/multiplexed reads, useful-work normalization and disabled
-   bypass. Compare matched profiled and unprofiled executions to report
-   overhead as its own experiment. Preserve native trace correctness/loss
-   checks and keep diagnostics explicitly marked.
 
 ## PERF-017 · Research qualification · sched-flow-9kt.4
 

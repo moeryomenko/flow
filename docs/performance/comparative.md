@@ -1,5 +1,8 @@
 # Comparative workload coverage
 
+> Historical record: the experiments and tooling described below are no
+> longer current procedures. See the [benchmark guide](../../benchmarks/README.md) for current use.
+
 Each qualified comparison pins the external version, executable and
 loaded reference library. Current-host experiments use standalone
 benchmark targets. Reference dependencies are optional.

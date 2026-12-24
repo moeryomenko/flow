@@ -1,23 +1,9 @@
 # Performance investigation backlog
 
-## PERF-OBS-01 · Attribute native CPU producer lag
+> Historical record: the experiments and tooling described below are no
+> longer current procedures. See the [benchmark guide](../../benchmarks/README.md) for current use.
 
-| Field | Observation or proposed investigation |
-|---|---|
-| Affected component | Native CPU workload producer, with possible Linux scheduler interaction |
-| Affected source locations | `benchmarks/cpu-workloads/replay.cpp`, `benchmarks/paired-score/score.py` |
-| Observed bottleneck | Five out of 16 local pairs exceeded the existing 250 µs producer-lag gate |
-| Supporting measurements | Frozen local captures and per-class producer-lag reasons in the Phase A score report |
-| Root-cause hypothesis | Host scheduling or producer-loop delay may account for the late offers |
-| Proposed modification | Collect scheduler wakeup and switch events on an eligible local host, align them with the captured offer and submission times, and attribute the interval before proposing a runtime change |
-| Expected effect | Separate delayed producer progress from runtime work |
-| Correctness invariants | Preserve ledger arrivals, completed operation validation, trace checks and per-class reporting |
-| Potential regressions | Diagnostic overhead can influence producer lag and must be measured independently |
-| Required experiments | Controlled placement, unprofiled and diagnostic pairs, and held-out comparison at the same offered load |
-| Acceptance criteria | Explain the late offers with timestamped evidence and preserve a separate uninstrumented comparison |
-| Fallback strategy | Retain the existing workload and lag gate |
-| Implementation status | Investigation pending |
-| Evidence status | `INCONCLUSIVE` |
+## PERF-OBS-01 · Attribute native CPU producer lag
 
 This investigation has priority because producer-lag failures reduce the
 usable evidence for subsequent CPU comparisons. See [the archived local results](archive/research-results.md).
@@ -99,20 +85,3 @@ usable evidence for subsequent CPU comparisons. See [the archived local results]
 | Evidence status | Sibling contrast `FAIL`; separate-core contrast `INCONCLUSIVE` |
 
 ## PERF-OBS-06 · Verify LTO impact on integrated work
-
-| Field | Observation or proposed investigation |
-|---|---|
-| Affected component | Clang-generated runtime and benchmark code |
-| Affected source locations | `src/runtime/`, `src/cpu/kernels/CMakeLists.txt`, `benchmarks/cpu-workloads/compiler_build.py` |
-| Observed bottleneck | Lifecycle scheduling costs remain present after LTO. The modeled affine multiply-add-store body is identical |
-| Supporting measurements | Eight pairs for each LTO variant per lifecycle path and per integrated DAG. ThinLTO passed the two DAG guardrails at median unchanged goodput. Full LTO was inconclusive |
-| Root-cause hypothesis | The preserved ISA boundary limits changes in affine code. Any benefit elsewhere depends on runtime control and link layout |
-| Proposed modification | Compare hot path disassembly and matched end-to-end samples before considering an optimization flag change |
-| Expected effect | Identify whether link-level changes yield useful runtime improvements at the same completion semantics |
-| Correctness invariants | Preserve target ISA isolation, runtime result checks, and exact work and deadline accounting |
-| Potential regressions | Larger binaries, longer builds, stale profile coverage, and regressions outside training workloads |
-| Required experiments | Additional paired lifecycle and integrated measurements, for materially different compiler or workload configurations |
-| Acceptance criteria | Reproducible, practically meaningful improvements on held-out workloads with all guards met |
-| Fallback strategy | Keep baseline Clang flags |
-| Implementation status | Experimental compiler tooling only |
-| Evidence status | ThinLTO passed the DAG guards. The independently trained PGO candidate failed dependency-chain goodput and CPU-cost guards |
