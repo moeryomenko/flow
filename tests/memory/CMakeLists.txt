@@ -103,6 +103,7 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
   set_tests_properties(flow.worker-heap PROPERTIES LABELS unit TIMEOUT 20)
 
   add_executable(flow-owner-free-lifetime-test owner_free_lifetime.cpp)
+  target_include_directories(flow-owner-free-lifetime-test SYSTEM PRIVATE "${BOOST_UT_INCLUDE_DIR}")
   target_link_libraries(flow-owner-free-lifetime-test PRIVATE flow::memory Threads::Threads)
   set_target_properties(flow-owner-free-lifetime-test PROPERTIES
     CXX_EXTENSIONS OFF CXX_SCAN_FOR_MODULES OFF COMPILE_WARNING_AS_ERROR ON)

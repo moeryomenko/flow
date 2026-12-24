@@ -1,5 +1,7 @@
 #include "../../src/memory/worker_heap.hpp"
 
+#include <boost/ut.hpp>
+
 #include <array>
 #include <chrono>
 #include <cstddef>
@@ -16,7 +18,10 @@ namespace detail = memory::detail;
 namespace vm = memory::linux_vm;
 using namespace std::chrono_literals;
 
+thread_local unsigned check_count{};
+
 void check(bool value, const char *description) {
+  ++check_count;
   if (!value) {
     std::fprintf(stderr, "%s\n", description);
     std::abort();
@@ -103,6 +108,7 @@ void live_pending_detached_guard_reuse() {
   std::binary_semaphore guarded_reclaim{0}, guard_rejected{0}, retry{0};
 
   void *remote{};
+  unsigned owner_checks{};
   std::thread owner([&] {
     detail::worker_heap heap(fixture.control, &fixture.owner);
     auto *local = heap.allocate(32, 16);
@@ -149,6 +155,7 @@ void live_pending_detached_guard_reuse() {
     auto *reused = heap.allocate(32, 16);
     check(reused == local, "same slab address reused");
     heap.deallocate(reused);
+    owner_checks = check_count;
   });
   wait(allocated);
 
@@ -181,6 +188,7 @@ void live_pending_detached_guard_reuse() {
   retry.release();
 
   owner.join();
+  boost::ut::expect(owner_checks > 0);
 
   std::puts("live, pending and detached blocks defer reclamation");
 }
@@ -202,6 +210,7 @@ void live_handoff() {
         "admit both returned live blocks");
 
   std::binary_semaphore first_freed{0}, remote_ready{0};
+  unsigned successor_checks{};
   std::thread thread([&] {
     detail::worker_heap successor(fixture.control, &fixture.successor);
     check(successor && fixture.records[0].owner == &fixture.successor &&
@@ -226,6 +235,7 @@ void live_handoff() {
               fixture.control.pending().pending_bytes == 0 &&
               fixture.control.pending().withheld_bytes == 0,
           "handoff drained");
+    successor_checks = check_count;
   });
   wait(first_freed);
 
@@ -236,12 +246,23 @@ void live_handoff() {
   remote_ready.release();
 
   thread.join();
+  boost::ut::expect(successor_checks > 0);
 }
 
-int main() {
-  live_pending_detached_guard_reuse();
-
-  live_handoff();
-
-  std::puts("successor and former owner returns verified");
+int main(int argc, const char **argv) {
+  using namespace boost::ut;
+  [[maybe_unused]] suite lifetime = [] {
+    "owner free/live pending detached and reuse"_test = [] {
+      check_count = 0;
+      live_pending_detached_guard_reuse();
+      expect(check_count > 0);
+    };
+    "owner free/live handoff"_test = [] {
+      check_count = 0;
+      live_handoff();
+      expect(check_count > 0);
+      std::puts("successor and former owner returns verified");
+    };
+  };
+  return cfg<override>.run({.argc = argc, .argv = argv});
 }
