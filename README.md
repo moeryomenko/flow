@@ -1,336 +1,80 @@
 # Flow
 
-Flow provides C++23 scheduling resources and a sender/receiver
-API with C++23 and qualified C++26 profiles. Configure with `-DFLOW_ENABLE_EXECUTION=ON` and link
-`flow::execution` to use the following pipeline.
+Flow is a C++23 library for scheduling work and managing the resources it uses.
+Its opt-in sender/receiver API lets you compose operations, choose where
+they run and handle success, errors and cancellation.
+
+[Documentation](https://moeryomenko.github.io/flow/) ·
+[Quickstart](https://moeryomenko.github.io/flow/docs/get-started/quickstart/) ·
+[Examples](https://moeryomenko.github.io/flow/docs/guides/) ·
+[API](https://moeryomenko.github.io/flow/docs/api/) ·
+[Migration](https://moeryomenko.github.io/flow/docs/compatibility/migration/)
+
+## A first pipeline
+
+This [example](examples/execution.cpp) starts with 20, adds one and doubles
+the result. `sync_wait` starts the work and waits for the value.
+
+<!-- source: examples/execution.cpp -->
 
 ```cpp
 #include <flow/execution.hpp>
-#include <tuple>
 
-namespace ex = flow::execution;
+#include <tuple>
+#include <utility>
 
 int main() {
-  auto answer = ex::sync_wait(
-      ex::just(21) | ex::then([](int n) noexcept { return 2 * n; }));
-  return answer && std::get<0>(*answer) == 42 ? 0 : 1;
+  namespace ex = flow::execution;
+
+  auto increment = ex::then([](int v) noexcept { return v + 1; });
+  auto twice = ex::then([](int v) noexcept { return 2 * v; });
+  auto work = ex::just(20) | (increment | twice);
+  auto result = flow::execution::sync_wait(std::move(work));
+
+  return result && std::get<0>(*result) == 42 ? 0 : 1;
 }
 ```
 
-See [execution and migration](docs/api/execution.md) and the
-[qualification limits](docs/api/execution-v2-inventory.md).
+## Build and install
 
-## Build, test, and install
-
-Use CMake 4.4 or newer (the verified 4.4 patch release is 4.4.5), Ninja, and
-a GCC or Clang toolchain with C++23 `std::expected`, exceptions, and RTTI.
-The configure probe also checks the C++23 headers and internal wait probe.
+On Linux, use CMake 4.4+, Ninja and a [compatible compiler](docs/content/docs/get-started/installation.md)
+with C++23 `std::expected`, exceptions and RTTI. Run these commands from
+the repository root. Enable execution explicitly for this example.
 
 ```sh
-cmake --preset gcc -DFLOW_UT_INCLUDE=/path/to/boost-ut/include
-cmake --build --preset gcc
-ctest --preset gcc
-cmake --install build/gcc --prefix "$PWD/build/prefix"
+cmake --preset gcc -B build/quickstart -DBUILD_TESTING=OFF \
+  -DFLOW_ENABLE_EXECUTION=ON -DFLOW_EXECUTION_PROFILE=portable
+cmake --build build/quickstart
+cmake --install build/quickstart --prefix "$PWD/build/quickstart-prefix"
+mkdir -p build/demo-src
+cp examples/execution.cpp build/demo-src/main.cpp
 ```
 
-With `BUILD_TESTING=ON`, the tests require Boost.UT headers,
-nlohmann/json 3.12 or newer, and pugixml 1.14 or newer. Install CMake config
-packages for nlohmann/json and pugixml and set `FLOW_UT_INCLUDE` to the
-folder containing `boost/ut.hpp` when it is not on the default include path:
+## Use the installed package
 
-```sh
-cmake --preset gcc -DFLOW_UT_INCLUDE=/path/to/boost-ut/include
-```
-
-The tested Boost.UT source is [boost-ext/ut](https://github.com/boost-ext/ut)
-commit `f923e6fe4b7542d75e0c4ee54ad0af6a5382a87c` (Boost Software License 1.0). The test-only
-fallbacks are opt-in: set `FLOW_REPORTER_FETCH_JSON=ON` for the upstream
-nlohmann/json 3.12.0 release archive (MIT, SHA-256
-`42f6e95cad6ec532fd372391373363b62a14af6d771056dbfc86160e6dfff7aa`)
-and `FLOW_TEST_FETCH_PUGIXML=ON` for the upstream pugixml v1.14 tag archive
-(MIT, SHA-256
-`610f98375424b5614754a6f34a491adbddaaec074e9044577d965160ec103d2e`).
-The exact archive URLs are in `tests/native-evidence/CMakeLists.txt`.
-
-For an offline build, install the packages ahead of time, or provide verified,
-unpacked sources and prevent FetchContent from contacting the network:
-
-```sh
-cmake --preset gcc -DFLOW_UT_INCLUDE=/path/to/boost-ut/include \
-  -DFLOW_REPORTER_FETCH_JSON=ON -DFLOW_TEST_FETCH_PUGIXML=ON \
-  -DCMAKE_DISABLE_FIND_PACKAGE_nlohmann_json=ON \
-  -DCMAKE_DISABLE_FIND_PACKAGE_pugixml=ON \
-  -DFETCHCONTENT_SOURCE_DIR_NLOHMANN_JSON=/path/to/json \
-  -DFETCHCONTENT_SOURCE_DIR_PUGIXML=/path/to/pugixml \
-  -DFETCHCONTENT_FULLY_DISCONNECTED=ON
-```
-
-The supplied source directories must contain the corresponding verified
-upstream projects. CMake does not verify a local source-directory override.
-The test dependencies are not installed with Flow. Set `BUILD_TESTING=OFF`
-to omit the test tools and their dependencies.
-
-Use `clang` in place of `gcc` to select the Clang presets. To run configure,
-build, tests and TGZ packaging together, use `cmake --workflow --preset gcc`
-or `cmake --workflow --preset clang`. Select alternate toolchains and
-generators through a local `CMakeUserPresets.json` or a separate build
-directory.
-
-The [optional Clang recipe analyzer](docs/compiler.md) generates checked
-flow and built-in kernel descriptions from annotated C++23.
-
-### Retain CTest evidence
-
-The installed consumer tests save their configure and build output, available
-compile database, CTest registration, JUnit and command exit codes under
-`<build>/test-evidence`. To retain reports elsewhere, set
-`FLOW_TEST_EVIDENCE_DIR` to an absolute directory outside the temporary
-consumer builds. Each test invocation uses its own directory.
-If install, configure or build fails before CTest starts, the report records
-the reason and marks expected cases as unexecuted in `ctest-not-run.xml`.
-
-To inspect a consumer build, select the relevant tests and read the outer
-CTest report alongside the child results. This example includes the
-nonstandard installation layout.
-
-```sh
-build/gcc/tests/native-evidence/flow-ctest-evidence --build-dir build/gcc \
-  --output "$PWD/build/evidence-gcc-core" \
-  --filter '^flow[.](installed-consumer|package-configurations)$' \
-  --require flow.installed-consumer \
-  --require flow.package-configurations
-```
-
-Use a fresh output directory for each run. Add one `--require` per mandatory
-test or pass a file with one name per line using `--require-file`. For an
-explicitly out-of-profile test, pass `--allow-skip NAME REASON`
-to retain the skip and its reason in the verdict. The runner checks child
-reports independently of the outer CTest exit code.
-
-## Benchmarks and profiling
-
-For development, measure the affected workload and capture a profile before
-and after each change. The [local workflow](benchmarks/README.md) shows how
-to compare both runs. Enable `FLOW_BUILD_BENCHMARKS` to build the
-optional Linux `flow-bench` tool.
-
-## Format C and C++ sources
-
-The formatting profile uses Linux x86-64, Bubblewrap, CMake, Ninja, and
-the Arch package versions pinned in `tools/format-toolchain.json`. Normal
-builds use the existing GCC and Clang presets independently of this profile.
-
-The [native formatter guide](tools/native-format/README.md) lists its private
-build dependencies and the compilation contexts for standalone targets.
-
-Build [clang-wsl](https://github.com/moeryomenko/clang-wsl) from the signed
-commit in the manifest. Verify the commit against the listed maintainer
-fingerprint, and install the matching signature-verified Arch packages.
-Build with GCC 16.2.1, Ninja, and the system LLVM 23.1.7 packages.
-
-```sh
-cmake -S /path/to/clang-wsl -B /path/to/clang-wsl-build -G Ninja \
-  -DCMAKE_BUILD_TYPE=Release -DLLVM_DIR=/usr/lib/cmake/llvm \
-  -DClang_DIR=/usr/lib/cmake/clang
-cmake --build /path/to/clang-wsl-build --target clang-wsl-format --parallel 2
-formatter=/path/to/clang-wsl-build/clang-wsl-format
-cmake -S tools/native-format -B build/native-format -G Ninja \
-  -DFLOW_FORMAT_REQUIRE_EXECUTABLE=ON -DBUILD_TESTING=ON \
-  -DFLOW_UT_INCLUDE_DIR=/path/to/boost-ut/include \
-  -DFLOW_FORMATTER_TEST_EXECUTABLE="$formatter"
-cmake --build build/native-format
-build/native-format/flow-native-format prepare --clang-dir /usr/lib/cmake/clang
-build/native-format/flow-native-format check --formatter "$formatter"
-build/native-format/flow-native-format write --formatter "$formatter" examples/hosted.cpp
-```
-
-The driver verifies a byte pin from a clean rebuild, the loader and shared
-library closure, and the pinned system header inventories. It runs the
-verified files from a private read-only filesystem with fixed source and
-database paths. It uses no formatter search path or host include fallback.
-
-Use `prepare` to configure the canonical `format` preset and generate the
-recipe headers under the worktree lock. Pass the installed Clang 23.1.7
-CMake package directory as `--clang-dir`. Use the same lock for any other
-cooperating writer of these inputs. Supply `--build-dir` to select an alternate
-database, repeating it for standalone builds, and `--recipe-include` if
-those builds generate plans in a different directory. During publication
-cooperating format checks and writes hold the same worktree lock.
-Independent worktrees use separate locks.
-
-By default, the driver selects all tracked `.c`, `.cpp`, `.h`, and `.hpp`
-files. For a compile command, identical normalized contexts collapse.
-Conflicting commands fail except for `tests/consumer/erased-allocation.cpp`,
-which uses the named `flow-erased-test` target. Search path order and
-feature flags are significant. Response files and unsupported flags fail
-validation. Execution and scope headers use explicit translation units.
-Other headers and standalone test sources use the checked-in synthetic
-contexts in the driver. Header templates remain outside the input set.
-
-Provision the CI runner with the same profile and the `sched-flow-format`
-label. Set the repository variable `FLOW_FORMATTER` to the absolute
-path of the pinned formatter on that runner. Set `FLOW_UT_INCLUDE` to
-the directory containing the pinned `boost/ut.hpp` for the CI build.
-
-Strict mode is the default and is required for CI and agent checks. Use
-`--allow-wsl-only` for explicitly local runs that permit the upstream
-protected-region fallback. The driver labels those runs and forwards
-fallback notices. It still rejects parse errors. Use `--jobs` to set the
-worker budget, which defaults to two, and `--timeout` for the per-invocation
-time limit in seconds.
-
-Check mode writes only private staging inputs. Write mode validates two
-formatting passes and compares the bytes before it replaces any source
-file. Each replacement preserves permissions. If a replacement fails,
-the driver attempts to restore previously replaced inputs. If a process
-dies during publication or rollback fails, the worktree Git directory may
-contain `flow-format.recovery.json` with paths to the originals,
-staged files, and destinations. Review each destination before restoring
-its original from the listed backup. Remove the journal and leftover
-staging files after recovery, then rerun strict check. Publication is
-atomic per file. Editors and build tools outside the lock can observe
-intermediate states and must stay idle during publication.
-
-```sh
-ctest --test-dir build/native-format --output-on-failure --no-tests=error
-```
-
-### Pre-commit formatting
-
-The Beads pre-commit hook also checks staged C and C++ paths. In this
-checkout the hook lives under `.beads/hooks`. For a checkout with no
-hook path configured, enable the tracked hooks with
-`git config --local core.hooksPath .beads/hooks`. Keep any existing
-custom hook chain and invoke `cmake -P tools/native-format/launch.cmake` from it.
-
-After preparing the formatting database in this worktree, set the pinned
-formatter path for Git hooks:
-
-```sh
-git config --local flow.formatter "$formatter"
-```
-
-`FLOW_FORMATTER` can override that setting for a single invocation.
-The hook checks without writing and blocks commits when staged C or C++
-needs formatting. Stage or set aside unstaged changes to tracked C/C++ and
-formatter configuration files so the check sees the staged source context.
-Commits without staged C or C++ files can run without clang-wsl.
-
-## Consume the installed package
-
-Use a fresh build directory and install prefix for the Flow naming
-migration. Set `flow_DIR` when selecting a specific installation. Use
-`flow` for resource APIs, `flow::graph` for the DAG and `flow::execution`
-for execution. Update macros, build options and environment variables
-to the `FLOW_` prefix.
-
-Rebuild the host, libraries, providers and plugins together. The provider
-manifest keeps its v1 layout and callbacks. Export and look up
-`flow_task_provider_query_v1` using `FLOW_TASK_PROVIDER_QUERY_V1_SYMBOL`.
-The registry exports `flow_execution_register_profile`. This migration
-replaces the previous names without a deprecation period.
+Save this as `build/demo-src/CMakeLists.txt`.
 
 ```cmake
 cmake_minimum_required(VERSION 4.4)
-project(example LANGUAGES CXX)
-
-find_package(flow CONFIG REQUIRED)
-add_executable(example main.cpp)
-target_link_libraries(example PRIVATE flow::core)
+project(flow_demo LANGUAGES CXX)
+find_package(flow CONFIG REQUIRED COMPONENTS execution)
+add_executable(demo main.cpp)
+target_link_libraries(demo PRIVATE flow::execution)
 ```
 
-Point `CMAKE_PREFIX_PATH` at the installation prefix when configuring the
-consumer. The whole prefix may be moved; configure a fresh consumer with
-the new path. If your chosen `CMAKE_INSTALL_LIBDIR` is outside CMake's
-standard package search paths, set `flow_DIR` to the installed
-directory containing `flow-config.cmake`.
-`flow::core` propagates C++23, the public include path, and the CMake
-Threads target. It has no compiled objects. You can also request it with
-`find_package(flow CONFIG REQUIRED COMPONENTS core)`.
+```sh
+cmake -S build/demo-src -B build/demo -G Ninja -DCMAKE_CXX_COMPILER=g++ \
+  -DCMAKE_PREFIX_PATH="$PWD/build/quickstart-prefix"
+cmake --build build/demo
+./build/demo/demo
+```
 
-For [first-party execution](docs/api/execution-v2.md), configure with
-`-DFLOW_ENABLE_EXECUTION=ON`, request the `execution` component,
-and link `flow::execution`. Include `<flow/execution.hpp>`
-for `flow::execution`.
-Request `execution_hosted` and link `flow::execution_hosted` for the
-hosted pool and caller-driven loop. For managed flow submission and
-the runtime scheduler bindings, request `execution_runtime` and link
-`flow::execution_runtime`. A package built without the execution
-option provides the C++23 resource components.
+The program checks that the result is 42 and exits silently with status 0.
 
-The execution archive also needs the shared profile registry at runtime,
-even for inline-only consumers. Both installed manifests record
-`profile_registry` as `shared`. Ship the matching versioned library and
-SONAME link from the installed library directory. On Linux, configure the
-loader cache or set relative RUNPATHs in your application package. For
-example, with a registry in `lib`, use `$ORIGIN/../lib` for executables in
-`bin` and `$ORIGIN/..` for plugins in `lib/plugins`. Adjust for your install
-directories. Each plugin needs its own lookup path because the executable's
-RUNPATH does not cover indirect dependencies. See the
-[profile lifetime rules](docs/api/execution-v2.md#profile-selection-and-plugin-lifetime)
-before unloading or replacing plugins.
-
-For caller-backed root storage, request the `memory` component and link
-`flow::memory`. For [bounded managed flow frontiers], request the `graph`
-component, link `flow::graph` and include `<flow/graph.hpp>`. For [portable I/O values], request the
-`io` component and link `flow::io`.
-For native [Linux file transfers](docs/api/files.md), build with
-`-DFLOW_BUILD_URING=ON` and an exact `FLOW_LIBURING_VERSION`,
-then request the `linux_uring` component and link `flow::linux_uring`.
-Startup checks the running system's capabilities. An application can
-optionally pin its running kernel's release and build.
-The [local IOPOLL VM harness](tests/io/iopoll-vm/README.md) checks polled
-direct reads and writes on an emulated NVMe disk.
-On Linux x86-64, the same provider build includes the
-[managed runtime](docs/api/runtime.md). Request the `runtime` component
-and link `flow::runtime` for application-declared FLOW plans,
-the FILE → vector → FILE pipeline, and coordinated shutdown.
-For [authenticated transport services](docs/api/transport.md), build with
-`-DFLOW_ENABLE_TRANSPORT=ON` and installed OpenSSL and c-ares. Request
-the `transport` component and link `flow::transport`.
-The [hosted fixed thread pool] uses the native `hosted` component as its
-worker backend.
-For [registered vector dispatch](docs/api/cpu.md), request the `cpu`
-component and link `flow::cpu`, which uses the same hosted backend.
-The `extensions` component contains the existing C++23 forms for
-[bounded queues], [environment and cleanup adaptors], and [timers, races, and repetition]. The
-optional `bulk` component contains the native [policy-bearing bulk]
-extension. Its build option is `FLOW_ENABLE_BULK`. See the migration
-inventory for execution-facing extensions that still depend on the native
-protocol.
-
-`<flow/version.hpp>` defines `FLOW_VERSION` as a string and
-`FLOW_VERSION_MAJOR`, `FLOW_VERSION_MINOR`, and
-`FLOW_VERSION_PATCH` as integer macros. Reading these constants has
-no lifetime, threading, or error constraints.
-
-After `find_package`, `flow_FEATURE_MANIFEST` and
-`flow_TOOLCHAIN_MANIFEST` give the absolute paths of the installed
-JSON manifests. The feature manifest lists installed targets and headers,
-and identifies the scheduling profiles and modules actually enabled.
-The toolchain manifest describes the producer. Its
-C++23, exceptions, and RTTI checks cover the selected build type, including
-an empty build type, or every configuration of a multi-config generator.
-Consumers use their own toolchain and optimization settings.
-No stable cross-compiler C++ ABI is promised.
-
-Tests install the package, move the prefix, and then configure, build and run
-an external consumer. This runtime test requires a native toolchain.
-First-party tests use `-Wall -Wextra -Wpedantic` with GNU-style drivers and
-`/W4` with MSVC-style drivers, with warnings treated as errors.
+[Local docs](docs/README.md) · [Development](docs/content/docs/development/_index.md) ·
+[Testing](docs/content/docs/development/testing.md) · [Formatting](tools/native-format/README.md) ·
+[Benchmarks](benchmarks/README.md) · [Changelog](CHANGELOG.md)
 
 ## License
 
-Flow packages are distributed under the [Apache License 2.0](LICENSE).
-Files with separate license notices retain their stated terms.
-
-[stop-token support]: docs/api/stop_token.md
-[sender/receiver leaf protocol]: docs/api/execution.md
-[environment and cleanup adaptors]: docs/api/cleanup.md
-[bounded managed flow frontiers]: docs/api/flow.md
-[caller-driven execution resources]: docs/api/hosted.md
-[portable I/O values]: docs/api/io.md
-[hosted fixed thread pool]: docs/api/hosted.md#fixed-thread-pool
-[bounded queues]: docs/api/queue.md
-[timers, races, and repetition]: docs/api/time.md
-[policy-bearing bulk]: docs/api/bulk.md
+[Apache License 2.0](LICENSE). Separately licensed files retain their own terms.

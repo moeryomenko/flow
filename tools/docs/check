@@ -1,0 +1,90 @@
+#!/usr/bin/env bash
+# Build and validate the same project site locally and on the Pages runner.
+set -euo pipefail
+root=$(cd "$(dirname "$0")/../.." && pwd)
+cd "$root"
+mode=${1:-build}
+case "$mode" in
+  build|serve|sources) ;;
+  *) echo "Usage: tools/docs/check [build|serve|sources]" >&2; exit 2 ;;
+esac
+python3 tools/docs/verify.py sources
+if [[ $mode == sources ]]; then exit 0; fi
+
+version=0.23.6
+sha256=8f5132b3522412d04e395e0b25f6d68613ad272a873e54a2b3ebf664873024a4
+archive="zola-v${version}-x86_64-unknown-linux-gnu.tar.gz"
+revision=6e9b53741a2e7c6a66b07146bca3203a38ee6258
+theme_sha256=9611dfaae1aef0f4ff407f9803da79aa0fc62f6f3388cc5ee32d1c5366b718c6
+theme_archive="devlab-$revision.tar.gz"
+theme="$root/docs/themes/devlab-theme"
+cache="$root/docs/.cache"
+mkdir -p "$cache" "$root/docs/themes"
+scratch=$(mktemp -d "$cache/work.XXXXXXXX")
+trap 'rm -rf -- "$scratch"' EXIT
+
+# Keep downloads separate from the CMake build. Never use a moving release.
+if [[ -n ${ZOLA:-} ]]; then
+  zola=$(realpath "$(command -v "$ZOLA")")
+elif command -v zola >/dev/null && [[ $(zola --version) == "zola $version" ]]; then
+  zola=$(realpath "$(command -v zola)")
+elif [[ $(uname -sm) == 'Linux x86_64' ]]; then
+  if [[ ! -f $cache/$archive ]]; then
+    curl -fsSL --retry 3 --proto '=https' --proto-redir '=https' \
+      "https://github.com/getzola/zola/releases/download/v$version/$archive" \
+      --output "$scratch/$archive"
+    echo "$sha256  $scratch/$archive" | sha256sum --check
+    mv "$scratch/$archive" "$cache/$archive"
+  fi
+  echo "$sha256  $cache/$archive" | sha256sum --check
+  tar -xzf "$cache/$archive" -C "$scratch" zola
+  zola="$scratch/zola"
+else
+  echo "Install Zola $version and set ZOLA to its executable path." >&2
+  exit 1
+fi
+[[ $("$zola" --version) == "zola $version" ]] || {
+  echo "Expected Zola $version. Check ZOLA or PATH." >&2
+  exit 1
+}
+
+# Codeberg's tag and commit archives have the same verified bytes.
+if [[ ! -f $cache/$theme_archive ]]; then
+  curl -fsSL --retry 3 --proto '=https' --proto-redir '=https' \
+    "https://codeberg.org/RiPetitor/devlab-theme/archive/$revision.tar.gz" \
+    --output "$scratch/$theme_archive"
+  echo "$theme_sha256  $scratch/$theme_archive" | sha256sum --check
+  mv "$scratch/$theme_archive" "$cache/$theme_archive"
+fi
+echo "$theme_sha256  $cache/$theme_archive" | sha256sum --check
+tar -xzf "$cache/$theme_archive" -C "$scratch"
+if [[ ! -e $theme && ! -L $theme ]]; then
+  mv -T "$scratch/devlab-theme" "$theme"
+elif [[ -L $theme ]] || ! diff -qr --no-dereference "$scratch/devlab-theme" "$theme"; then
+  echo "Expected the unmodified DevLab $revision archive in $theme." >&2
+  echo "Preserve your edits and move the directory aside before retrying." >&2
+  exit 1
+fi
+python3 - "$theme/theme.toml" <<'PY'
+import sys, tomllib
+with open(sys.argv[1], "rb") as file:
+    theme = tomllib.load(file)
+if theme.get("name") != "devlab-theme" or theme.get("version") not in {"1.4", "1.4.0"}:
+    sys.exit(f"Review the DevLab pin. Expected 1.4, found {theme.get('version')}")
+PY
+cd docs
+if [[ $mode == serve ]]; then
+  "$zola" serve
+  exit 0
+fi
+base=${BASE_URL:-https://moeryomenko.github.io/flow/}
+while [[ $base == */ ]]; do base=${base%/}; done
+base="$base/"
+"$zola" check --skip-external-links
+"$zola" build --base-url "$base"
+# Upstream ships example artwork under static/. Keep it out of the Pages artifact.
+rm -f public/images/downloads/devlab-starter-preview.svg \
+  public/images/devlab-docs-preview.jpg public/images/people/{demo,ripetitor}-avatar.svg
+install -m 644 "$theme/LICENSE" public/devlab-license.txt
+install -m 644 "$theme/THIRD_PARTY_NOTICES.md" public/devlab-notices.txt
+python3 ../tools/docs/verify.py site "$base"

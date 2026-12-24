@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 332" role="img" aria-labelledby="graph-title graph-desc">
+  <title id="graph-title">Join two operations</title>
+  <desc id="graph-desc">The left loop yields 20, the right yields 22. when_all joins them and then adds them to produce 42.</desc>
+  <defs>
+    <linearGradient id="bg" x2="1" y2="1"><stop stop-color="#102539"/><stop offset="1" stop-color="#0b1628"/></linearGradient>
+    <pattern id="grid" width="20" height="20" patternUnits="userSpaceOnUse"><circle cx="10" cy="10" r="1" fill="#9dc6e2" opacity=".17"/></pattern>
+  </defs>
+  <rect width="600" height="332" rx="20" fill="url(#bg)"/>
+  <rect width="600" height="332" rx="20" fill="url(#grid)"/>
+  <g fill="none" stroke-width="3" stroke-linecap="round">
+    <path d="M105 99H136C178 99 155 150 201 150" stroke="#63e3cc"/>
+    <path d="M105 233H136C178 233 155 182 201 182" stroke="#9eacff"/>
+    <path d="M338 166H387M457 166H498" stroke="#63e3cc"/>
+    <path d="m374 160 7 6-7 6m110-12 7 6-7 6" stroke="#63e3cc" stroke-linejoin="round"/>
+  </g>
+  <g font-family="ui-monospace,monospace" text-anchor="middle">
+    <g font-size="16"><text x="78" y="48" fill="#87ecd8">left loop</text><text x="78" y="296" fill="#b9c3ff">right loop</text></g>
+    <g stroke-width="2">
+      <circle cx="78" cy="99" r="29" fill="#123d43" stroke="#63e3cc"/>
+      <circle cx="78" cy="233" r="29" fill="#242e57" stroke="#9eacff"/>
+      <rect x="201" y="132" width="137" height="68" rx="12" fill="#182c46" stroke="#63819e"/>
+      <rect x="390" y="132" width="68" height="68" rx="12" fill="#123d43" stroke="#63e3cc"/>
+      <circle cx="529" cy="166" r="31" fill="#68e5ca"/>
+    </g>
+    <g font-size="26" fill="#f2fcff"><text x="78" y="108">20</text><text x="78" y="242">22</text><text x="424" y="176" font-size="34">+</text><text x="529" y="175" fill="#092b35" font-weight="700">42</text></g>
+    <text x="269" y="173" font-size="22" fill="#f0f8ff">when_all</text>
+    <text x="424" y="228" font-size="18" fill="#87ecd8">then</text>
+  </g>
+</svg>

@@ -1,0 +1,54 @@
+base_url = "https://moeryomenko.github.io/flow/"
+title = "Flow"
+description = "C++23 scheduling resources, sender pipelines and managed execution."
+default_language = "en"
+theme = "devlab-theme"
+compile_sass = true
+build_search_index = true
+generate_feeds = false
+
+[markdown.highlighting]
+light_theme = "github-light-high-contrast"
+dark_theme = "github-dark-high-contrast"
+
+[search]
+index_format = "elasticlunr_javascript"
+include_title = true
+include_description = true
+include_content = true
+
+[extra.devlab.brand]
+logo_text = "Flow"
+show_logo_mark = true
+logo_mark_path = "/favicon.svg"
+
+[extra.devlab.collections.docs]
+section = "docs/_index.md"
+title = "Documentation"
+show_toc = true
+show_breadcrumbs = true
+show_pagination = true
+
+[extra.devlab.navigation]
+links = [
+  { name = "Home", path = "/" },
+  { name = "Docs", collection = "docs" },
+  { name = "Examples", path = "@/docs/guides/_index.md" },
+  { name = "API", path = "@/docs/api/_index.md" },
+  { name = "GitHub", path = "https://github.com/moeryomenko/flow" },
+]
+
+[extra.devlab.search]
+enabled = true
+
+[extra.devlab.appearance]
+default_mode = "system"
+show_toggle = true
+
+[extra.devlab.footer]
+note = "Flow · Apache-2.0"
+links = [
+  { name = "Source", path = "https://github.com/moeryomenko/flow", icon = "github" },
+  { name = "Changelog", path = "https://github.com/moeryomenko/flow/blob/main/CHANGELOG.md" },
+  { name = "DevLab", path = "https://www.getzola.org/themes/devlab-theme/" },
+]

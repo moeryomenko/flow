@@ -61,7 +61,7 @@ its own offered load; no candidate policy was measured.
 
 ## Reproduce the input ledgers
 
-Use the [commands](../README.md#local-calibration) and compare trace SHA-256
+Use the [original commands](https://github.com/moeryomenko/flow/blob/e689e2de69414f2e694bbc8133680bfff1a46825/benchmarks/README.md#local-calibration) and compare trace SHA-256
 values. Measured event and summary values can vary with the host and load.
 The evaluator emits per-class data and separates producer, queue and
 service time for each replay. The recorded raw files are local evidence.

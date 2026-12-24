@@ -103,3 +103,102 @@ all paths, compiler options and any remaining cross-database ambiguities. All
 input databases must be generated in the current checkout; do not reuse
 commands from another checkout. Generated headers and dependencies referenced
 by the commands must be present in paths the strict snapshot can capture.
+
+## Format C and C++ sources
+
+The formatting profile uses Linux x86-64, Bubblewrap, CMake, Ninja, and
+the Arch package versions pinned in `tools/format-toolchain.json`. Normal
+builds use the existing GCC and Clang presets independently of this profile.
+
+Build [clang-wsl](https://github.com/moeryomenko/clang-wsl) from the signed
+commit in the manifest. Verify the commit against the listed maintainer
+fingerprint, and install the matching signature-verified Arch packages.
+Build with GCC 16.2.1, Ninja, and the system LLVM 23.1.7 packages.
+
+```sh
+cmake -S /path/to/clang-wsl -B /path/to/clang-wsl-build -G Ninja \
+  -DCMAKE_BUILD_TYPE=Release -DLLVM_DIR=/usr/lib/cmake/llvm \
+  -DClang_DIR=/usr/lib/cmake/clang
+cmake --build /path/to/clang-wsl-build --target clang-wsl-format --parallel 2
+formatter=/path/to/clang-wsl-build/clang-wsl-format
+cmake -S tools/native-format -B build/native-format -G Ninja \
+  -DFLOW_FORMAT_REQUIRE_EXECUTABLE=ON -DBUILD_TESTING=ON \
+  -DFLOW_UT_INCLUDE_DIR=/path/to/boost-ut/include \
+  -DFLOW_FORMATTER_TEST_EXECUTABLE="$formatter"
+cmake --build build/native-format
+build/native-format/flow-native-format prepare --clang-dir /usr/lib/cmake/clang
+build/native-format/flow-native-format check --formatter "$formatter"
+build/native-format/flow-native-format write --formatter "$formatter" examples/hosted.cpp
+```
+
+The driver verifies a byte pin from a clean rebuild, the loader and shared
+library closure, and the pinned system header inventories. It runs the
+verified files from a private read-only filesystem with fixed source and
+database paths. It uses no formatter search path or host include fallback.
+
+Use `prepare` to configure the canonical `format` preset and generate the
+recipe headers under the worktree lock. Pass the installed Clang 23.1.7
+CMake package directory as `--clang-dir`. Use the same lock for any other
+cooperating writer of these inputs. Supply `--build-dir` to select an alternate
+database, repeating it for standalone builds, and `--recipe-include` if
+those builds generate plans in a different directory. During publication
+cooperating format checks and writes hold the same worktree lock.
+Independent worktrees use separate locks.
+
+By default, the driver selects all tracked `.c`, `.cpp`, `.h`, and `.hpp`
+files. For a compile command, identical normalized contexts collapse.
+Conflicting commands fail except for `tests/consumer/erased-allocation.cpp`,
+which uses the named `flow-erased-test` target. Search path order and
+feature flags are significant. Response files and unsupported flags fail
+validation. Execution and scope headers use explicit translation units.
+Other headers and standalone test sources use the checked-in synthetic
+contexts in the driver. Header templates remain outside the input set.
+
+Provision the CI runner with the same profile and the `sched-flow-format`
+label. Set the repository variable `FLOW_FORMATTER` to the absolute
+path of the pinned formatter on that runner. Set `FLOW_UT_INCLUDE` to
+the directory containing the pinned `boost/ut.hpp` for the CI build.
+
+Strict mode is the default and is required for CI and agent checks. Use
+`--allow-wsl-only` for explicitly local runs that permit the upstream
+protected-region fallback. The driver labels those runs and forwards
+fallback notices. It still rejects parse errors. Use `--jobs` to set the
+worker budget, which defaults to two, and `--timeout` for the per-invocation
+time limit in seconds.
+
+Check mode writes only private staging inputs. Write mode validates two
+formatting passes and compares the bytes before it replaces any source
+file. Each replacement preserves permissions. If a replacement fails,
+the driver attempts to restore previously replaced inputs. If a process
+dies during publication or rollback fails, the worktree Git directory may
+contain `flow-format.recovery.json` with paths to the originals,
+staged files, and destinations. Review each destination before restoring
+its original from the listed backup. Remove the journal and leftover
+staging files after recovery, then rerun strict check. Publication is
+atomic per file. Editors and build tools outside the lock can observe
+intermediate states and must stay idle during publication.
+
+```sh
+ctest --test-dir build/native-format --output-on-failure --no-tests=error
+```
+
+### Pre-commit formatting
+
+The Beads pre-commit hook also checks staged C and C++ paths. In this
+checkout the hook lives under `.beads/hooks`. For a checkout with no
+hook path configured, enable the tracked hooks with
+`git config --local core.hooksPath .beads/hooks`. Keep any existing
+custom hook chain and invoke `cmake -P tools/native-format/launch.cmake` from it.
+
+After preparing the formatting database in this worktree, set the pinned
+formatter path for Git hooks:
+
+```sh
+git config --local flow.formatter "$formatter"
+```
+
+`FLOW_FORMATTER` can override that setting for a single invocation.
+The hook checks without writing and blocks commits when staged C or C++
+needs formatting. Stage or set aside unstaged changes to tracked C/C++ and
+formatter configuration files so the check sees the staged source context.
+Commits without staged C or C++ files can run without clang-wsl.

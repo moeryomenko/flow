@@ -1,0 +1,66 @@
++++
+title = "Use resource extensions"
+description = "Control queue delivery, cleanup, timers and checked storage."
+weight = 15
++++
+
+Include `<flow/execution/extensions.hpp>` and link both `flow::execution`
+and `flow::extensions`. These project bindings use `flow::execution`.
+Connection may allocate or throw unless preparation explicitly requires
+nonthrowing operations. Connect once per consumed sender and retain borrows
+through completion.
+
+## Manage delivery
+
+`async_push` and `async_pop` need an environment with a scheduler. A wait
+supplies one. Stop can withdraw a pending request. A delivery error records
+whether the operation committed. Close the queue and wait for operations to
+retire before destruction. For the synchronous resource API, see
+[the bounded queue example](@/docs/guides/queue.md).
+
+`deliver_on_preserving` retains the original packet on failed delivery.
+Handle the move-only error before passing it to a copying consumer.
+`split` shares one start and replays its saved result. References borrow
+that shared state.
+
+## Clean up or set a deadline
+
+`finally` captures the primary outcome, runs empty-success cleanup and
+forwards the outcome on cleanup success. `finally_always` also handles a
+failed capture. Cleanup failure supersedes the captured result.
+`with_resource` lends the handle to use and release factories, including
+on errors. `unstoppable` masks stop.
+
+`when_any` reports an indexed result and requests loser cancellation.
+`timeout_after` waits for losing work to retire. `repeat_n` creates a
+fresh child per iteration.
+
+## Schedule from a signal handler
+
+On the audited Linux x86-64 configuration, request `try_schedule` and
+`execution` with C++26. Prepare, connect and publish the state outside
+the handler. Only the exact receiver and audited start path have the
+[signal guarantee](https://github.com/moeryomenko/flow/blob/main/docs/api/try_schedule.md#thread-and-signal-requirements).
+A slot has one credit. Consume its notification before rearming it outside
+the handler.
+
+## Erase a type or supply storage
+
+`any_receiver` and `any_scheduler` borrow their concrete objects.
+`any_sender` owns a bounded inline model and connects as an rvalue.
+For caller storage, query `requirements<R>()` and use `connect_checked`
+on the sender lvalue. A rejected slot leaves the sender available.
+
+For static preparation, calculate `static_connection_requirements` or
+`static_split_requirements`. Bind an aligned span to
+`static_operation_storage`. Check the expected result of
+`try_prepare_static_connection` or `try_prepare_static_split` before
+starting. Keep the storage and bytes stationary until `idle()`.
+
+[Public extensions](https://github.com/moeryomenko/flow/blob/main/docs/api/execution-v2.md#resource-extensions) ·
+[Queue](https://github.com/moeryomenko/flow/blob/main/docs/api/queue.md) ·
+[Cleanup](https://github.com/moeryomenko/flow/blob/main/docs/api/cleanup.md) ·
+[Delivery](https://github.com/moeryomenko/flow/blob/main/docs/api/handoff.md) ·
+[Time](https://github.com/moeryomenko/flow/blob/main/docs/api/time.md) ·
+[Erasure](https://github.com/moeryomenko/flow/blob/main/docs/api/erased.md) ·
+[STATIC](https://github.com/moeryomenko/flow/blob/main/docs/api/static.md)

@@ -1,0 +1,37 @@
+#!/usr/bin/env python3
+"""Build the three standalone guide programs against one Flow installation."""
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+
+root = Path(__file__).resolve().parents[2]
+if len(sys.argv) != 2 or not (prefix := Path(sys.argv[1])).is_dir():
+    sys.exit("Usage: tools/docs/examples <installed-flow-prefix>")
+subprocess.run([sys.executable, root / "tools/docs/verify.py", "sources"], check=True)
+targets = {"errors": "execution", "queue": "extensions", "memory": "memory"}
+
+with tempfile.TemporaryDirectory(prefix="flow-guide-") as directory:
+    src = Path(directory)
+    build = src / "build"
+    cmake = """cmake_minimum_required(VERSION 4.4)
+project(FlowGuides LANGUAGES CXX)
+enable_testing()
+find_package(flow CONFIG REQUIRED COMPONENTS execution extensions memory
+             PATHS "${FLOW_PREFIX}" NO_DEFAULT_PATH)
+"""
+    for name, component in targets.items():
+        source = root / "tools/docs" / f"{name}.cpp"
+        cmake += f"""
+add_executable({name} "{source.as_posix()}")
+target_link_libraries({name} PRIVATE flow::{component})
+set_target_properties({name} PROPERTIES CXX_EXTENSIONS OFF CXX_SCAN_FOR_MODULES OFF)
+add_test(NAME docs.{name} COMMAND {name})
+set_tests_properties(docs.{name} PROPERTIES TIMEOUT 20)
+"""
+    (src / "CMakeLists.txt").write_text(cmake, encoding="utf-8")
+    subprocess.run(["cmake", "-S", src, "-B", build, "-G", "Ninja",
+                    f"-DFLOW_PREFIX={prefix.resolve()}"], check=True)
+    subprocess.run(["cmake", "--build", build], check=True)
+    subprocess.run(["ctest", "--test-dir", build, "--output-on-failure",
+                    "--no-tests=error"], check=True)
