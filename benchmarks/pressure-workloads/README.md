@@ -1,52 +1,21 @@
 # Native development pressure workloads
 
-These are standalone Linux x86-64 consumers of the installed
-`flow::runtime` package. They implement bounded development fixtures
-for the cancellation, memory and shutdown rows of §§33 and 35.6.
-The inputs and results are for fixture correctness; there is no release
-baseline, held-out cohort, or latency verdict.
-
-## Build and replay
-
-Choose a CPU from the process's allowed CPU list and use a clean output
-directory. This requires CMake 4.4+, Ninja, C++23, exact installed liburing
-and working io_uring for cancellation and shutdown. Memory uses the product's
-account and sampler without starting an execution runtime.
+Build against the installed Linux `flow::runtime` package. Cancellation
+and shutdown require working io_uring. Choose a CPU permitted by the process
+affinity mask.
 
 ```sh
-cpu=0
-out=$(mktemp -d)
-cmake --preset gcc -B "$out/product" -DBUILD_TESTING=OFF \
-  -DSCHED_FLOW_BUILD_URING=ON \
-  -DSCHED_FLOW_LIBURING_VERSION="$(pkg-config --modversion liburing)"
-cmake --build "$out/product" --parallel 3
-cmake --install "$out/product" --prefix "$out/staging"
-mv "$out/staging" "$out/prefix"
-cmake -S benchmarks/pressure-workloads -B "$out/consumer" -G Ninja \
-  -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH="$out/prefix"
-cmake --build "$out/consumer"
-fixture=benchmarks/pressure-workloads/workloads.py
-binary="$out/consumer/flow-pressure"
-
-python3 -B "$fixture" generate cancel --seed 2021 > "$out/cancel.trace.json"
-python3 -B "$fixture" replay "$out/cancel.trace.json" "$binary" --cpu "$cpu" \
-  > "$out/cancel.run.json"
-
-SCHED_FLOW_PRESSURE_BINARY="$binary" \
-  python3 -B -m unittest discover -s benchmarks -p test_pressure_workloads.py -v
+cmake -S benchmarks/pressure-workloads -B build/pressure -G Ninja \
+  -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH="$PWD/prefix"
+cmake --build build/pressure
 ```
 
-`generate` accepts only development seeds 2000–2099. `replay` validates the
-ledger before starting the subprocess, imposes a 12 s wall-clock backstop,
-and hashes the exact input bytes. Keep trace and run together. Each
-planned ID has one authoritative disposition, including offers not reached
-before the cutoff. The report retains actual offer and decision timestamps
-and, for managed work, observed acceptance/retirement/delivery and runtime
-offer ID. The summary counts accepted work still awaiting delivery at cutoff
-and reports the oldest age relative to intended arrival; a later drain does
-not turn it into in-window work. Missing, duplicate or unmatched records,
-and runtime trace loss, invalidate the capture. `evaluate.py` is the scan /
-calibration scorer and does not score these fixtures.
+Run `flow-pressure CPU [POLICY]` with the native input on standard input.
+The whitespace-separated header gives mode, cutoff, seal time, timeout
+control, observer control and row count. The modes are `cancel`, `memory`
+and `shutdown`. Each row gives the ID, planned offset, kind, argument,
+planned stop and pattern. The [input parser](main.cpp) validates the
+mode-specific bounds. The fixture emits JSON on standard output.
 
 ## Fixtures and controls
 

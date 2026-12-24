@@ -1,54 +1,29 @@
 # Buffered FILE and ordinary TCP development workloads
 
-The Linux-only adapter consumes the installed `flow` package. It runs
-two bounded §35.6 workload families and emits development evidence for the
-observable §33 boundaries. The ledgers use their own `native-io-dev` split.
-No release comparisons, calibration thresholds or held-out inputs are used.
+Build against the installed Linux `runtime` and `linux_uring` components.
+Select a permitted CPU and supply a whitespace-separated ledger on standard
+input. The header gives the window in nanoseconds, seed and offer count.
+Each row gives a sequential ID, scheduled offset and deadline in nanoseconds.
 
-## Reproduce
+```sh
+cmake -S benchmarks/io-workloads -B build/io-workloads -G Ninja \
+  -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH="$PWD/prefix"
+cmake --build build/io-workloads
 
-Use an x86-64 Linux host with usable ordinary io_uring, an AVX2-capable
-allowed CPU, CMake 4.4 or newer, and the installed liburing version explicitly
-selected below. The native process pins itself to `cpu`; its producer and
-context threads inherit that affinity. Each replay starts a fresh process.
+build/io-workloads/flow-io-workloads file fixed 2 <<'EOF'
+10000000 42 1
+0 0 10000000
+EOF
 
-```bash
-cpu=4  # Choose a CPU in your allowed affinity list.
-cmake --preset gcc -B build/io-product -DBUILD_TESTING=OFF \
-  -DSCHED_FLOW_BUILD_URING=ON \
-  -DSCHED_FLOW_LIBURING_VERSION="$(pkg-config --modversion liburing)"
-cmake --build build/io-product --parallel 4
-cmake --install build/io-product --prefix "$PWD/build/io-prefix"
-cmake -S benchmarks/io-workloads -B build/io-adapter -G Ninja \
-  -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH="$PWD/build/io-prefix"
-cmake --build build/io-adapter
-
-runner=benchmarks/io-workloads/replay.py
-binary=build/io-adapter/flow-io-workloads
-python3 -B "$runner" generate file > build/io-adapter/file.json
-python3 -B "$runner" generate tcp > build/io-adapter/tcp.json
-python3 -B "$runner" replay build/io-adapter/file.json "$binary" fixed --cpu "$cpu" \
-  > build/io-adapter/file-fixed.json
-python3 -B "$runner" replay build/io-adapter/file.json "$binary" repeat --cpu "$cpu" \
-  > build/io-adapter/file-repeat.json
-python3 -B "$runner" replay build/io-adapter/tcp.json "$binary" one-shot --cpu "$cpu" \
-  > build/io-adapter/tcp-one-shot.json
-python3 -B "$runner" replay build/io-adapter/tcp.json "$binary" multishot --cpu "$cpu" \
-  > build/io-adapter/tcp-multishot.json
-python3 -B -m unittest discover -s benchmarks
+build/io-workloads/flow-io-workloads tcp one-shot 2 <<'EOF'
+10000000 42 1
+0 0 10000000
+EOF
 ```
 
-For a burst ledger, add `--count 64 --spacing-ns 0` to `generate` and run the
-same pair of arms against that ledger. For FILE expiry, generate a ledger with
-`--deadline-ns 1`; already overdue offers still reaching the product should
-report deadline expiry and preserve the sentinel sink bytes.
-
-The FILE `fixed`/`repeat` pair is an A/A check of the same installed runtime
-and fixed resources: the managed affine pipeline exposes no selected policy
-contrast in this fixture. The TCP pair requests ordinary `one-shot` or
-ordinary `multishot` and reports the context's actual profile plus fallback.
-A fallback run cannot represent a multishot arm. None of these runs
-qualifies a profile or supports a comparative latency claim.
+The file workload uses anonymous regular files. TCP runs over loopback.
+Both emit JSON on standard output. See the [benchmark guide](../README.md)
+for the unified timing and profiling commands.
 
 ## Scope and accounting
 
@@ -57,7 +32,7 @@ qualifies a profile or supports a comparative latency claim.
   before offering the next ID. The common cutoff is at most five seconds;
   the native runner uses a two-second drain allowance for drive and wait
   checks. A last drive turn, callback tail or teardown may finish after a
-  wait limit. The wrapper has a 15-second process timeout. Only ordinary
+  wait limit. Only ordinary
   process-owned I/O runs: no
   external addresses, physical devices, raw block I/O or hardware receive.
 - FILE uses two anonymous, pre-sized buffered regular `memfd` files, at most
@@ -124,14 +99,6 @@ Use the existing TCP ledger and receiver paths with a 64-byte small message
 or a 16 KiB streaming frame. The latter spans multiple provider buffers.
 Run each requested backend separately and check the reported actual backend.
 
-```sh
-python3 -B benchmarks/io-workloads/replay.py generate tcp \
-  --count 4 --spacing-ns 8000000 > tcp-research.json
-flock /tmp/flow-performance.lock python3 -B \
-  benchmarks/io-workloads/replay.py replay tcp-research.json "$binary" \
-  multishot --cpu "$cpu" --research-frame-bytes 16384
-```
-
 These captures have an explicit IPv4 loopback research scope and use the
 same byte, frame order, EOF, and lease checks as the default replay. The
 existing capture validator uses the default 257-byte frame size, so the
@@ -168,11 +135,6 @@ connection with a common ledger cutoff.
 }
 ```
 
-```sh
-python3 -B benchmarks/io-workloads/tcp_cohort.py cohort.json "$binary" \
-  --design-sha256 "$cohort_sha256" --out /path/to/evidence
-```
-
 The runner holds the shared measurement lock across the cohort. Its
 activity envelope runs from first attempted frame to last verified
 in-window delivery per connection. It reports the intersection of those
@@ -192,15 +154,6 @@ the producer advances to the next offer. The producer uses bounded poll
 retries, and the ledger retains scheduled arrivals even when the producer
 falls behind. The reader verifies each completed frame and the drain.
 
-```sh
-python3 -B benchmarks/io-workloads/replay.py generate tcp --count 64 \
-  --spacing-ns 0 --window-ns 150000000 --deadline-ns 100000000 > burst.json
-flock /tmp/flow-performance.lock python3 -B \
-  benchmarks/io-workloads/replay.py replay burst.json "$binary" \
-  one-shot --cpu "$cpu" --research-frame-bytes 16384 \
-  --receive-pause-ns 50000000
-```
-
 The receipt records actual resume time, partial sends completed and blocked
 retries. The validator reconciles the aggregate retry counts with the
 per-offer partial prefixes and verifies that receives were attached only
@@ -215,14 +168,6 @@ then drains it. Reported setup intervals end at accept, stream readiness,
 and close callback. Setup starts before listener creation. The close
 interval includes the scheduled workload lead-in.
 
-For a diagnostic cohort, add `profiler_sha256` to the frozen design and
-pass `--profiler /path/to/flow-perf-counter` to `tcp_cohort.py`.
-The runner retains the raw counter artifacts and reports scaled counters
-per verified frame and per byte through drain. The interval covers the
-whole native subprocess and inherited tasks, including socket setup,
-producer work and teardown. It does not isolate send, receive or kernel
-completion costs. Diagnostic captures carry no statistical verdict.
-
 ### Paired loopback comparison
 
 Use the concurrent cohort design with an even `repetitions` count from
@@ -230,11 +175,6 @@ Use the concurrent cohort design with an even `repetitions` count from
 distinct effective frame seeds across slots and the same ledger in each
 arm of a pair. An optional `receive_pause_ns` applies the same bounded
 backpressure schedule to both arms.
-
-```sh
-python3 -B benchmarks/io-workloads/tcp_pair.py paired-design.json "$binary" \
-  --design-sha256 "$design_sha256" --mode measurement --out /path/to/evidence
-```
 
 Qualification uses the initial seed set. Fresh evaluation cohorts execute
 in alternating arm order under one host lock. The report uses the existing
