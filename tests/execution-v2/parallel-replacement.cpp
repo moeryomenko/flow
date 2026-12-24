@@ -1,3 +1,4 @@
+#include "parallel-replacement-scenarios.hpp"
 #include <flow/execution.hpp>
 
 #include <array>
@@ -631,33 +632,48 @@ auto replacement::query_parallel_scheduler_backend()
   return created;
 }
 
-int main(int argc, char **argv) {
-  if (argc == 2 && std::string_view(argv[1]) == "missing") {
-    std::set_terminate([] { std::_Exit(EXIT_SUCCESS); });
-    no_backend = true;
+namespace flow::test::parallel_replacement {
+int missing_backend() {
+  std::set_terminate([] { std::_Exit(EXIT_SUCCESS); });
+  no_backend = true;
 
-    static_cast<void>(ex::get_parallel_scheduler());
-    return EXIT_FAILURE;
-  }
-  {
-    auto scheduler = ex::get_parallel_scheduler();
-    if (!value_queries(scheduler) || !value_queries(scheduler, plain{}) ||
-        !value_queries(scheduler,
-                       stoppable{ex::get_stop_token, std::stop_token{}}) ||
-        !value_queries(scheduler, plain{},
-                       stoppable{ex::get_stop_token, std::stop_token{}})) {
-      return EXIT_FAILURE;
-    }
-  }
-  return submit(1) && current.expired() && submit(2) && current.expired() &&
-                 submit(3) && current.expired() && submit(3, true) &&
-                 current.expired() && recovery_after_rejection() &&
-                 current.expired() && let_rejection_environment<false>() &&
-                 current.expired() && let_rejection_environment<true>() &&
-                 current.expired() && explicit_error_domain_overlay() &&
-                 continued_value() && current.expired() &&
-                 concurrent_submissions() && current.expired() &&
-                 bulk_dispatch()
-             ? 0
-             : 1;
+  static_cast<void>(ex::get_parallel_scheduler());
+  return EXIT_FAILURE;
 }
+
+bool retired() noexcept { return current.expired(); }
+
+std::span<const scenario> cases() noexcept {
+  static constexpr scenario tests[] = {
+      {"backend query with ordinary and stoppable environments",
+       [] {
+         auto scheduler = ex::get_parallel_scheduler();
+         const auto plain_query = value_queries(scheduler);
+         const auto ordinary = value_queries(scheduler, plain{});
+         const auto stopping = value_queries(
+             scheduler, stoppable{ex::get_stop_token, std::stop_token{}});
+         const auto combined =
+             value_queries(scheduler, plain{},
+                           stoppable{ex::get_stop_token, std::stop_token{}});
+
+         return plain_query && ordinary && stopping && combined;
+       },
+       false},
+      {"submit one", [] { return submit(1); }, true},
+      {"submit two", [] { return submit(2); }, true},
+      {"submit three", [] { return submit(3); }, true},
+      {"submit three with explicit environment", [] { return submit(3, true); },
+       true},
+      {"recover after rejection", recovery_after_rejection, true},
+      {"let rejection without environment", let_rejection_environment<false>,
+       true},
+      {"let rejection with environment", let_rejection_environment<true>, true},
+      {"explicit error domain overlay", explicit_error_domain_overlay, false},
+      {"continue a value", continued_value, true},
+      {"concurrent submissions", concurrent_submissions, true},
+      {"bulk dispatch", bulk_dispatch, false},
+  };
+
+  return tests;
+}
+} // namespace flow::test::parallel_replacement

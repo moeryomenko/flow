@@ -41,6 +41,12 @@ foreach(case IN ITEMS protocol domains algorithms inline-cost transitions fan-in
     parallel parallel-replacement task-scheduler-allocator)
   set(target "flow-execution-${case}")
   add_executable("${target}" "${case}.cpp")
+  if(case STREQUAL "parallel-replacement")
+    target_sources("${target}" PRIVATE parallel-replacement-test.cpp)
+  endif()
+  if(case STREQUAL "parallel" OR case STREQUAL "parallel-replacement")
+    target_include_directories("${target}" SYSTEM PRIVATE "${BOOST_UT_INCLUDE_DIR}")
+  endif()
   target_link_libraries("${target}" PRIVATE flow::execution)
   set_target_properties("${target}" PROPERTIES
     CXX_EXTENSIONS OFF CXX_SCAN_FOR_MODULES OFF COMPILE_WARNING_AS_ERROR ON)

@@ -51,7 +51,12 @@ if(DEFINED execution_example_source)
   endif()
 endif()
 if(DEFINED execution_replacement_source)
+  cmake_path(GET execution_replacement_source PARENT_PATH execution_test_dir)
   file(COPY_FILE "${execution_replacement_source}"
+    "${work_dir}/${consumer_directory}/parallel-replacement-scenarios.cpp")
+  file(COPY "${execution_test_dir}/parallel-replacement-scenarios.hpp"
+    DESTINATION "${work_dir}/${consumer_directory}")
+  file(COPY_FILE "${execution_test_dir}/parallel-replacement-consumer.cpp"
     "${work_dir}/${consumer_directory}/parallel-replacement.cpp")
 endif()
 

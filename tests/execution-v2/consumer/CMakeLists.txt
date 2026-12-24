@@ -215,6 +215,8 @@ foreach(case IN ITEMS external example parallel parallel-replacement domain-tran
   set_tests_properties("execution.consumer.${case}" PROPERTIES TIMEOUT 10)
 endforeach()
 
+target_sources(parallel-replacement PRIVATE parallel-replacement-scenarios.cpp)
+
 add_executable(hosted-pool hosted-pool.cpp)
 target_link_libraries(hosted-pool PRIVATE flow::execution_hosted)
 set_target_properties(hosted-pool PROPERTIES CXX_EXTENSIONS OFF)
