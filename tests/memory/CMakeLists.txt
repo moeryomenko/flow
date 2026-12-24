@@ -146,6 +146,7 @@ add_test(NAME flow.worker-resource COMMAND flow-worker-resource-test)
 set_tests_properties(flow.worker-resource PROPERTIES LABELS "unit;integration" TIMEOUT 20)
 
 add_executable(flow-memory-execution-test execution.cpp)
+target_include_directories(flow-memory-execution-test SYSTEM PRIVATE "${BOOST_UT_INCLUDE_DIR}")
 target_link_libraries(flow-memory-execution-test PRIVATE flow::memory flow::extensions flow::hosted)
 set_target_properties(flow-memory-execution-test PROPERTIES CXX_EXTENSIONS OFF CXX_SCAN_FOR_MODULES OFF)
 add_test(NAME flow.memory-execution COMMAND flow-memory-execution-test)

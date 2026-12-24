@@ -2,6 +2,8 @@
 #include <flow/hosted.hpp>
 #include <flow/memory/execution.hpp>
 
+#include <boost/ut.hpp>
+
 #include <cstdlib>
 #include <memory>
 #include <type_traits>
@@ -34,6 +36,7 @@ struct counting_resource final : mem::memory_resource {
 };
 
 void check(bool value) {
+  boost::ut::expect(value);
   if (!value)
     std::abort();
 }
@@ -118,15 +121,15 @@ void check_fixed_lifetime() {
   check(retained.expired());
 }
 
-int main() {
-  check_fixed_lifetime();
-
+void cancellation() {
   ex::fixed_thread_pool pool{1, 2};
   check_cancel(pool.get_scheduler(), {});
   check_cancel(pool.get_vector_scheduler(), {});
   pool.finish();
   pool.join();
+}
 
+void resource_precedence() {
   counts scheduler_count, environment_count, explicit_count;
   auto scheduler = std::make_shared<counting_resource>(scheduler_count);
 
@@ -183,4 +186,15 @@ int main() {
 
   check(scheduler_count.releases == 1 && environment_count.releases == 1 &&
         explicit_count.releases == 1);
+}
+
+int main(int argc, const char **argv) {
+  using namespace boost::ut;
+  [[maybe_unused]] suite execution = [] {
+    "memory execution/fixed scheduler lifetime"_test = check_fixed_lifetime;
+    "memory execution/cancelled schedulers"_test = cancellation;
+    "memory execution/resource precedence and release"_test =
+        resource_precedence;
+  };
+  return cfg<override>.run({.argc = argc, .argv = argv});
 }
