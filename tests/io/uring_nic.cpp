@@ -1,6 +1,8 @@
 #include "nic/receive.hpp"
 #include "nic/registration.hpp"
 
+#include <boost/ut.hpp>
+
 #include <sys/mman.h>
 #include <unistd.h>
 
@@ -11,7 +13,11 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <exception>
+#include <expected>
+#include <memory>
 #include <new>
+#include <span>
 #include <utility>
 
 namespace {
@@ -30,12 +36,25 @@ register_reply reply;
 unsigned registrations;
 std::size_t page_size;
 
-void check(bool condition, char const *message) {
+// This guard runs in the wrapped C ABI and must never throw Boost.UT failures.
+void guard_registration(bool condition, char const *message) noexcept {
   if (!condition) {
     std::fputs(message, stderr);
     std::abort();
   }
 }
+void check(bool condition, char const *message) {
+  boost::ut::expect(condition) << message;
+  if (!condition)
+    boost::ut::expect(boost::ut::fatal(false));
+}
+struct mapping_deleter {
+  std::size_t length;
+  void operator()(void *address) const noexcept {
+    if (address)
+      munmap(address, length);
+  }
+};
 } // namespace
 
 extern "C" int __wrap_io_uring_register_ifq(io_uring *,
@@ -45,11 +64,12 @@ extern "C" int __wrap_io_uring_register_ifq(io_uring *,
   auto &area = *reinterpret_cast<io_uring_zcrx_area_reg *>(ifq->area_ptr);
   auto const &region =
       *reinterpret_cast<io_uring_region_desc *>(ifq->region_ptr);
-  check(ifq->if_idx == 9 && ifq->if_rxq == 0 && !ifq->flags &&
-            ifq->rq_entries == 4 && !area.flags && area.len == page_size &&
-            region.flags == IORING_MEM_REGION_TYPE_USER &&
-            region.size == page_size,
-        "request a real NIC queue without copying or import flags");
+  guard_registration(
+      ifq->if_idx == 9 && ifq->if_rxq == 0 && !ifq->flags &&
+          ifq->rq_entries == 4 && !area.flags && area.len == page_size &&
+          region.flags == IORING_MEM_REGION_TYPE_USER &&
+          region.size == page_size,
+      "request a real NIC queue without copying or import flags");
   if (reply == register_reply::unsupported)
     return -EOPNOTSUPP;
   ifq->zcrx_id = 7;
@@ -69,6 +89,7 @@ void register_and_validate_geometry() {
   auto *pages = mmap(nullptr, 2 * page_size, PROT_READ | PROT_WRITE,
                      MAP_ANONYMOUS | MAP_PRIVATE, -1, 0);
   check(pages != MAP_FAILED, "test allocations");
+  std::unique_ptr<void, mapping_deleter> mapping(pages, {2 * page_size});
   auto *bytes = static_cast<std::byte *>(pages);
   std::span backing{bytes, page_size};
   std::span refill{bytes + page_size, page_size};
@@ -115,7 +136,13 @@ void register_and_validate_geometry() {
                 refill.data() + 128 &&
             queue->entries.size() == 4,
         "validated reply identifies the exact refill mapping");
-  check(munmap(pages, 2 * page_size) == 0, "release synthetic mappings");
+  check(registrations == 4, "exactly one registration per supported attempt");
+  auto const unmapped = munmap(mapping.get(), 2 * page_size);
+  if (unmapped == 0) {
+    auto *released = mapping.release();
+    check(released == pages, "synthetic mapping ownership is released");
+  }
+  check(unmapped == 0, "release synthetic mappings");
 }
 
 void receive_and_retire() {
@@ -287,14 +314,23 @@ void failed_cancel_leaves_target_live() {
 }
 } // namespace
 
-int main() {
-  register_and_validate_geometry();
-
-  receive_and_retire();
-
-  reject_malformed_completions();
-
-  rearm_with_independent_fragment_credit();
-
-  failed_cancel_leaves_target_live();
+int main() try {
+  using namespace boost::ut;
+  "registration validates queue geometry and replies"_test = [] {
+    registrations = 0;
+    register_and_validate_geometry();
+  };
+  "receive leases and refills retire independently"_test = &receive_and_retire;
+  "malformed completions require both requests to retire"_test =
+      &reject_malformed_completions;
+  "rearm requires independent fragment credit"_test =
+      &rearm_with_independent_fragment_credit;
+  "failed cancel leaves target live"_test = &failed_cancel_leaves_target_live;
+  return cfg<override>.run();
+} catch (std::exception const &error) {
+  std::fprintf(stderr, "NIC model test failed: %s\n", error.what());
+  return 1;
+} catch (...) {
+  std::fputs("NIC model test failed: unknown exception\n", stderr);
+  return 1;
 }

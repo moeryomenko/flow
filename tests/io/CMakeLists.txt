@@ -56,6 +56,8 @@ if(TARGET flow-linux-uring)
                           PkgConfig::FlowLiburing)
     target_include_directories(flow-uring-nic-model-test PRIVATE
       "${PROJECT_SOURCE_DIR}/src/io/uring")
+    target_include_directories(flow-uring-nic-model-test SYSTEM PRIVATE
+      "${BOOST_UT_INCLUDE_DIR}")
     target_link_options(flow-uring-nic-model-test PRIVATE
       "LINKER:--wrap=io_uring_register_ifq")
     add_test(NAME flow.uring-nic-model COMMAND flow-uring-nic-model-test)
