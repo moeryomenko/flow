@@ -61,11 +61,13 @@ void note(run &result, std::string key, std::string value,
 void cpu_context(run &result) {
   cpu_set_t placement;
   CPU_ZERO(&placement);
+
   std::string affinity;
 
   std::string topology;
 
   std::string governors;
+
   if (sched_getaffinity(0, sizeof(placement), &placement) == 0) {
     for (int cpu = 0; cpu < CPU_SETSIZE; ++cpu) {
       if (!CPU_ISSET(cpu, &placement)) {
@@ -88,6 +90,7 @@ void cpu_context(run &result) {
       }
     }
   }
+
   note(result, "cpu", cpu_name());
 
   note(result, "affinity", std::move(affinity));

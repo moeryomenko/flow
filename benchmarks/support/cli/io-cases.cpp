@@ -85,6 +85,7 @@ T run(Sender sender, Drive drive) {
   if (error)
     throw std::runtime_error("Flow I/O operation failed: " +
                              error->code.message());
+
   if (!value)
     throw std::runtime_error("Flow I/O operation stopped");
 
@@ -98,6 +99,7 @@ std::vector<case_result> run_io_case(std::string_view id, std::uint64_t seed) {
   std::array<std::byte, 4096> input{}, output{};
   for (std::size_t i = 0; i != input.size(); ++i)
     input[i] = static_cast<std::byte>((seed + i * 31) & 255U);
+
   if (id == file_case) {
     auto context = io::linux_uring::file_context::start_development_probe();
     if (!context)
@@ -105,6 +107,7 @@ std::vector<case_result> run_io_case(std::string_view id, std::uint64_t seed) {
                               "file provider unsupported: " +
                                   context.error().message());
     fd source(::memfd_create("flow-bench", MFD_CLOEXEC));
+
     if (source.value < 0)
       throw std::runtime_error("memfd_create failed");
 
@@ -158,6 +161,7 @@ std::vector<case_result> run_io_case(std::string_view id, std::uint64_t seed) {
     auto endpoint =
         run<net::endpoint>((*context)->local_endpoint(listener), drive);
     fd peer(::socket(AF_INET, SOCK_STREAM | SOCK_CLOEXEC, 0));
+
     if (peer.value < 0)
       throw std::runtime_error("TCP socket creation failed");
 
@@ -213,6 +217,7 @@ std::vector<case_result> run_io_case(std::string_view id, std::uint64_t seed) {
 
     return results;
   }
+
   throw std::runtime_error("unknown I/O case: " + std::string(id));
 }
 } // namespace flow::bench::cli
