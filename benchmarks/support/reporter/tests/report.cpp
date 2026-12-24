@@ -14,52 +14,66 @@ int main(int argc, char **argv) {
         {"a", {"ns", "host", goal::lower, std::vector<double>(12, x)}}};
   };
   auto a = sample(100), b = sample(120);
+
   "latency"_test = [&] {
     auto r = compare(a, b);
+
     expect(eq(r.exit_code, 1));
     expect(eq(r.rows.front().delta, 20.0));
     expect(eq(compare(a, sample(105)).exit_code, 0));
   };
+
   "throughput"_test = [&] {
     auto x = a, y = b;
     x.at("a").direction = y.at("a").direction = goal::higher;
     expect(compare(x, y).rows[0].status == "IMPROVED");
     expect(compare(y, x).rows[0].status == "REGRESSED");
   };
+
   "missing and new"_test = [&] {
     expect(compare(a, {}).rows[0].status == "MISSING");
     expect(compare({}, b).rows[0].status == "NEW");
   };
+
   "invalid baseline"_test = [&] {
     auto zero = compare(sample(0), b);
+
     expect(zero.rows[0].status == "INVALID");
     expect(!zero.rows[0].reason.empty());
+
     auto invalid = b;
     invalid.at("a").samples[0] = std::numeric_limits<double>::quiet_NaN();
     auto nonfinite = compare(a, invalid);
+
     expect(nonfinite.rows[0].status == "INVALID");
     expect(!nonfinite.rows[0].reason.empty());
     invalid.at("a").samples[0] = -1;
     expect(!compare(a, invalid).rows[0].reason.empty());
+
     auto overflow = compare(sample(std::numeric_limits<double>::min()),
                             sample(std::numeric_limits<double>::max()));
     expect(overflow.rows[0].status == "INVALID");
     expect(!overflow.rows[0].reason.empty());
   };
+
   "environment"_test = [&] {
     auto x = a;
     x.at("a").environment = "other";
     expect(compare(x, b).rows[0].status == "INCOMPATIBLE");
   };
+
   "small population"_test = [&] {
     auto x = a;
     x.at("a").samples.resize(2);
     auto result = compare(x, b);
+
     expect(result.rows[0].status == "INCONCLUSIVE");
     expect(!result.rows[0].reason.empty());
   };
+
   "paired blocks and configurable threshold"_test = [&] {
     auto x = a, y = b;
+
     for (int i = 0; i < 12; ++i) {
       x.at("a").blocks.push_back(std::to_string(i));
       y.at("a").blocks.insert(y.at("a").blocks.begin(), std::to_string(i));
@@ -80,22 +94,28 @@ int main(int argc, char **argv) {
     }
     options.threshold_pct = 5;
     auto paired = compare(x, y, options);
+
     expect(paired.rows[0].status == "REGRESSED");
     expect(paired.rows[0].low > 19.9 && paired.rows[0].high < 20.1);
     y.at("a").blocks[0] = y.at("a").blocks[1];
     expect(compare(x, y, options).rows[0].status == "INVALID");
   };
+
   "compatibility fields"_test = [&] {
     auto x = a;
     x.at("a").compatibility["cpu"] = "different";
     auto result = compare(x, b);
+
     expect(result.rows[0].status == "INCOMPATIBLE");
     expect(result.rows[0].reason.contains("cpu"));
   };
+
   "versioned JSON and atomic baseline"_test = [&, fixture_path = argv[1]] {
     std::ifstream fixture(fixture_path);
     auto parsed = read_json(fixture);
+
     expect(fatal(parsed.has_value()));
+
     auto input = std::move(*parsed);
     input.measurements.clear();
     input.profiles.clear();
@@ -107,6 +127,7 @@ int main(int argc, char **argv) {
     measurement.case_id = "case";
     measurement.metric_id = "wall_ns_op";
     measurement.lost_samples = 0;
+
     for (int i = 0; i < 12; ++i)
       measurement.process_ids.push_back("base-" + std::to_string(i));
     measurement.shape = {1, 1, 8, 1024, 17};
@@ -114,11 +135,13 @@ int main(int argc, char **argv) {
     input.profiles.push_back({"samply", "profiles/cpu.json", "recorded", "",
                               "run", "case", "build", 17});
     auto encoded = write_json(input);
+
     expect(encoded.has_value());
     if (!encoded)
       return;
     std::istringstream stream(*encoded);
     auto decoded = read_json(stream);
+
     expect(decoded.has_value());
     if (!decoded)
       return;
@@ -126,7 +149,9 @@ int main(int argc, char **argv) {
     expect(
         eq(decoded->profiles.front().path, std::string("profiles/cpu.json")));
     expect(eq(*write_json(*decoded), *encoded));
+
     auto other = *decoded;
+
     for (auto &[key, value] : input.metadata)
       value = {"same", ""};
     input.metadata["run_id"] = {"run", ""};
@@ -134,19 +159,26 @@ int main(int argc, char **argv) {
     input.metadata["profiling_mode"] = {"none", ""};
     other.metadata = input.metadata;
     other.metadata["revision"] = {"different", ""};
+
     for (int i = 0; i < 12; ++i)
       other.measurements.begin()->second.process_ids[i] =
           "current-" + std::to_string(i);
     auto comparison = compare(input, other);
+
     expect(eq(comparison.exit_code, 0));
+
     auto html = render(comparison, format::html);
+
     expect(html.contains("<script>"));
     expect(html.contains("profiles/cpu.json"));
+
     auto geometry_mismatch = other;
     geometry_mismatch.measurements.begin()->second.shape.flow_workers = 4;
     auto mismatch_report = compare(input, geometry_mismatch);
+
     expect(mismatch_report.rows[0].status == "INCOMPATIBLE");
     expect(mismatch_report.rows[0].reason.contains("geometry"));
+
     auto percentile = input;
     auto &tail = percentile.measurements.begin()->second;
     tail.metric_id = "p99";
@@ -168,6 +200,7 @@ int main(int argc, char **argv) {
     expect(eq(compare(input, other).exit_code, 2));
     other.profiles.front().path = "javascript:alert(1)";
     expect(!write_json(other).has_value());
+
     auto reordered = *decoded;
     reordered.measurements.emplace(
         "different-key", reordered.measurements.extract("case/wall").mapped());
@@ -177,6 +210,7 @@ int main(int argc, char **argv) {
     reordered.measurements.emplace("duplicate",
                                    reordered.measurements.begin()->second);
     expect(!write_json(reordered).has_value());
+
     auto filename = std::string("flow-reporter-baseline-test-");
     filename += std::to_string(std::random_device{}());
     filename += ".json";
@@ -188,6 +222,7 @@ int main(int argc, char **argv) {
     expect(read_json(saved).has_value());
     std::filesystem::remove(path, ec);
   };
+
   "reject corrupt JSON"_test = [] {
     constexpr auto unknown_version =
         R"({"schema_version":2,)"
@@ -200,18 +235,22 @@ int main(int argc, char **argv) {
       expect(!read_json(stream).has_value());
     }
   };
+
   "read versioned fixture"_test = [path = argv[1]] {
     std::ifstream input(path);
     auto fixture = read_json(input);
+
     expect(fixture.has_value());
     if (fixture)
       expect(eq(fixture->measurements.size(), std::size_t(1)));
   };
+
   "epochs do not establish process significance"_test = [&] {
     auto x = a;
     x.at("a").kind = observation_kind::epoch;
     expect(compare(x, b).rows[0].status == "INCONCLUSIVE");
   };
+
   "strict comparison boundaries and options"_test = [&] {
     expect(compare(a, sample(95)).rows[0].status == "UNCHANGED");
     expect(compare(a, sample(94)).rows[0].status == "IMPROVED");
@@ -220,6 +259,7 @@ int main(int argc, char **argv) {
     options.rounds = 0;
     expect(eq(compare(a, b, options).exit_code, 2));
   };
+
   "malformed"_test = [] {
     for (auto s : {"", "a ns lower h nan", "a ns lower h -1",
                    "a ns lower h 1\na ns lower h 2", "a ns lower h 3bad"}) {
@@ -227,9 +267,11 @@ int main(int argc, char **argv) {
       expect(!read(input).has_value()) << s;
     }
   };
+
   "escaping"_test = [] {
     std::istringstream input("a<| ns lower h 3");
     auto x = read(input);
+
     expect(x.has_value());
     if (!x)
       return;

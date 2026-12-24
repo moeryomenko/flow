@@ -1,6 +1,9 @@
 foreach(fmt IN ITEMS terminal md html json)
-  execute_process(COMMAND "${exe}" "${data}/base.tsv" "${data}/current.tsv" "${fmt}"
-    RESULT_VARIABLE rc OUTPUT_VARIABLE actual)
+  execute_process(
+    COMMAND "${exe}" "${data}/base.tsv" "${data}/current.tsv" "${fmt}"
+    RESULT_VARIABLE rc
+    OUTPUT_VARIABLE actual
+  )
   file(READ "${data}/report.${fmt}" expected)
   if(NOT rc STREQUAL "1" OR NOT actual STREQUAL expected)
     message(FATAL_ERROR "Unexpected ${fmt} output or exit code ${rc}")

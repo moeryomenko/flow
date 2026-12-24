@@ -9,7 +9,9 @@
 
 namespace flow::bench {
 namespace {
+
 using json = nlohmann::json;
+
 void keys(const json &j, std::initializer_list<const char *> required) {
   if (!j.is_object() || j.size() != required.size())
     throw std::runtime_error("unexpected object fields");
@@ -17,6 +19,7 @@ void keys(const json &j, std::initializer_list<const char *> required) {
     if (!j.contains(key))
       throw std::runtime_error(std::string("missing field: ") + key);
 }
+
 std::string kind_name(observation_kind k) {
   switch (k) {
   case observation_kind::process:
@@ -31,6 +34,7 @@ std::string kind_name(observation_kind k) {
 
   throw std::runtime_error("invalid observation kind");
 }
+
 observation_kind parse_kind(const std::string &s) {
   if (s == "process")
     return observation_kind::process;
@@ -46,6 +50,7 @@ observation_kind parse_kind(const std::string &s) {
 
   throw std::runtime_error("unknown observation kind");
 }
+
 std::string origin_name(measurement_origin origin) {
   switch (origin) {
   case measurement_origin::direct:
@@ -58,6 +63,7 @@ std::string origin_name(measurement_origin origin) {
 
   throw std::runtime_error("invalid measurement origin");
 }
+
 measurement_origin parse_origin(const std::string &s) {
   if (s == "direct")
     return measurement_origin::direct;
@@ -70,6 +76,7 @@ measurement_origin parse_origin(const std::string &s) {
 
   throw std::runtime_error("invalid measurement origin");
 }
+
 json encode(const run &r) {
   if (r.schema_version != 1)
     throw std::runtime_error("unknown schema version");
@@ -350,6 +357,7 @@ json encode(const run &r) {
   return j;
 }
 }
+
 std::expected<std::string, std::string> write_json(const run &r) {
   try {
     return encode(r).dump(2) + "\n";
@@ -357,6 +365,7 @@ std::expected<std::string, std::string> write_json(const run &r) {
     return std::unexpected(e.what());
   }
 }
+
 std::expected<run, std::string> read_json(std::istream &in) {
   try {
     bool duplicate = false;
@@ -540,6 +549,7 @@ std::expected<run, std::string> read_json(std::istream &in) {
     return std::unexpected(e.what());
   }
 }
+
 std::expected<void, std::string>
 save_baseline(const std::filesystem::path &path, const run &r) {
   auto content = write_json(r);

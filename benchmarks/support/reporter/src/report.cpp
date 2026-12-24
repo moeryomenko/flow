@@ -12,12 +12,14 @@
 #include <sstream>
 
 namespace flow::bench {
+
 std::string stable_key(const series &s) {
   return nlohmann::json::array({s.case_id, s.metric_id, s.shape.batch,
                                 s.shape.driver_threads, s.shape.flow_workers,
                                 s.shape.workload_size, s.shape.seed})
       .dump();
 }
+
 std::expected<dataset, std::string> read(std::istream &in) {
   dataset data;
 
@@ -71,11 +73,15 @@ std::expected<dataset, std::string> read(std::istream &in) {
 
   return data;
 }
+
 namespace {
+
 double median(std::vector<double> x) {
   std::ranges::sort(x);
+
   return std::midpoint(x[(x.size() - 1) / 2], x[x.size() / 2]);
 }
+
 std::string evaluate(row &r, const comparison_options &options) {
   auto &a = r.base;
   auto &b = r.current;
@@ -93,23 +99,27 @@ std::string evaluate(row &r, const comparison_options &options) {
   };
   if (!valid(a) || !valid(b)) {
     r.reason = "samples must be finite and nonnegative";
+
     return "INVALID";
   }
 
   if (a.direction == goal::unspecified || b.direction == goal::unspecified) {
     r.reason = "missing metric direction";
+
     return "INVALID";
   }
 
   if ((a.lost_samples && *a.lost_samples != 0) ||
       (b.lost_samples && *b.lost_samples != 0)) {
     r.reason = "measurement data loss";
+
     return "INCONCLUSIVE";
   }
 
   if (a.kind != observation_kind::process ||
       b.kind != observation_kind::process) {
     r.reason = "comparison requires process repetitions";
+
     return "INCONCLUSIVE";
   }
 
@@ -164,12 +174,14 @@ std::string evaluate(row &r, const comparison_options &options) {
 
   if (std::ranges::min(a.samples) <= 0) {
     r.reason = "baseline samples must be positive";
+
     return "INVALID";
   }
 
   if (std::min(a.samples.size(), b.samples.size()) <
       options.minimum_repetitions) {
     r.reason = "too few process repetitions";
+
     return "INCONCLUSIVE";
   }
 
@@ -183,6 +195,7 @@ std::string evaluate(row &r, const comparison_options &options) {
         a.block_orders.size() != a.samples.size() ||
         b.block_orders.size() != b.samples.size()) {
       r.reason = "paired samples require block IDs and AB/BA order";
+
       return "INVALID";
     }
 
@@ -193,6 +206,7 @@ std::string evaluate(row &r, const comparison_options &options) {
           (b.block_orders[i] != "AB" && b.block_orders[i] != "BA") ||
           !blocks.emplace(b.blocks[i], b.samples[i]).second) {
         r.reason = "empty or duplicate block ID";
+
         return "INVALID";
       }
 
@@ -206,6 +220,7 @@ std::string evaluate(row &r, const comparison_options &options) {
       if (id.empty() || !seen.insert(id).second || !blocks.contains(id) ||
           orders.at(id) != a.block_orders[i]) {
         r.reason = "unmatched or duplicate block ID";
+
         return "INVALID";
       }
 
@@ -214,6 +229,7 @@ std::string evaluate(row &r, const comparison_options &options) {
 
     if (seen.size() != blocks.size()) {
       r.reason = "unmatched block ID";
+
       return "INVALID";
     }
 
@@ -222,6 +238,7 @@ std::string evaluate(row &r, const comparison_options &options) {
     auto ba = std::ranges::count(a.block_orders, "BA");
     if (ab == 0 || ba == 0 || std::abs(ab - ba) > 1) {
       r.reason = "AB/BA order is not balanced";
+
       return "INVALID";
     }
   }
@@ -271,6 +288,7 @@ std::string evaluate(row &r, const comparison_options &options) {
     auto value = change(x, y);
     if (!std::isfinite(value) || !std::isfinite(r.delta)) {
       r.reason = "nonfinite percentage change";
+
       return "INVALID";
     }
 
@@ -293,9 +311,11 @@ std::string evaluate(row &r, const comparison_options &options) {
              : "INCONCLUSIVE";
 }
 } // namespace
+
 report compare(const dataset &base, const dataset &current) {
   return compare(base, current, {});
 }
+
 report compare(const dataset &base, const dataset &current,
                const comparison_options &options) {
   std::set<std::string> keys;
@@ -361,6 +381,7 @@ report compare(const dataset &base, const dataset &current,
 
   return out;
 }
+
 report compare(const run &base, const run &current,
                const comparison_options &options) {
   auto valid_base = write_json(base), valid_current = write_json(current);
@@ -502,7 +523,9 @@ report compare(const run &base, const run &current,
 
   return out;
 }
+
 namespace {
+
 std::string escape(std::string_view s) {
   std::string v;
 
@@ -547,6 +570,7 @@ std::string escape(std::string_view s) {
 
   return v;
 }
+
 std::string url_path(std::string_view value) {
   constexpr char hex[] = "0123456789ABCDEF";
 
@@ -568,6 +592,7 @@ std::string url_path(std::string_view value) {
 
   return out;
 }
+
 std::string terminal_text(std::string_view value) {
   std::string out;
   for (unsigned char c : value)
@@ -575,6 +600,7 @@ std::string terminal_text(std::string_view value) {
 
   return out;
 }
+
 std::string terminal_fit(std::string_view value, std::size_t width) {
   auto out = terminal_text(value);
   if (out.size() <= width)
@@ -589,6 +615,7 @@ std::string terminal_fit(std::string_view value, std::size_t width) {
 
   return out.substr(0, end) + "...";
 }
+
 void dump(std::ostream &o, const series &s) {
   if (s.samples.empty()) {
     o << "null";
@@ -616,6 +643,7 @@ void dump(std::ostream &o, const series &s) {
   o << "]}";
 }
 } // namespace
+
 report summarize(const run &input) {
   report result;
 

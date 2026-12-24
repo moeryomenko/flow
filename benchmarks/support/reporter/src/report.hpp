@@ -9,6 +9,7 @@
 #include <vector>
 
 namespace flow::bench {
+
 enum class goal : std::uint8_t { unspecified, lower, higher };
 enum class observation_kind : std::uint8_t {
   process,
@@ -16,20 +17,24 @@ enum class observation_kind : std::uint8_t {
   engine_repeat,
   aggregate
 };
+
 enum class measurement_origin : std::uint8_t {
   direct,
   latency_samples,
   compatible_histogram
 };
+
 struct geometry {
   std::uint64_t batch{}, driver_threads{}, flow_workers{}, workload_size{},
       seed{};
   bool operator==(const geometry &) const = default;
 };
+
 struct histogram {
   std::vector<double> upper_bounds;
   std::vector<std::uint64_t> counts;
 };
+
 struct series {
   std::string unit, environment;
   goal direction{goal::unspecified};
@@ -53,24 +58,28 @@ struct series {
   std::optional<std::uint64_t> lost_samples;
   std::string loss_reason;
 };
+
 using dataset = std::map<std::string, series>;
 std::string stable_key(const series &);
 struct optional_value {
   std::optional<std::string> value;
   std::string reason;
 };
+
 struct profile_reference {
   std::string tool, path, status, reason;
   std::string run_id, case_id, build_id;
   std::uint64_t seed{};
   std::map<std::string, optional_value> metadata;
 };
+
 struct run {
   unsigned schema_version{1};
   std::map<std::string, optional_value> metadata;
   dataset measurements;
   std::vector<profile_reference> profiles;
 };
+
 struct row {
   std::string name, status;
   series base{}, current{};
@@ -78,6 +87,7 @@ struct row {
   bool measured{};
   std::string reason;
 };
+
 enum class bootstrap : std::uint8_t { independent, paired };
 enum class report_view : std::uint8_t { comparison, run };
 struct comparison_options {
@@ -87,6 +97,7 @@ struct comparison_options {
   unsigned rounds{2000};
   unsigned minimum_repetitions{10};
 };
+
 struct report {
   std::vector<row> rows;
   int exit_code{};
@@ -96,6 +107,7 @@ struct report {
   bool detailed{};
   report_view view{report_view::comparison};
 };
+
 enum class format : std::uint8_t { terminal, markdown, json, html };
 std::expected<dataset, std::string> read(std::istream &);
 std::expected<run, std::string> read_json(std::istream &);
