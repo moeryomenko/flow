@@ -60,17 +60,14 @@ release archive, verified against the SHA-256 in `CMakeLists.txt`. OpenSSL and
 zlib are supplied by the system through their CMake imported targets. These
 dependencies are not part of Flow's installed interface.
 
-The self-hosted format CI runner needs `boost/ut.hpp` from Boost.UT commit
-`f923e6fe4b7542d75e0c4ee54ad0af6a5382a87c` (Boost Software License 1.0) on
-CMake's include search path. The optional repository variable
-`FLOW_UT_INCLUDE` selects a directory explicitly. CI verifies the
-header's SHA-256 before building and uses this
+The format CI job downloads `boost/ut.hpp` from Boost.UT commit
+`f923e6fe4b7542d75e0c4ee54ad0af6a5382a87c` (Boost Software License 1.0).
+CI verifies the header's SHA-256 before building and uses this
 same header for the standalone native tests and the formatting preset. It
 copies the verified header into the build tree so formatter snapshots can
 capture the test compilation context.
-It also needs the pinned formatter configured by `FLOW_FORMATTER`,
-CMake, Ninja, Git, a C++23 compiler, OpenSSL Crypto, and zlib. The native
-tests include the real staged-check fixture and partial staging checks.
+The native tests include the real staged-check fixture and partial staging
+checks.
 
 Optional targets can produce several compile commands for the same source.
 To construct an explicit context from an actual CMake-generated database, put
@@ -113,10 +110,10 @@ builds use the existing GCC and Clang presets independently of this profile.
 Build [clang-wsl](https://github.com/moeryomenko/clang-wsl) from the signed
 commit in the manifest. Verify the commit against the listed maintainer
 fingerprint, and install the matching signature-verified Arch packages.
-Build with GCC 16.2.1, Ninja, and the system LLVM 23.1.7 packages.
+Build with GCC 16.2.1, Wild 0.11.0, Ninja, and the system LLVM 23.1.7 packages.
 
 ```sh
-cmake -S /path/to/clang-wsl -B /path/to/clang-wsl-build -G Ninja \
+LDFLAGS=-fuse-ld=wild cmake -S /path/to/clang-wsl -B /path/to/clang-wsl-build -G Ninja \
   -DCMAKE_BUILD_TYPE=Release -DLLVM_DIR=/usr/lib/cmake/llvm \
   -DClang_DIR=/usr/lib/cmake/clang
 cmake --build /path/to/clang-wsl-build --target clang-wsl-format --parallel 2
@@ -154,10 +151,12 @@ validation. Execution and scope headers use explicit translation units.
 Other headers and standalone test sources use the checked-in synthetic
 contexts in the driver. Header templates remain outside the input set.
 
-Provision the CI runner with the same profile and the `sched-flow-format`
-label. Set the repository variable `FLOW_FORMATTER` to the absolute
-path of the pinned formatter on that runner. Set `FLOW_UT_INCLUDE` to
-the directory containing the pinned `boost/ut.hpp` for the CI build.
+GitHub Actions runs the GCC, Clang and strict formatting jobs on hosted
+Ubuntu runners. The GCC and format jobs use a pinned Arch Linux image and
+package snapshot.
+The format job verifies the signed clang-wsl commit and the rebuilt binary
+against the manifest before running the native tests and strict check.
+Update the package snapshot in `.github/ci/check.sh` with the manifest.
 
 Strict mode is the default and is required for CI and agent checks. Use
 `--allow-wsl-only` for explicitly local runs that permit the upstream

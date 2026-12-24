@@ -1,0 +1,41 @@
+name: Flow CI
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    name: ${{ matrix.profile }}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        profile: [gcc, clang, format]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build, test and package Flow with Clang
+        if: matrix.profile == 'clang'
+        run: bash .github/ci/check.sh clang
+      - name: Run GCC and formatting checks in pinned Arch Linux
+        if: matrix.profile != 'clang'
+        env:
+          PROFILE: ${{ matrix.profile }}
+        run: |
+          options=()
+          if [[ $PROFILE == format ]]; then
+            # Bubblewrap needs mount namespaces and pivot_root for its sandbox.
+            options+=(--cap-add SYS_ADMIN --security-opt apparmor=unconfined
+                      --security-opt seccomp=unconfined)
+          fi
+          docker run --rm "${options[@]}" \
+            -v "$GITHUB_WORKSPACE:/flow" -w /flow \
+            archlinux@sha256:4d20337386fe97f8da4f9815250ea19adbb813db31a8e2cf47d9c8dceefd6c7b \
+            bash .github/ci/check.sh "$PROFILE"
