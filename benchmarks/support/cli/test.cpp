@@ -200,6 +200,11 @@ int main(int argc, char **argv) {
     expect(eq(line, std::string("scheduler/submit_wait\tgoogle")));
     std::getline(input, line);
     expect(eq(line, std::string("memory/slab_roundtrip\tnanobench")));
+    for (const auto *name :
+         {"cpu/task_submit", "ves/affine_f32", "parallel/task_submit"}) {
+      std::getline(input, line);
+      expect(eq(line, std::string(name) + "\tgoogle"));
+    }
   };
   "process repetitions retain raw samples and geometry"_test = [executable] {
     fixture test(executable, "measure");

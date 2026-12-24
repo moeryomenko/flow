@@ -21,7 +21,7 @@ if(Git_FOUND)
   endif()
 endif()
 
-set(workload_sources measure.cpp measure.hpp)
+set(workload_sources measure.cpp measure.hpp cpu-cases.cpp cpu-cases.hpp)
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${workload_sources})
 set(workload_hashes "")
 foreach(source IN LISTS workload_sources)

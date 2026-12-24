@@ -72,6 +72,13 @@ The default `smoke` suite runs the queue and scheduler cases. Use
 | `queue/roundtrip` | nanobench | Push and pop one value in a capacity-two queue |
 | `scheduler/submit_wait` | Google Benchmark | Submit to a run loop and wait for completion |
 | `memory/slab_roundtrip` | nanobench | Allocate and release 128 bytes with 64-byte alignment |
+| `cpu/task_submit` | Google Benchmark | Submit and complete one task on a fixed pool |
+| `ves/affine_f32` | Google Benchmark | Dispatch a registered affine kernel over 1024 floats |
+| `parallel/task_submit` | Google Benchmark | Complete one task per iteration with two concurrent drivers and two workers |
+
+The vector case requires a certified pinned vector worker. Unsupported
+vector capability produces an unavailable row with a reason in the core
+suite. Explicitly requesting an unavailable case exits with code 2.
 
 Only raw child records contain engine repetitions and epoch populations.
 The parent records process medians.

@@ -1,5 +1,6 @@
 #pragma once
 
+#include "cpu-cases.hpp"
 #include "report.hpp"
 
 #include <array>
@@ -23,6 +24,9 @@ inline constexpr std::array workloads{
     workload{queue_case, "nanobench", 2},
     workload{scheduler_case, "google", 1},
     workload{memory_case, "nanobench", 128},
+    workload{cpu_case, "google", 1},
+    workload{ves_case, "google", 1024},
+    workload{parallel_case, "google", 1},
 };
 
 [[nodiscard]] run environment(std::string run_id, std::string build_id,

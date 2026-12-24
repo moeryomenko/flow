@@ -1,4 +1,5 @@
 #include "measure.hpp"
+#include "cpu-cases.hpp"
 
 #include "build_context.hpp"
 
@@ -246,6 +247,9 @@ std::vector<case_result> run_case(std::string_view id, std::uint64_t seed) {
         });
 
     return cases.run();
+  }
+  if (id == cpu_case || id == ves_case || id == parallel_case) {
+    return run_cpu_case(id, seed);
   }
 
   throw std::runtime_error("unknown case: " + std::string(id));
