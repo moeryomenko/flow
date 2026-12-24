@@ -1,6 +1,8 @@
 #include "consumer/signature-fixtures.hpp"
 #include <flow/execution.hpp>
 
+#include <boost/ut.hpp>
+
 #include <array>
 #include <concepts>
 #include <exception>
@@ -1173,14 +1175,24 @@ bool nested_completion_projection() {
 } // namespace
 
 int main() {
-  return algorithms() && errors() && values_and_environments() && loops() &&
-                 completion_placement() && mapped_error_runtime() &&
-                 ref_sensitive_placement() &&
-                 forwarded_query_placement<false>() &&
-                 forwarded_query_placement<true>() &&
-                 nested_completion_projection()
-             ? 0
-             : 1;
+  using namespace boost::ut;
+  "algorithms"_test = [] { expect(algorithms()); };
+  "errors"_test = [] { expect(errors()); };
+  "values_and_environments"_test = [] { expect(values_and_environments()); };
+  "loops"_test = [] { expect(loops()); };
+  "completion_placement"_test = [] { expect(completion_placement()); };
+  "mapped_error_runtime"_test = [] { expect(mapped_error_runtime()); };
+  "ref_sensitive_placement"_test = [] { expect(ref_sensitive_placement()); };
+  "forwarded_query_placement_direct"_test = [] {
+    expect(forwarded_query_placement<false>());
+  };
+  "forwarded_query_placement_delegated"_test = [] {
+    expect(forwarded_query_placement<true>());
+  };
+  "nested_completion_projection"_test = [] {
+    expect(nested_completion_projection());
+  };
+  return cfg<override>.run();
 }
 
 namespace signature_test {
