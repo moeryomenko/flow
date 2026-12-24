@@ -18,17 +18,47 @@ jobs:
         with:
           persist-credentials: false
       - run: test -n "$SCHED_FLOW_TEST_FORMATTER"
-      - run: |
+      - name: Prepare local headers and JSON package
+        run: |
           cmake -S tools/native-format/ci-ut -B build/native-format-ut -DFLOW_UT_HINT="$SCHED_FLOW_UT_INCLUDE" -DFLOW_UT_OUTPUT="$GITHUB_WORKSPACE/build/format-ut/include"
-          printf 'CMAKE_INCLUDE_PATH=%s\n' "$GITHUB_WORKSPACE/build/format-ut/include" >> "$GITHUB_ENV"
-      - run: >-
-          cmake -S tools/native-format -B build/native-format -G Ninja
-          -DCMAKE_CXX_COMPILER=clang++
-          -DBUILD_TESTING=ON -DFLOW_FORMAT_REQUIRE_EXECUTABLE=ON
-          -DFLOW_REPORTER_FETCH_JSON=ON
-          -DFLOW_UT_INCLUDE_DIR="$CMAKE_INCLUDE_PATH"
-          -DFLOW_FORMATTER_TEST_EXECUTABLE="$SCHED_FLOW_TEST_FORMATTER"
-      - run: cmake --build build/native-format
-      - run: ctest --test-dir build/native-format --output-on-failure --no-tests=error
-      - run: build/native-format/flow-native-format prepare --clang-dir /usr/lib/cmake/clang
-      - run: build/native-format/flow-native-format check --formatter "$SCHED_FLOW_TEST_FORMATTER"
+          mkdir -p build/format-system/include
+          cp -R /usr/include/openssl /usr/include/hwy build/format-system/include/
+          cp /usr/include/zlib.h /usr/include/zconf.h build/format-system/include/
+          cmake -S tools/native-format -B build/native-format-fetch -G Ninja \
+            -DCMAKE_CXX_COMPILER=clang++ -DBUILD_TESTING=OFF \
+            -DFLOW_REPORTER_FETCH_JSON=ON -DCMAKE_DISABLE_FIND_PACKAGE_nlohmann_json=ON
+          cmake -S build/native-format-fetch/_deps/nlohmann_json-src -B build/format-json -G Ninja \
+            -DJSON_BuildTests=OFF -DJSON_Install=ON
+          cmake --install build/format-json --prefix "$GITHUB_WORKSPACE/build/format-json-install"
+      - name: Build and test native formatter
+        run: |
+          cmake -S tools/native-format -B build/native-format -G Ninja \
+            -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_EXPORT_COMPILE_COMMANDS=ON \
+            -DBUILD_TESTING=ON -DFLOW_FORMAT_REQUIRE_EXECUTABLE=ON \
+            -DCMAKE_PREFIX_PATH="$GITHUB_WORKSPACE/build/format-json-install" \
+            -DOPENSSL_INCLUDE_DIR="$GITHUB_WORKSPACE/build/format-system/include" \
+            -DZLIB_INCLUDE_DIR="$GITHUB_WORKSPACE/build/format-system/include" \
+            -DFLOW_UT_INCLUDE_DIR="$GITHUB_WORKSPACE/build/format-ut/include" \
+            -DFLOW_FORMATTER_TEST_EXECUTABLE="$SCHED_FLOW_TEST_FORMATTER"
+          cmake --build build/native-format --parallel 2
+          ctest --test-dir build/native-format --output-on-failure --no-tests=error
+      - name: Configure and prepare format inputs
+        run: |
+          cmake --preset format -DClang_DIR=/usr/lib/cmake/clang \
+            -DCMAKE_CXX_SCAN_FOR_MODULES=OFF \
+            -DCMAKE_PREFIX_PATH="$GITHUB_WORKSPACE/build/format-json-install" \
+            -DFLOW_UT_INCLUDE="$GITHUB_WORKSPACE/build/format-ut/include" \
+            -DFLOW_REPORTER_FETCH_JSON=ON -DFLOW_TEST_FETCH_PUGIXML=ON \
+            -DCMAKE_DISABLE_FIND_PACKAGE_pugixml=ON \
+            -DSCHED_FLOW_BUILD_BENCHMARKS=ON -DSCHED_FLOW_BUILD_SATURATED_SMT=ON
+          build/native-format/flow-native-format prepare --clang-dir /usr/lib/cmake/clang
+      - name: Generate standalone contexts
+        run: tools/native-format/ci-ut/contexts.sh
+      - name: Check strict formatting
+        run: >-
+          build/native-format/flow-native-format check
+          --formatter "$SCHED_FLOW_TEST_FORMATTER"
+          --build-dir build/format-main-context
+          --build-dir build/format-standalone-context
+          --build-dir build/format-special
+          --build-dir build/native-format-context
