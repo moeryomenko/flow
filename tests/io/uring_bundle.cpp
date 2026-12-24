@@ -6,6 +6,7 @@
 #include <cerrno>
 
 namespace {
+
 using namespace boost::ut;
 using namespace sched_flow::io::uring;
 namespace memory = sched_flow::memory;
@@ -73,6 +74,7 @@ void send_continuation_and_suffix() {
   expect(account.try_reserve(requests, reservations).has_value()) << fatal;
 
   std::array<memory::const_buffer_lease, 3> frozen;
+
   for (std::size_t i = 0; i != requests.size(); ++i)
     frozen[i] = *memory::const_buffer_lease::slice(
         reservations[i].materialize(), 0, requests[i].bytes);
@@ -105,6 +107,7 @@ void validate_terminal_metadata() {
   expect(!receive.observe({3, 74U << IORING_CQE_BUFFER_SHIFT, -ECANCELED}))
       << fatal;
   const auto ended = receive.observe({3, selected, 0});
+
   expect(ended && ended->final && ended->size == 1 &&
          ended->slices[0] == bundle_slice{73, 0, 0})
       << fatal;
@@ -118,6 +121,7 @@ void validate_terminal_metadata() {
   expect(send.observe({4, selected | IORING_CQE_F_MORE, 4}).has_value())
       << fatal;
   const auto cancelled = send.observe({4, 0, -ECANCELED});
+
   expect(cancelled && cancelled->final && cancelled->size == 0 &&
          send.confirmed() == 4 && send.consumed() == 1)
       << fatal;
@@ -126,6 +130,7 @@ void validate_terminal_metadata() {
                             bundle_buffer{75, 3}, bundle_buffer{76, 2}};
   send_bundle_batch full_send{full, 0};
   const auto sent = full_send.observe({5, selected, 15});
+
   expect(sent && sent->final && sent->size == send_bundle_leases &&
          full_send.consumed() == full.size() && full_send.confirmed() == 15)
       << fatal;
@@ -134,6 +139,7 @@ void validate_terminal_metadata() {
 void segment_account_is_bounded() {
   for (unsigned length = 1; length <= 65536; ++length) {
     const auto extent = send_segment_extent(length);
+
     expect((length - 1) / extent + 1 <= send_segments_per_lease) << fatal;
   }
 
@@ -147,10 +153,13 @@ int main() try {
   "receive wraps and reports a partial tail"_test = [] {
     receive_wrap_and_partial_tail();
   };
+
   "send continues and retains the suffix"_test = [] {
     send_continuation_and_suffix();
   };
+
   "terminal metadata is validated"_test = [] { validate_terminal_metadata(); };
+
   "segment accounting is bounded"_test = [] { segment_account_is_bounded(); };
 } catch (...) {
   return 1;

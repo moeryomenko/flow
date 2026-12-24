@@ -21,6 +21,7 @@
 #include <utility>
 
 namespace {
+
 using sched_flow::io::uring::nic::receive_area;
 using sched_flow::io::uring::nic::receive_error;
 using sched_flow::io::uring::nic::receive_request;
@@ -32,6 +33,7 @@ enum class register_reply : std::uint8_t {
   bad_offsets,
   bad_chunk
 };
+
 register_reply reply;
 unsigned registrations;
 std::size_t page_size;
@@ -43,11 +45,13 @@ void guard_registration(bool condition, char const *message) noexcept {
     std::abort();
   }
 }
+
 void check(bool condition, char const *message) {
   boost::ut::expect(condition) << message;
   if (!condition)
     boost::ut::expect(boost::ut::fatal(false));
 }
+
 struct mapping_deleter {
   std::size_t length;
   void operator()(void *address) const noexcept {
@@ -78,10 +82,12 @@ extern "C" int __wrap_io_uring_register_ifq(io_uring *,
   ifq->offsets.tail = 64;
   ifq->offsets.rqes = reply == register_reply::bad_offsets ? page_size : 128;
   area.rq_area_token = std::uint64_t{1} << IORING_ZCRX_AREA_SHIFT;
+
   return 0;
 }
 
 namespace {
+
 void register_and_validate_geometry() {
   auto const page = sysconf(_SC_PAGESIZE);
   check(page > 0, "system page size is available");
@@ -316,21 +322,27 @@ void failed_cancel_leaves_target_live() {
 
 int main() try {
   using namespace boost::ut;
+
   "registration validates queue geometry and replies"_test = [] {
     registrations = 0;
     register_and_validate_geometry();
   };
+
   "receive leases and refills retire independently"_test = &receive_and_retire;
+
   "malformed completions require both requests to retire"_test =
       &reject_malformed_completions;
   "rearm requires independent fragment credit"_test =
       &rearm_with_independent_fragment_credit;
   "failed cancel leaves target live"_test = &failed_cancel_leaves_target_live;
+
   return cfg<override>.run();
 } catch (std::exception const &error) {
   std::fprintf(stderr, "NIC model test failed: %s\n", error.what());
+
   return 1;
 } catch (...) {
   std::fputs("NIC model test failed: unknown exception\n", stderr);
+
   return 1;
 }

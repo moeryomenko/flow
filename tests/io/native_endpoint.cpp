@@ -19,6 +19,7 @@ using namespace boost::ut;
 
 void verify_ipv4() {
   auto const endpoint = net::parse_endpoint("192.0.2.128:4951");
+
   expect(fatal(endpoint.has_value()));
 
   auto const encoded = native::encode_endpoint(*endpoint);
@@ -28,6 +29,7 @@ void verify_ipv4() {
   sockaddr_in address{};
   std::memcpy(&address, encoded.bytes().data(), sizeof(address));
   auto const bytes = std::as_bytes(std::span{&address, 1});
+
   expect(eq(address.sin_family, AF_INET));
   expect(eq(address.sin_port, htons(4951)));
   expect(eq(address.sin_addr.s_addr, htonl(0xc0000280U)));
@@ -51,6 +53,7 @@ void verify_ipv6() {
   auto const decoded = native::decode_endpoint(misaligned);
 
   auto const expected = net::parse_endpoint("[fe80::42%4293844428]:65535");
+
   expect(fatal(decoded.has_value()));
   expect(fatal(expected.has_value()));
   expect(*decoded == *expected);
@@ -76,6 +79,7 @@ void reject_malformed() {
   sockaddr_in6 address{};
   address.sin6_family = AF_INET6;
   auto const bytes = std::as_bytes(std::span{&address, 1});
+
   for (std::size_t length = 0; length < bytes.size(); ++length) {
     expect(native::decode_endpoint(bytes.first(length)) ==
            std::unexpected(native::native_endpoint_error::invalid_length))
@@ -102,6 +106,7 @@ void reject_malformed() {
 
 int main() {
   "IPv4 uses the native family and network byte order"_test = &verify_ipv4;
+
   "IPv6 round-trips unaligned storage and the full scope ID"_test =
       &verify_ipv6;
   "malformed lengths, families and flow information are rejected"_test =

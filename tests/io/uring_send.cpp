@@ -7,6 +7,7 @@
 #include <exception>
 
 namespace {
+
 using namespace sched_flow::io::uring;
 
 void check(bool value, char const *message) {
@@ -79,6 +80,7 @@ void error_and_cancel() {
 
 int main() try {
   using namespace boost::ut;
+
   "suffixes retain independent order and memory barriers"_test =
       &suffixes_and_independent_barriers;
   "errors and cancellation preserve notification obligations"_test =
@@ -86,8 +88,10 @@ int main() try {
   return cfg<override>.run();
 } catch (std::exception const &error) {
   std::fprintf(stderr, "send model test failed: %s\n", error.what());
+
   return 1;
 } catch (...) {
   std::fputs("send model test failed: unknown exception\n", stderr);
+
   return 1;
 }

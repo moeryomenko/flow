@@ -10,6 +10,7 @@
 #include <vector>
 
 namespace {
+
 using namespace sched_flow::io::uring;
 using namespace boost::ut;
 
@@ -101,6 +102,7 @@ void publications_do_not_wait_for_reservations() {
   if (reserved_second) {
     commands.publish(second);
   }
+
   auto const adopted_second = commands.service_one();
   auto const ran_second = commands.service_one();
   auto const extra_service = commands.service_one();
@@ -131,9 +133,11 @@ void publications_do_not_wait_for_reservations() {
 
 void continuous_work_visits_every_phase() {
   std::vector<phase> phases;
+
   for (int i = 0; i != 3; ++i) {
     run_cycle({2, 1, 3, 1, 2, 4, 1}, [&](phase current) {
       phases.push_back(current);
+
       return true;
     });
   }
@@ -145,6 +149,7 @@ void continuous_work_visits_every_phase() {
       phase::admission, phase::submit,    phase::getevents, phase::delivery};
 
   expect(eq(phases.size(), 3 * turn.size()));
+
   for (std::size_t i = 0; i != phases.size(); ++i) {
     expect(phases[i] == turn[i % turn.size()]) << i;
   }
@@ -154,6 +159,7 @@ void publication_never_disappears_at_park() {
   // The old wake CQE already owns one drain. Insert the new producer's
   // marker and write at every boundary of clear / drain / arm / recheck.
   constexpr unsigned transitions = 4;
+
   for (unsigned mark = 0; mark <= transitions; ++mark) {
     for (unsigned write = mark; write <= transitions; ++write) {
       park_notification notification;
@@ -170,6 +176,7 @@ void publication_never_disappears_at_park() {
         if (boundary == mark) {
           notification.publish();
         }
+
         if (boundary == write) {
           readable = true;
         }
@@ -245,6 +252,7 @@ void concurrent_producers_keep_their_publication_order() {
   std::latch go{1};
 
   std::array<std::jthread, producers> publishers;
+
   for (unsigned producer = 0; producer != producers; ++producer) {
     publishers[producer] = std::jthread{[&, producer] {
       go.wait();
@@ -266,6 +274,7 @@ void concurrent_producers_keep_their_publication_order() {
   go.count_down();
 
   unsigned units = 0;
+
   while (units != 2 * producers * per_producer) {
     if (commands.service_one()) {
       ++units;
@@ -290,6 +299,7 @@ void concurrent_producers_keep_their_publication_order() {
 
 int main() {
   "owner adopts and runs commands in ordered batches"_test = &ordered_batches;
+
   "a publication proceeds while an earlier reservation waits"_test =
       &publications_do_not_wait_for_reservations;
   "continuous work visits every owner phase"_test =

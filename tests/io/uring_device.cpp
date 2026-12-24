@@ -9,6 +9,7 @@
 #include <utility>
 
 namespace {
+
 using namespace sched_flow::io;
 using namespace sched_flow::io::uring;
 
@@ -67,6 +68,7 @@ void rejects_requests_outside_the_grant() {
                      device_command::discard,
                      {1024, std::numeric_limits<std::uint64_t>::max()}},
   };
+
   for (auto const &candidate : unauthorized)
     check(commands.submit(candidate) == std::errc::permission_denied,
           "out-of-grant request was accepted");
@@ -96,6 +98,7 @@ void malformed_grants_fail_closed() {
       device_authorization{target, device_command::discard, {1, 1024}, 512},
       device_authorization{target, device_command::discard, {max - 1, 2}, 1},
   };
+
   for (auto const &invalid : invalid_grants) {
     device_commands commands{provider, invalid};
     check(commands.submit(request) == std::errc::operation_not_supported,
@@ -165,9 +168,11 @@ void provider_refusal_leaves_no_effect_or_credit() {
 
 int main() try {
   using namespace boost::ut;
+
   "requests outside the grant are rejected"_test =
       &rejects_requests_outside_the_grant;
   "malformed grants fail closed"_test = &malformed_grants_fail_closed;
+
   "accounting persists until result and release"_test =
       &retains_accounting_until_result_and_release;
   "provider refusal leaves no effect or credit"_test =
@@ -175,8 +180,10 @@ int main() try {
   return cfg<override>.run();
 } catch (std::exception const &error) {
   std::fprintf(stderr, "device model test failed: %s\n", error.what());
+
   return 1;
 } catch (...) {
   std::fputs("device model test failed: unknown exception\n", stderr);
+
   return 1;
 }
