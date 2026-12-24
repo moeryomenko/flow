@@ -108,6 +108,7 @@ bool valid(const trace &path, std::size_t length) {
   bool publishing = false;
   bool reserving = false;
   bool exposed = false;
+
   for (std::size_t i = 0; i < length; ++i) {
     switch (path[i]) {
     case step::acquire:
@@ -140,6 +141,7 @@ bool valid(const trace &path, std::size_t length) {
       break;
     }
   }
+
   return true;
 }
 
@@ -158,6 +160,7 @@ void replay(const trace &path, std::size_t length) {
   bool reserving = false;
   bool work_live = false;
   bool exposed = false;
+
   for (std::size_t i = 0; i < length; ++i) {
     switch (path[i]) {
     case step::acquire: {
@@ -254,6 +257,7 @@ void enumerate(trace &path, std::size_t size, std::string_view actors,
       std::array{step::reserve, step::abandon, step::abandon},
   };
   bool done = true;
+
   for (char actor : actors) {
     const auto index = static_cast<std::size_t>(actor - '0');
     const auto count = index == 3 ? 2U : 3U;
@@ -264,6 +268,7 @@ void enumerate(trace &path, std::size_t size, std::string_view actors,
     enumerate(path, size + 1, actors, positions, schedules);
     --positions[index];
   }
+
   if (done) {
     path[size] = step::deliver;
     if (valid(path, size + 1)) {
@@ -288,6 +293,7 @@ void capacity() {
     check(bounded.try_publish().status() == admission::sealed);
     check(!bounded.try_take_drain());
   }
+
   auto drain = bounded.try_take_drain();
   take(drain).complete();
   auto finalizer = bounded.try_take_finalizer();
@@ -299,6 +305,7 @@ void encoding_capacity() {
   fixture f;
   std::vector<operation_control::publisher> publishers;
   publishers.reserve(operation_control::max_capacity);
+
   for (unsigned i = 0; i < operation_control::max_capacity; ++i) {
     auto publisher = f.control.try_publish();
     check(publisher.status() == admission::accepted);
@@ -307,11 +314,13 @@ void encoding_capacity() {
   check(f.control.try_publish().status() == admission::full);
   std::vector<operation_control::work_ref> work;
   work.reserve(publishers.size());
+
   for (auto &publisher : publishers)
     work.emplace_back(publisher.take_work());
   publishers.clear();
   check(f.control.try_publish().status() == admission::full);
   work.clear();
+
   for (unsigned i = 0; i < operation_control::max_capacity; ++i) {
     auto publisher = f.control.try_publish();
     check(publisher.status() == admission::accepted);
@@ -466,15 +475,20 @@ int main(int argc, char **argv) {
   if (mode == "interleavings") {
     [[maybe_unused]] suite control = [] {
       "control/legal interleavings"_test = interleavings;
+
       "control/logical capacity"_test = capacity;
+
       "control/encoding capacity"_test = encoding_capacity;
     };
   } else {
     [[maybe_unused]] suite control = [] {
       "control/publication and shutdown races"_test = races;
+
       "control/admission race"_test = admission_race;
+
       "control/detached finalizer"_test = detached_finalizer;
     };
   }
+
   return cfg<override>.run();
 }

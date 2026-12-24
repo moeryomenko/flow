@@ -218,6 +218,7 @@ void concurrent_retirement_of_pending_callbacks() {
   std::barrier start{static_cast<std::ptrdiff_t>(count + 1)};
   std::array<std::jthread, count> owners;
   std::atomic<bool> unexpected_callback{false};
+
   for (std::size_t i = 0; i < count; ++i) {
     auto retirement = service.try_reserve();
     auto &f = operations[i];
@@ -238,6 +239,7 @@ void concurrent_retirement_of_pending_callbacks() {
   }
   check(!service.try_reserve());
   start.arrive_and_wait();
+
   for (auto &f : operations) {
     f.finalizer_wakes.wait(0, std::memory_order_acquire);
     auto terminal = f.control.try_take_finalizer();
@@ -247,6 +249,7 @@ void concurrent_retirement_of_pending_callbacks() {
     std::move(require(terminal)).deliver();
     check(f.deliveries == 1 && f.finalizer_wakes == 1 && !f.source);
   }
+
   for (auto &owner : owners)
     owner.join();
   check(!unexpected_callback.load());
@@ -298,9 +301,11 @@ int main(int argc, const char **argv) {
     "control/paused callback with accepted publication"_test = [] {
       paused_callback(false);
     };
+
     "control/paused callback with rejected publication"_test = [] {
       paused_callback(true);
     };
+
     "control/immediate stop and unused capacity"_test =
         immediate_stop_and_unused_capacity;
     "control/external driver notifications"_test =
@@ -310,5 +315,6 @@ int main(int argc, const char **argv) {
         concurrent_retirement_of_pending_callbacks();
     };
   };
+
   return cfg<override>.run({.argc = argc, .argv = argv});
 }
