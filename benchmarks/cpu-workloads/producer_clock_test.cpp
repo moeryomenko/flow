@@ -1,71 +1,70 @@
+#include <boost/ut.hpp>
+
 #include "producer_clock.hpp"
 #include "producer_diag.hpp"
 
+#include <cerrno>
 #include <cstdint>
 #include <cstdlib>
+#include <ctime>
 #include <exception>
 #include <iostream>
 #include <limits>
-#include <stdexcept>
+#include <system_error>
 
-namespace {
-void require(bool condition) {
-  if (!condition)
-    throw std::runtime_error("producer clock test assertion failed");
-}
-} // namespace
+int main() try {
+  using namespace boost::ut;
+  using producer_clock::bracket;
+  using producer_clock::deadline;
+  using producer_diag::sleep_absolute;
 
-int main() {
-  try {
-    using producer_clock::bracket;
+  "deadline translates future, past and zero targets"_test = [] {
+    expect(deadline({100, 110, 200}, 250) == bracket{150, 160});
+    expect(deadline({100, 110, 200}, 190) == bracket{90, 100});
+    expect(deadline({0, 0, 0}, 0) == bracket{0, 0});
+  };
 
-    using producer_clock::deadline;
+  "deadline rejects invalid observations"_test = [] {
+    expect(!deadline({-1, -1, 200}, 250));
+    expect(!deadline({110, 100, 200}, 250));
+  };
 
-    using producer_diag::sleep_absolute;
+  "deadline rejects overflow when translating targets"_test = [] {
+    constexpr auto max = std::numeric_limits<std::int64_t>::max();
+    constexpr auto min = std::numeric_limits<std::int64_t>::min();
+    expect(!deadline({200, 210, 100}, max));
+    expect(!deadline({100, 110, max}, min));
+  };
 
-    require((deadline({100, 110, 200}, 250) == bracket{150, 160}));
-
-    require((deadline({100, 110, 200}, 190) == bracket{90, 100}));
-
-    require((deadline({0, 0, 0}, 0) == bracket{0, 0}));
-
-    require(!deadline({-1, -1, 200}, 250));
-
-    require(!deadline({110, 100, 200}, 250));
-
-    require(
-        !deadline({200, 210, 100}, std::numeric_limits<std::int64_t>::max()));
-
-    require(!deadline({100, 110, std::numeric_limits<std::int64_t>::max()},
-                      std::numeric_limits<std::int64_t>::min()));
-
+  "absolute sleep retries the same target after interruption"_test = [] {
     int calls{};
     sleep_absolute(timespec{7, 11}, [&calls](timespec target) {
-      require(target.tv_sec == 7);
-      require(target.tv_nsec == 11);
+      expect(eq(target.tv_sec, 7));
+      expect(eq(target.tv_nsec, 11));
+
       return ++calls == 1 ? EINTR : 0;
     });
-    require(calls == 2);
+    expect(eq(calls, 2));
+  };
 
-    bool timer_error{};
-    try {
+  "absolute sleep reports permanent timer errors"_test = [] {
+    expect(throws<std::system_error>([] {
       sleep_absolute(timespec{9, 13}, [](timespec) { return EINVAL; });
-    } catch (const std::system_error &) {
-      timer_error = true;
-    }
-    require(timer_error);
+    }));
+  };
 
-    require(::setenv("SCHED_FLOW_PRODUCER_DIAG", "1", 1) == 0);
+  "capture requires ordered timestamps and a valid observation"_test = [] {
+    const auto status = ::setenv("SCHED_FLOW_PRODUCER_DIAG", "1", 1);
+
+    expect(eq(status, 0)) << fatal;
 
     producer_diag::capture capture(1);
-
     capture.tid = 1;
     capture.start = {10, 11, 20};
     capture.finish = {50, 51, 60};
     capture.count = 1;
 
     auto &item = capture.rows[0];
-
     item.planned = 5;
     item.begin = 12;
     item.prepared = 13;
@@ -78,20 +77,19 @@ int main() {
     item.returned = 34;
     item.end = 35;
     item.attempted = true;
-
-    require(producer_diag::valid(capture));
+    expect(producer_diag::valid(capture));
 
     item.returned = 31;
-
-    require(!producer_diag::valid(capture));
+    expect(!producer_diag::valid(capture));
 
     item.returned = 34;
     item.conversion.mono_before = -1;
+    expect(!producer_diag::valid(capture));
+  };
 
-    require(!producer_diag::valid(capture));
-  } catch (std::exception const &error) {
-    std::cerr << "producer clock test failed: " << error.what() << '\n';
-    return 1;
-  }
-  return 0;
+  return cfg<override>.run();
+} catch (const std::exception &error) {
+  std::cerr << "producer clock test failed: " << error.what() << '\n';
+
+  return EXIT_FAILURE;
 }
