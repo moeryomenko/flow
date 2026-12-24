@@ -38,7 +38,7 @@ check_native_await(AMBIGUOUS_ADL "[Aa]mbiguous|more than one")
 check_native_await(INVALID_TRANSFORM "await_transform|conversion|convert")
 
 set(execution_ut_cases protocol domains algorithms inline-cost transitions fan-in
-    bulk scope parallel parallel-replacement)
+    bulk scope parallel parallel-replacement task-scheduler-allocator)
 foreach(case IN ITEMS protocol domains algorithms inline-cost transitions fan-in bulk scope coroutine let-incomplete
     parallel parallel-replacement task-scheduler-allocator)
   set(target "flow-execution-${case}")

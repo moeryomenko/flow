@@ -1,5 +1,7 @@
 #include <flow/execution.hpp>
 
+#include <boost/ut.hpp>
+
 #include "custom-stop.hpp"
 
 #include <array>
@@ -720,24 +722,19 @@ void bulk_failures() {
 } // namespace
 
 int main() {
-  allocation_and_failure();
-
-  inline_erased_stop();
-
-  queued_stop(false);
-
-  for (unsigned i = 0; i != 32; ++i)
-    queued_stop(true);
-
-  throwing_connect();
-
-  callback_self_retirement();
-
-  bulk_case<false>(false);
-
-  bulk_case<true>(false);
-
-  bulk_case<true>(true);
-
-  bulk_failures();
+  using namespace boost::ut;
+  "allocation_and_failure"_test = [] { allocation_and_failure(); };
+  "inline_erased_stop"_test = [] { inline_erased_stop(); };
+  "queued_stop"_test = [] { queued_stop(false); };
+  "queued_stop_racing"_test = [] {
+    for (unsigned i = 0; i != 32; ++i)
+      queued_stop(true);
+  };
+  "throwing_connect"_test = [] { throwing_connect(); };
+  "callback_self_retirement"_test = [] { callback_self_retirement(); };
+  "bulk_untyped"_test = [] { bulk_case<false>(false); };
+  "bulk_typed"_test = [] { bulk_case<true>(false); };
+  "bulk_typed_pre_stopped"_test = [] { bulk_case<true>(true); };
+  "bulk_failures"_test = [] { bulk_failures(); };
+  return cfg<override>.run();
 }
