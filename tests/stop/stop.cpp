@@ -87,6 +87,7 @@ void token_and_callback_lifecycle() {
   sf::inplace_stop_token empty;
 
   auto token = source.get_token();
+
   expect(source.stop_possible() && !source.stop_requested());
 
   expect(token.stop_possible() && !token.stop_requested());
@@ -187,6 +188,7 @@ void failed_callable_construction_does_not_register() {
   sf::inplace_stop_source source;
 
   bool caught = false;
+
   try {
     const sf::inplace_stop_callback<throwing_capture> registration(
         source.get_token(), 0);
@@ -381,7 +383,9 @@ int main(int argc, const char **argv) {
   using namespace boost::ut;
   [[maybe_unused]] suite stop = [] {
     "stop/token and callback lifecycle"_test = token_and_callback_lifecycle;
+
     "stop/reentrant self removal"_test = reentrant_self_removal;
+
     "stop/immediate callback outlives source"_test =
         immediate_callback_outlives_source;
 #if defined(__cpp_exceptions)
@@ -389,10 +393,14 @@ int main(int argc, const char **argv) {
         failed_callable_construction_does_not_register;
 #endif
     "stop/concurrent retirement"_test = concurrent_retirement;
+
     "stop/registration races stop"_test = registration_races_stop;
+
     "stop/request publication"_test = observes_request_publication;
+
     "stop/completed retirement ignores next callback"_test =
         completed_retirement_ignores_next_callback;
   };
+
   return cfg<override>.run({.argc = argc, .argv = argv});
 }
