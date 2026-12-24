@@ -1,5 +1,7 @@
 #include <flow/execution.hpp>
 
+#include <boost/ut.hpp>
+
 #include <concepts>
 #include <stop_token>
 #include <thread>
@@ -714,10 +716,24 @@ bool stopped_continuation_context() {
 } // namespace
 
 int main() {
-  return ref_stopped_delivery() && captured_stopped_delivery() &&
-                 stopped_loop_delivery() && start_then_restore(false) &&
-                 start_then_restore(true) && restore_child_completion() &&
-                 rejection_and_delayed_stop() && stopped_continuation_context()
-             ? 0
-             : 1;
+  using namespace boost::ut;
+  "ref_stopped_delivery"_test = [] { expect(ref_stopped_delivery()); };
+  "captured_stopped_delivery"_test = [] {
+    expect(captured_stopped_delivery());
+  };
+  "stopped_loop_delivery"_test = [] { expect(stopped_loop_delivery()); };
+  "start_then_restore_from_origin"_test = [] {
+    expect(start_then_restore(false));
+  };
+  "start_then_restore_from_target"_test = [] {
+    expect(start_then_restore(true));
+  };
+  "restore_child_completion"_test = [] { expect(restore_child_completion()); };
+  "rejection_and_delayed_stop"_test = [] {
+    expect(rejection_and_delayed_stop());
+  };
+  "stopped_continuation_context"_test = [] {
+    expect(stopped_continuation_context());
+  };
+  return cfg<override>.run();
 }

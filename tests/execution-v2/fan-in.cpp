@@ -1,6 +1,8 @@
 #include "consumer/signature-fixtures.hpp"
 #include <flow/execution.hpp>
 
+#include <boost/ut.hpp>
+
 #include <array>
 #include <atomic>
 #include <exception>
@@ -360,13 +362,21 @@ bool racing_errors() {
 } // namespace
 
 int main() {
-  return stop_reenters_parent<std::stop_source>() &&
-                 stop_reenters_parent<ex::inplace_stop_source>() &&
-                 pre_stop_and_error_wins() && late_stop() &&
-                 callback_retirement() && storage_failure() &&
-                 published_in_input_order() && racing_errors() && both_waits()
-             ? 0
-             : 1;
+  using namespace boost::ut;
+  "standard_stop_reenters_parent"_test = [] {
+    expect(stop_reenters_parent<std::stop_source>());
+  };
+  "inplace_stop_reenters_parent"_test = [] {
+    expect(stop_reenters_parent<ex::inplace_stop_source>());
+  };
+  "pre_stop_and_error_wins"_test = [] { expect(pre_stop_and_error_wins()); };
+  "late_stop"_test = [] { expect(late_stop()); };
+  "callback_retirement"_test = [] { expect(callback_retirement()); };
+  "storage_failure"_test = [] { expect(storage_failure()); };
+  "published_in_input_order"_test = [] { expect(published_in_input_order()); };
+  "racing_errors"_test = [] { expect(racing_errors()); };
+  "both_waits"_test = [] { expect(both_waits()); };
+  return cfg<override>.run();
 }
 
 namespace signature_test {

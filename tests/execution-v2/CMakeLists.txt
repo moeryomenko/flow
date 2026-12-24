@@ -37,18 +37,20 @@ check_native_await(AMBIGUOUS_INHERITED "[Aa]mbiguous|more than one")
 check_native_await(AMBIGUOUS_ADL "[Aa]mbiguous|more than one")
 check_native_await(INVALID_TRANSFORM "await_transform|conversion|convert")
 
+set(execution_ut_cases protocol domains algorithms inline-cost transitions fan-in
+    bulk scope parallel parallel-replacement)
 foreach(case IN ITEMS protocol domains algorithms inline-cost transitions fan-in bulk scope coroutine let-incomplete
     parallel parallel-replacement task-scheduler-allocator)
   set(target "flow-execution-${case}")
   add_executable("${target}" "${case}.cpp")
+  if(case STREQUAL "inline-cost")
+    target_sources("${target}" PRIVATE inline-cost-test.cpp)
+  endif()
   if(case STREQUAL "parallel-replacement")
     target_sources("${target}" PRIVATE parallel-replacement-test.cpp)
   endif()
-  if(case STREQUAL "parallel" OR case STREQUAL "parallel-replacement")
-    target_include_directories("${target}" SYSTEM PRIVATE "${BOOST_UT_INCLUDE_DIR}")
-  endif()
   target_link_libraries("${target}" PRIVATE flow::execution)
-  if(case STREQUAL "protocol" OR case STREQUAL "domains")
+  if(case IN_LIST execution_ut_cases)
     target_include_directories("${target}" SYSTEM PRIVATE "${BOOST_UT_INCLUDE_DIR}")
   endif()
   set_target_properties("${target}" PROPERTIES
@@ -59,8 +61,6 @@ foreach(case IN ITEMS protocol domains algorithms inline-cost transitions fan-in
   add_test(NAME "flow.execution.${case}" COMMAND "${target}")
   set_tests_properties("flow.execution.${case}" PROPERTIES LABELS unit TIMEOUT 15)
 endforeach()
-target_include_directories(flow-execution-scope SYSTEM PRIVATE "${BOOST_UT_INCLUDE_DIR}")
-target_include_directories(flow-execution-algorithms SYSTEM PRIVATE "${BOOST_UT_INCLUDE_DIR}")
 
 add_executable(flow-execution-domain-transform consumer/domain-transform.cpp)
 target_link_libraries(flow-execution-domain-transform PRIVATE flow::execution)

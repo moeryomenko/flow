@@ -1,5 +1,7 @@
 #include <flow/execution.hpp>
 
+#include <boost/ut.hpp>
+
 #include <array>
 #include <concepts>
 #include <exception>
@@ -129,10 +131,12 @@ bool dispositions() {
 } // namespace
 
 int main() {
-  return coverage(std::execution::seq) && coverage(std::execution::par) &&
-                 coverage(std::execution::unseq) &&
-                 coverage(std::execution::par_unseq) &&
-                 zero_work_and_move_only() && dispositions()
-             ? 0
-             : 1;
+  using namespace boost::ut;
+  "seq"_test = [] { expect(coverage(std::execution::seq)); };
+  "par"_test = [] { expect(coverage(std::execution::par)); };
+  "unseq"_test = [] { expect(coverage(std::execution::unseq)); };
+  "par_unseq"_test = [] { expect(coverage(std::execution::par_unseq)); };
+  "zero_work_and_move_only"_test = [] { expect(zero_work_and_move_only()); };
+  "dispositions"_test = [] { expect(dispositions()); };
+  return cfg<override>.run();
 }

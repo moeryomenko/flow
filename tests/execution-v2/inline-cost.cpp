@@ -1,5 +1,7 @@
 #include <flow/execution.hpp>
 
+#include "inline-cost.hpp"
+
 #include <cstddef>
 #include <cstdio>
 #include <cstdlib>
@@ -64,7 +66,7 @@ extern "C" int execution_inline_path(int input) noexcept {
   return output;
 }
 
-int main() {
+inline_cost measure_inline_cost() noexcept {
   const auto before = allocations;
 
   const auto output = execution_inline_path(41);
@@ -73,5 +75,5 @@ int main() {
   std::printf("allocations=%zu state_size=%zu state_alignment=%zu\n", used,
               sizeof(state), alignof(state));
 
-  return output == 42 && used == 0 ? 0 : 1;
+  return {output, used};
 }
