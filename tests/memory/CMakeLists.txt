@@ -140,6 +140,7 @@ add_test(NAME flow.object-pool COMMAND flow-object-pool-test)
 set_tests_properties(flow.object-pool PROPERTIES LABELS unit TIMEOUT 20)
 
 add_executable(flow-worker-resource-test worker_resource.cpp)
+target_include_directories(flow-worker-resource-test SYSTEM PRIVATE "${BOOST_UT_INCLUDE_DIR}")
 target_link_libraries(flow-worker-resource-test PRIVATE flow::memory Threads::Threads)
 set_target_properties(flow-worker-resource-test PROPERTIES CXX_EXTENSIONS OFF CXX_SCAN_FOR_MODULES OFF)
 add_test(NAME flow.worker-resource COMMAND flow-worker-resource-test)

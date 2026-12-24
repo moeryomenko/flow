@@ -2,15 +2,22 @@
 #include <array>
 #include <atomic>
 #include <barrier>
+#include <boost/ut.hpp>
 #include <cstddef>
 #include <cstdlib>
-#include <memory>
 #include <flow/memory/cache_budget.hpp>
 #include <flow/memory/resource.hpp>
 #include <flow/memory/worker.hpp>
+#include <memory>
 #include <stdexcept>
 #include <thread>
+std::thread::id test_thread;
+std::atomic<unsigned> worker_checks{};
 void check(bool value) {
+  if (std::this_thread::get_id() == test_thread)
+    boost::ut::expect(value);
+  else
+    worker_checks.fetch_add(1, std::memory_order_relaxed);
   if (!value)
     std::abort();
 }
@@ -275,16 +282,7 @@ void check_shared_budget() {
 
 } // namespace
 
-int main() {
-#if defined(__linux__)
-  check_adaptive_resources();
-#endif
-  check_domain_lifetime();
-
-  check_exclusive_claim();
-
-  check_shared_budget();
-
+void worker_lifecycle() {
   check(sched_flow::memory::current_worker_resource() == nullptr);
 
   sched_flow::memory::worker_resource resource;
@@ -345,4 +343,29 @@ int main() {
   check(!resource.bind());
   check(!resource.try_allocate(32, 16));
 #endif
+}
+
+int main(int argc, const char **argv) {
+  test_thread = std::this_thread::get_id();
+  using namespace boost::ut;
+  [[maybe_unused]] suite workers = [] {
+#if defined(__linux__)
+    "worker resource/adaptive budgets"_test = check_adaptive_resources;
+#endif
+    "worker resource/domain lifetime"_test = check_domain_lifetime;
+    "worker resource/exclusive claim"_test = check_exclusive_claim;
+    "worker resource/shared budget"_test = [] {
+      worker_checks = 0;
+      check_shared_budget();
+      check(worker_checks.load() > 0);
+    };
+    "worker resource/lifecycle and retirement"_test = [] {
+      worker_checks = 0;
+      worker_lifecycle();
+#if defined(__linux__)
+      check(worker_checks.load() > 0);
+#endif
+    };
+  };
+  return cfg<override>.run({.argc = argc, .argv = argv});
 }
