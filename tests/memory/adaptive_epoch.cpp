@@ -1,16 +1,19 @@
 #include "../../src/memory/adaptive_epoch.hpp"
 
+#include <boost/ut.hpp>
+
 #include <array>
 #include <cstdlib>
+#include <flow/detail/native-wait.hpp>
 #include <flow/hosted.hpp>
 #include <flow/memory/adaptive.hpp>
-#include <flow/detail/native-wait.hpp>
 #include <thread>
 
 namespace {
 using namespace sched_flow::memory::detail;
 
 void check(bool value) {
+  boost::ut::expect(value);
   if (!value)
     std::abort();
 }
@@ -208,13 +211,15 @@ void test_hosted_service() {
 #endif
 } // namespace
 
-int main() {
-  test_epochs();
+int main(int argc, const char **argv) {
+  using namespace boost::ut;
+  [[maybe_unused]] suite adaptive = [] {
+    "adaptive epoch/pressure and recovery"_test = test_epochs;
 #if defined(__linux__)
-  test_profile();
-
-  test_disabled_statistics();
-
-  test_hosted_service();
+    "adaptive epoch/worker and shared profile"_test = test_profile;
+    "adaptive epoch/disabled statistics"_test = test_disabled_statistics;
+    "adaptive epoch/hosted service"_test = test_hosted_service;
 #endif
+  };
+  return cfg<override>.run({.argc = argc, .argv = argv});
 }

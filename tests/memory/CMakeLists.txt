@@ -177,6 +177,7 @@ add_test(NAME flow.credit-ledger COMMAND flow-credit-ledger-test)
 set_tests_properties(flow.credit-ledger PROPERTIES LABELS unit TIMEOUT 20)
 
 add_executable(flow-adaptive-epoch-test adaptive_epoch.cpp)
+target_include_directories(flow-adaptive-epoch-test SYSTEM PRIVATE "${BOOST_UT_INCLUDE_DIR}")
 target_link_libraries(flow-adaptive-epoch-test PRIVATE flow::memory flow::hosted)
 set_target_properties(flow-adaptive-epoch-test PROPERTIES CXX_EXTENSIONS OFF CXX_SCAN_FOR_MODULES OFF)
 add_test(NAME flow.adaptive-epoch COMMAND flow-adaptive-epoch-test)
