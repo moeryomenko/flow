@@ -21,3 +21,23 @@ target_include_directories(flow-compiler PRIVATE "${PROJECT_SOURCE_DIR}/src/cpu/
 set_target_properties(flow-compiler PROPERTIES
   CXX_EXTENSIONS OFF CXX_SCAN_FOR_MODULES OFF COMPILE_WARNING_AS_ERROR ON)
 target_compile_options(flow-compiler PRIVATE -Wall -Wextra -Wpedantic)
+
+# The formatting driver needs both generated recipe contexts. Declare their
+# outputs so incremental and no-change builds follow the actual dependencies.
+set(format_recipe_outputs)
+foreach(format_recipe IN ITEMS recipe ranges)
+  set(format_recipe_source "${PROJECT_SOURCE_DIR}/tests/compiler/consumer/${format_recipe}.cpp")
+  set(format_recipe_dir "${PROJECT_BINARY_DIR}/format-recipes/${format_recipe}")
+  set(format_recipe_manifest "${format_recipe_dir}/manifest.json")
+  set(format_recipe_header "${format_recipe_dir}/plan.hpp")
+  add_custom_command(
+    OUTPUT "${format_recipe_manifest}" "${format_recipe_header}"
+    COMMAND "${CMAKE_COMMAND}" -E make_directory "${format_recipe_dir}"
+    COMMAND flow-compiler generate "${format_recipe_source}"
+      "${PROJECT_BINARY_DIR}/package/features-selected.json" "${format_recipe_dir}"
+    DEPENDS flow-compiler "${format_recipe_source}"
+      "${PROJECT_BINARY_DIR}/package/features-selected.json"
+    VERBATIM)
+  list(APPEND format_recipe_outputs "${format_recipe_manifest}" "${format_recipe_header}")
+endforeach()
+add_custom_target(flow-format-recipes DEPENDS ${format_recipe_outputs})
