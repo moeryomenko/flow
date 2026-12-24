@@ -16,6 +16,7 @@
 #include <vector>
 
 namespace {
+
 using namespace sched_flow::cpu;
 using admission::accounting_time;
 using admission::status;
@@ -89,6 +90,7 @@ auto identity(void const *data) -> unsigned {
 } // namespace
 
 namespace sched_flow::cpu::workers {
+
 struct fabric_test_access {
   // Reserve through the staged path at the event's logical timestamp.
   static auto stage(fabric &owner, work const &item, probe &observation)
@@ -208,6 +210,7 @@ struct fabric_test_access {
 } // namespace sched_flow::cpu::workers
 
 namespace {
+
 enum class action {
   publish,
   stage,
@@ -328,6 +331,7 @@ public:
 
     for (unsigned worker = 0; worker != lanes.size(); ++worker) {
       const auto home = (publication_lane_ + worker) % lanes.size();
+
       if (!compatible(work, home))
         continue;
       for (auto slot = begin; slot != end; ++slot)
@@ -358,6 +362,7 @@ public:
 
   bool ready(unsigned id) {
     const auto slot = find(id);
+
     if (slot == no_slot || records_[slot]->retiring || records_[slot]->claimed)
       return false;
 
@@ -368,6 +373,7 @@ public:
 
   bool stop(unsigned id) {
     const auto slot = find(id);
+
     if (slot == no_slot || records_[slot]->retiring)
       return false;
 
@@ -378,6 +384,7 @@ public:
 
   bool acknowledge(unsigned id) {
     const auto slot = find(id);
+
     if (slot == no_slot || !records_[slot]->retiring ||
         records_[slot]->acknowledged)
       return false;
@@ -389,6 +396,7 @@ public:
 
   bool claim(unsigned id, bool release) {
     const auto slot = find(id);
+
     if (slot == no_slot)
       return false;
 
@@ -497,6 +505,7 @@ public:
       result.slots[i] = entry.id;
 
       result.bypass[i] = entry.bypass;
+
       for (unsigned worker = 0; worker != lanes.size(); ++worker)
         if (control_ready(entry, worker) || runnable(i, worker, view))
           result.eligible[worker] |= 1U << entry.id;
@@ -739,6 +748,7 @@ private:
         if (accumulating == no_slot || accumulating == i)
           earlier(view.traffic.assess(entry.plan, entry.grant).retry_at);
       }
+
       if (funded(i, view) && aged(entry) &&
           (view.turn == no_slot || before(entry, *records_[view.turn])))
         view.turn = i;
@@ -752,6 +762,7 @@ private:
 
     for (unsigned offset = 0; offset != capacity; ++offset) {
       const auto i = (cursor_ + offset) % capacity;
+
       if (records_[i] && control_ready(*records_[i], worker)) {
         control = i;
         break;
@@ -768,6 +779,7 @@ private:
 
     for (unsigned offset = 0; offset != capacity; ++offset) {
       const auto i = (cursor_ + offset) % capacity;
+
       if (!records_[i] || !runnable(i, worker, view))
         continue;
 
@@ -786,6 +798,7 @@ private:
     for (;;) {
       for (unsigned offset = 0; offset != best.size(); ++offset) {
         const auto cls = (service_class_ + offset) % best.size();
+
         if (best[cls] != no_slot && weights_[cls]) {
           --weights_[cls];
           service_class_ = weights_[cls] ? cls : (cls + 1) % best.size();
@@ -878,6 +891,7 @@ public:
       static_cast<void>(fabric_.settle_grant(*report_, now_));
 
     const auto pending = fabric_.recalled_grant(grant_core);
+
     if (pending && *pending) {
       for (unsigned i = 0; i != 2; ++i) {
         auto release = fabric_.prepare_grant_report(**pending, true);
@@ -935,6 +949,7 @@ public:
         } : nullptr,
         .step = +[](void *data) noexcept {
           auto &item = *static_cast<context *>(data);
+
           return --item.remaining != 0;
         },
         .grant = work.use_grant ? token_ : std::nullopt,
@@ -1081,6 +1096,7 @@ public:
 
   auto deliveries() const -> std::array<delivery, identities> {
     std::array<delivery, identities> result;
+
     for (auto const &item : contexts_)
       result[item.id] = item.observed;
 
@@ -1110,8 +1126,10 @@ auto replay(std::span<event const> events, bool verbose = false)
   eager model;
 
   optimized fabric;
+
   for (std::size_t index = 0; index != events.size(); ++index) {
     auto const &[type, arg, work] = events[index];
+
     switch (type) {
     case action::publish:
     case action::stage:
@@ -1145,6 +1163,7 @@ auto replay(std::span<event const> events, bool verbose = false)
     case action::drive: {
       const auto expected = model.run(arg);
       const auto actual = fabric.run(arg);
+
       if (expected != actual) {
         if (verbose)
           std::fprintf(
@@ -1212,6 +1231,7 @@ auto replay(std::span<event const> events, bool verbose = false)
         expected_usage.active != actual_usage.active)
       return failure{index, "authoritative ledger usage"};
   }
+
   return std::nullopt;
 }
 
@@ -1230,6 +1250,7 @@ void validate(unsigned seed, std::span<event const> events) {
     trial.erase(trial.begin() + i);
 
     const auto failure = replay(trial);
+
     if (failure &&
         std::string_view{failure->comparison} == initial->comparison) {
       trial.resize(failure->index + 1);
@@ -1259,6 +1280,7 @@ void validate(unsigned seed, std::span<event const> events) {
                  work.ready, work.vector, work.retire, work.fail_commit,
                  work.reserved, work.use_grant);
   }
+
   std::abort();
 }
 
@@ -1356,8 +1378,10 @@ void randomized(unsigned seed) {
   };
 
   std::array<event, 384> events;
+
   for (auto &item : events) {
     const auto id = below(identities);
+
     switch (below(16)) {
     case 0:
     case 1:
@@ -1421,10 +1445,12 @@ int main(int argc, const char **argv) {
   using namespace boost::ut;
   [[maybe_unused]] suite arbitration = [] {
     "arbitration/focused differential traces"_test = focused;
+
     "arbitration/seeded differential traces"_test = [] {
       for (unsigned seed : {17U, 31U, 255U, 65537U, 91751U, 0xdecafbadU})
         randomized(seed);
     };
   };
+
   return cfg<override>.run({.argc = argc, .argv = argv});
 }

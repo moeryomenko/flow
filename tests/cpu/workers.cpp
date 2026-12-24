@@ -20,6 +20,7 @@
 #include <utility>
 
 namespace sched_flow::cpu::workers {
+
 struct fabric_test_access {
   static auto identity_bucket(fabric const &owner, void const *context)
       -> std::size_t {
@@ -189,6 +190,7 @@ struct fabric_test_access {
 } // namespace sched_flow::cpu::workers
 
 namespace {
+
 using namespace sched_flow::cpu;
 using namespace std::chrono_literals;
 
@@ -540,6 +542,7 @@ void native_refill() {
   auto complete = +[](void *, workers::outcome result) noexcept {
     check(result == workers::outcome::value);
   };
+
   for (auto &time : times) {
     check(fabric.publish({{admission::service_class::normal, {1, 0, 0, 0}, {}},
                           workers::placement::vector,
@@ -602,6 +605,7 @@ void stop_orders_against_commit() {
         .step =
             +[](void *context) noexcept {
               ++static_cast<observation *>(context)->executed;
+
               return false;
             },
         .observer = {&state,
@@ -938,6 +942,7 @@ void oldest_pending_summary(bool mixed) {
   std::array<unsigned, count + 2> order{};
 
   unsigned completed{};
+
   for (unsigned i = 0; i != items.size(); ++i)
     items[i] = {i, order, &completed};
   for (unsigned i = 0; i != count; ++i) {
@@ -986,6 +991,7 @@ void oldest_pending_summary(bool mixed) {
   fabric.finish();
 
   const auto end = admission::tick{200ms};
+
   while (completed != order.size())
     check(fabric.drive(1, end).progressed);
 
@@ -1056,6 +1062,7 @@ void identity_collision_and_reuse() {
   check(fabric.publish(collision[0]->work(normal)) == accepted);
 
   fabric.finish();
+
   for (unsigned step = 0; step != 5; ++step) {
     const auto drive = fabric.drive(0, {});
 
@@ -1121,6 +1128,7 @@ void selective_assessment_after_policy_and_readiness_changes() {
   check(access::selective_assessment_matches_full(fabric));
 
   fabric.finish();
+
   for (unsigned turn = 0; turn != 3; ++turn) {
     const auto drive = fabric.drive(0, admission::tick{1ms});
 
@@ -1154,6 +1162,7 @@ void publication_during_assessment() {
                    admission::core_state{1}, admission::core_state{1}};
 
   std::array<workers::lane, 8> lanes;
+
   for (std::size_t i = 0; i != lanes.size(); ++i)
     lanes[i] = {i, true};
 
@@ -1202,6 +1211,7 @@ void publication_during_assessment() {
   std::thread parked([&] { fabric.run(1); });
 
   const auto deadline = workers::fabric::clock::now() + 3s;
+
   while (!fabric.inspect_parking(1).parked) {
     expect_ingress(workers::fabric::clock::now() < deadline);
 
@@ -1348,6 +1358,7 @@ void ingress_topologies() {
     expect_ingress(fabric.publish(queued, true) == accepted);
 
     std::array<std::thread, 16> drivers;
+
     for (std::size_t worker = 0; worker != worker_count; ++worker)
       drivers[worker] = std::thread([&, worker] { fabric.run(worker); });
 
@@ -1742,6 +1753,7 @@ void incremental_ingress_deadline_order() {
         expect_ingress(fabric.publish(item, realtime) ==
                        workers::publication::accepted);
       };
+
       for (std::size_t i = 0; i != (staged ? 3 : events.size()); ++i)
         publish(i, false);
 
@@ -1779,6 +1791,7 @@ void incremental_ingress_deadline_order() {
       for (auto value : direct)
         std::fprintf(stderr, "%u ", value);
       std::fprintf(stderr, "vs ");
+
       for (auto value : incremental)
         std::fprintf(stderr, "%u ", value);
       std::fprintf(stderr, "\n");
@@ -1887,6 +1900,7 @@ auto ingress_grant_recall_order(bool staged) -> std::array<unsigned, 2> {
   assessment.resume.release();
 
   auto const park_deadline = workers::fabric::clock::now() + 3s;
+
   while (!fabric.inspect_parking(0).parked) {
     expect_ingress(workers::fabric::clock::now() < park_deadline);
 
@@ -2000,6 +2014,7 @@ void weighted_deadline_and_control() {
         workers::publication::accepted);
 
   check(fabric.publish(dependency) == workers::publication::full);
+
   for (auto time : {0ms, 0ms, 0ms, 0ms, 1ms})
     check(fabric.drive(0, admission::tick{time}).progressed);
 
@@ -2183,6 +2198,7 @@ void sparse_membership_wraparound() {
   unsigned count{};
 
   std::array<event, 130> jobs{};
+
   for (std::size_t i = 0; i != jobs.size(); ++i) {
     jobs[i] = {static_cast<unsigned>(i), order, &count};
     auto work = jobs[i].work(normal, i % 2 == 0 ? workers::placement::task
@@ -2209,6 +2225,7 @@ void sparse_membership_wraparound() {
   fabric.cancel_application();
 
   fabric.finish();
+
   while (count != order.size())
     check(fabric.drive(0, 0ns).progressed);
 
@@ -2509,6 +2526,7 @@ void mutable_core_permits(bool adjacent) {
 
     for (;;) {
       const auto status = fabric.publish(job, true);
+
       if (status == workers::publication::accepted)
         return;
 
@@ -2592,6 +2610,7 @@ void targeted_parking() {
 
   auto until = [](auto predicate) {
     auto const limit = workers::fabric::clock::now() + 3s;
+
     while (!predicate()) {
       check(workers::fabric::clock::now() < limit);
 
@@ -2630,6 +2649,7 @@ void targeted_parking() {
   check(fabric.inspect_parking(0).timer == admission::tick{1h});
 
   check(!fabric.inspect_parking(1).timer && !fabric.inspect_parking(2).timer);
+
   for (std::size_t worker = 0; worker != lanes.size(); ++worker)
     check(fabric.inspect_parking(worker).work_wakes == 0);
 
@@ -2655,6 +2675,7 @@ void targeted_parking() {
   check(second.result == workers::outcome::stopped);
 
   std::uint64_t total{};
+
   for (std::size_t worker = 0; worker != lanes.size(); ++worker)
     total += fabric.inspect_parking(worker).work_wakes;
 
@@ -2731,6 +2752,7 @@ void indexed_wakes_across_bitmap_words(bool shared_core) {
   std::thread second_worker([&] { fabric.run(peer); });
 
   const auto timeout = workers::fabric::clock::now() + 3s;
+
   while (!fabric.inspect_parking(primary).parked ||
          !fabric.inspect_parking(peer).parked) {
     check(workers::fabric::clock::now() < timeout);
@@ -2790,6 +2812,7 @@ void indexed_wakes_across_bitmap_words(bool shared_core) {
   check(second.result == workers::outcome::stopped);
 
   auto reused = fabric.publish(deferred, true);
+
   while (reused == workers::publication::busy) {
     check(workers::fabric::clock::now() < timeout);
 
@@ -2920,6 +2943,7 @@ void shared_wake_traffic_and_cancellation() {
 
           check(seen.reused_worker.has_value());
         }
+
         if (phase == workers::work_transition::dispatched &&
             seen.first == context) {
           // The cancelled route's lane handles control using its existing wake.
@@ -2968,6 +2992,7 @@ void shared_wake_traffic_and_cancellation() {
         .bounded_stop = true};
 
     auto const deadline = workers::fabric::clock::now() + 3s;
+
     for (auto status = fabric.publish(item, true);
          status != workers::publication::accepted;
          status = fabric.publish(item, true)) {
@@ -2992,6 +3017,7 @@ void shared_wake_traffic_and_cancellation() {
   auto running = fabric.try_usage();
 
   auto const snapshot_deadline = workers::fabric::clock::now() + 3s;
+
   while (!running) {
     check(workers::fabric::clock::now() < snapshot_deadline);
 
@@ -3057,6 +3083,7 @@ void shared_refill_wakes(bool owner_can_dispatch) {
 
   auto until = [](auto predicate) {
     auto const limit = workers::fabric::clock::now() + 4s;
+
     while (!predicate()) {
       check(workers::fabric::clock::now() < limit);
 
@@ -3235,6 +3262,7 @@ void permit_turn_and_retirement() {
   check(fabric.stop(&cancelled));
 
   check(fabric.drive(1, admission::tick{1ns}).progressed);
+
   while (!cancelled.completed) {
     static_cast<void>(fabric.drive(1, admission::tick{1ns}));
 
@@ -3254,6 +3282,7 @@ void permit_turn_and_retirement() {
 
   check((order == std::array<unsigned, 2>{1, 2}));
 }
+
 void grant_dispatch_and_age_recall() {
   using enum admission::service_class;
 
@@ -3385,6 +3414,7 @@ void grant_ack_wakes_closed_fabric() {
   std::thread driver([&] { fabric.run(0); });
 
   auto const limit = workers::fabric::clock::now() + 2s;
+
   while (!fabric.inspect_parking(0).parked) {
     check(workers::fabric::clock::now() < limit);
 
@@ -3590,6 +3620,7 @@ void grant_funded_vector_yield_reacquires_admission() {
   fabric.finish();
   check(fabric.drive(0, admission::tick{1200ms}).retired);
 }
+
 void recall_during_active_vector_segment() {
   constexpr auto service = admission::service_class::normal;
 
@@ -3738,6 +3769,7 @@ void idle_hosted_remote_collection() {
     resource->deallocate(probe.allocation, 32, 16);
 
     auto const limit = workers::fabric::clock::now() + 5s;
+
     while (mem::detail::worker_observation::collected(*resource) == before &&
            workers::fabric::clock::now() < limit)
       std::this_thread::sleep_for(1ms);
@@ -3887,6 +3919,7 @@ void idle_maintenance_reenters_fabric() {
   std::thread driver([&] { fabric.run(0, hook); });
 
   auto const limit = workers::fabric::clock::now() + 2s;
+
   while (probe.calls.load(std::memory_order_acquire) == 0 &&
          workers::fabric::clock::now() < limit)
     std::this_thread::yield();
@@ -3911,6 +3944,7 @@ int run_ingress(std::string_view mode) {
     "workers/incremental ingress recall order"_test =
         incremental_ingress_recall_order;
   }
+
   if (mode == "ingress" || mode == "ingress-topologies")
     "workers/ingress topologies"_test = ingress_topologies;
   if (mode == "ingress" || mode == "ingress-empty")
@@ -3927,6 +3961,7 @@ int main(int argc, char **argv) {
         mode == "ingress-empty" || mode == "ingress-incremental")
       return run_ingress(mode);
   }
+
   if (argc == 2 && std::string_view{argv[1]} == "grants") {
     grant_dispatch_and_age_recall();
 

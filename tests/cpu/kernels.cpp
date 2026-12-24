@@ -148,6 +148,7 @@ void explicit_task_fallback() {
   ex::fixed_thread_pool pool{1, 2};
   auto const ts = pool.get_scheduler();
   unsigned value{};
+
   for (;;) {
     observation result;
     auto scalar = ex::then(ex::schedule(ts), [&]() noexcept { value = 42; });
@@ -176,6 +177,7 @@ memory::const_buffer_lease read_slice(memory::lease const &parent,
                                       std::size_t offset, std::size_t bytes) {
   auto slice = memory::const_buffer_lease::slice(parent, offset, bytes);
   verify(slice.has_value());
+
   return std::move(*slice);
 }
 
@@ -248,6 +250,7 @@ void guard_and_numeric(ex::fixed_thread_pool &pool, cpu::kernel_handle avx2,
                                  [](float x) { return x == -0x1p-46F; }));
       std::puts("native AVX2/FMA: fused result differs from split");
     }
+
     auto wide =
         cpu::register_kernel(scheduler, {.isa = cpu::vector_isa::avx512f});
     if (wide) {
@@ -312,6 +315,7 @@ void probes(cpu::vector_scheduler scheduler) {
   memory::root_account root;
   verify(root.configure(512, 1, 3).has_value());
   memory::unit_slot next_slot(root), starts_slot(root), output_slot(root);
+
   for (auto *table_bytes : {readable, readable + page_size - sizeof(next)}) {
     std::memcpy(table_bytes, next.data(), sizeof(next));
     auto table = retain(next_slot, root, {table_bytes, sizeof(next)});
@@ -324,9 +328,11 @@ void probes(cpu::vector_scheduler scheduler) {
       auto const bytes = count * sizeof(std::uint32_t);
       auto destination = to.slice(0, bytes, memory::access_mode::read_write);
       verify(destination.has_value());
+
       return cpu::kernel_bindings{input, *destination,
                                   read_slice(from, 0, bytes)};
     };
+
     for (bool prefetch : {false, true}) {
       starts = initial;
       auto kernel =
@@ -335,6 +341,7 @@ void probes(cpu::vector_scheduler scheduler) {
                                            .probe_rounds_per_segment = rounds,
                                            .prefetch_next = prefetch});
       verify(kernel.has_value());
+
       for (std::size_t tail = 1; tail <= group_size; ++tail) {
         auto const count = group_size + tail;
         observation result;
@@ -427,6 +434,7 @@ void streaming(cpu::vector_scheduler scheduler, bool two_issuers) {
       permit.release();
       left.wait();
     }
+
     std::printf("native streaming ISA=%u, issuer CPUs %d and %d\n",
                 static_cast<unsigned>(isa), a.cpu, b.cpu);
   };
@@ -443,8 +451,10 @@ int main(int argc, char **argv) {
   if (std::string_view(argv[1]) == "policy") {
     [[maybe_unused]] suite kernel_policy = [] {
       "kernels/capability and manifest policy"_test = policy;
+
       "kernels/explicit task fallback"_test = explicit_task_fallback;
     };
+
     return cfg<override>.run();
   }
 #if defined(__linux__) && defined(__x86_64__)
@@ -462,16 +472,20 @@ int main(int argc, char **argv) {
       "kernels/guarded numeric and ISA dispatch"_test = [&] {
         guard_and_numeric(pool, *avx2, worker_mxcsr);
       };
+
       "kernels/guarded probe and cancellation"_test = [&] {
         probes(scheduler);
       };
+
       "kernels/streaming dispatch"_test = [&] {
         streaming(scheduler, two_issuers);
       };
+
       return cfg<override>.run();
     }
   }
 #endif
   std::puts("native AVX2 placement unavailable; no ISA object executed");
+
   return 77;
 }

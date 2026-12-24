@@ -12,6 +12,7 @@
 #include <thread>
 
 namespace {
+
 using namespace boost::ut;
 using namespace sched_flow::cpu;
 using namespace admission;
@@ -98,6 +99,7 @@ void prepared_grant_projection() {
     expect(session.project_traffic(prepared, &scratch).has_value());
     expect(!scratch);
   }
+
   auto const first =
       scalar.account.try_issue_grant(0, normal, amount(7), at()).value();
   auto const second =
@@ -123,12 +125,14 @@ void prepared_grant_projection() {
            scalar.account.try_assess(left.item, 0, now, ready));
   };
   compare(true, true);
+
   for (auto *account : {&scalar.account, &batch.account})
     expect(account->try_reconfigure(reduced, at(scale)) ==
            std::unexpected(error::drain_required));
   compare(false, true);
   const auto release = [](ledger &account, grants::token grant) {
     auto const report = account.try_prepare_grant_report(grant, true).value();
+
     expect(account.try_settle_grant(report, at(scale)) ==
            grants::settlement::applied);
   };
@@ -156,8 +160,11 @@ void sparse_holder_projection() {
   auto first =
       account.try_issue_grant(first_core, normal, amount(8), at()).value();
   expect(!empty.grant_funds(charge, first));
+
   auto one = account.try_project_traffic(at()).value();
+
   expect(one.grant_funds(charge, first));
+
   auto last =
       account.try_issue_grant(last_core, normal, amount(8), at()).value();
   expect(!one.grant_funds(charge, last));
@@ -174,7 +181,9 @@ void sparse_holder_projection() {
       account.try_commit(delegate.item, last_core, at(), ready, last).status ==
       status::committed);
   expect(account.try_settle(delegate.item) == status::settled);
+
   const auto partial = account.try_prepare_grant_report(last, false).value();
+
   expect(account.try_settle_grant(partial, at()) ==
          grants::settlement::applied);
   auto stopping = account.try_prepare_grant_report(first, true).value();
@@ -202,8 +211,10 @@ void sparse_holder_projection() {
   rebuild();
   expect(scratch.has_value() && !view.grant_funds(charge, reused));
   expect(view.assess(central).status == status::grant_return);
+
   for (auto grant : {reused, last}) {
     auto release = account.try_prepare_grant_report(grant, true).value();
+
     expect(account.try_settle_grant(release, at()) ==
            grants::settlement::applied);
   }
@@ -232,6 +243,7 @@ void no_retroactive_refill() {
   expect(account.try_commit(item, 0, at(), ready, grant).status ==
          status::inactive);
   expect(account.try_settle(item) == status::settled);
+
   auto const report = account.try_prepare_grant_report(grant, false).value();
   auto const late = 9 * scale;
   expect(account.try_settle_grant(report, at(late)) ==
@@ -239,14 +251,17 @@ void no_retroactive_refill() {
   expect(account.try_settle_grant(report, at(late)) ==
          grants::settlement::duplicate);
   auto const snapshot = account.try_snapshot(at(late), 0).value();
+
   expect(snapshot.root.balance == amount(2 * scale));
   expect(snapshot.root.outstanding == amount(5 * scale));
   expect(snapshot.classes[normal_index] == snapshot.root);
 
   auto const released = account.try_prepare_grant_report(grant, true).value();
+
   expect(account.try_settle_grant(released, at(late + scale)) ==
          grants::settlement::applied);
   auto const final = account.try_snapshot(at(late + scale), 0).value();
+
   expect(final.root.balance == amount(8 * scale));
   expect(final.root.outstanding == amount(0));
 }
@@ -279,6 +294,7 @@ void pending_shrink() {
   expect(account.try_settle(other.item) == status::settled);
 
   auto const report = account.try_prepare_grant_report(first, false).value();
+
   expect(account.try_reconfigure(target, at(scale)) ==
          std::unexpected(error::drain_required));
   expect(account.try_reconfigure(target, at(scale)) ==
@@ -310,8 +326,10 @@ void pending_shrink() {
   };
   auto read = [&](quantity seconds, paired_totals totals, bool pending) {
     auto const current = account.try_snapshot(at(seconds * scale), 0).value();
+
     expect(current.policy == (pending ? old : target));
     expect(current.pending == (pending ? std::optional{target} : std::nullopt));
+
     auto const compare = [](bucket_snapshot const &bucket,
                             bucket_totals expected) {
       expect(bucket.balance == amount(expected.balance * scale));
@@ -338,6 +356,7 @@ void pending_shrink() {
          std::unexpected(error::grant_blocked));
   read(100, {.root = {2, 6}, .normal = {2, 0}, .bulk = {0, 6}}, true);
   auto const final = account.try_prepare_grant_report(second, true).value();
+
   expect(final.spent == amount(2 * scale) && final.unused == amount(4 * scale));
   expect(account.try_settle_grant(final, at(100 * scale)) ==
          grants::settlement::applied);
@@ -379,6 +398,7 @@ void paired_refill_window_during_recall() {
   plan const mixed{normal, {1, 2, 0, 0}, {}};
   operation drain_critical(account, {critical, amount(4), {}});
   operation drain_normal(account, {normal, {4, 2, 0, 0}, {}});
+
   for (auto *item : {&drain_critical.item, &drain_normal.item}) {
     expect(account.try_commit(*item, 0, at(), ready).status ==
            status::committed);
@@ -400,6 +420,7 @@ void paired_refill_window_during_recall() {
   expect(account.try_assess(both.item, 0, at(scale), ready) ==
          decision{status::grant_return});
   auto projection = account.try_project_traffic(at(scale)).value();
+
   expect(projection.assess(mixed) == decision{status::grant_return});
   expect(projection.try_spend(critical_read));
   expect(projection.assess(mixed) ==
@@ -408,6 +429,7 @@ void paired_refill_window_during_recall() {
   expect(account.try_assess(both.item, 0, at(2 * scale), ready) ==
          decision{status::grant_return});
   auto const release = account.try_prepare_grant_report(grant, true).value();
+
   expect(account.try_settle_grant(release, at(2 * scale)) ==
          grants::settlement::applied);
   expect(account.try_assess(both.item, 0, at(2 * scale), ready) ==
@@ -464,8 +486,11 @@ void malformed_and_bounds() {
   expect(account.try_commit(valid.item, 0, at(), ready, grant).status ==
          status::committed);
   expect(account.try_settle(valid.item) == status::settled);
+
   auto const report = account.try_prepare_grant_report(grant, true).value();
+
   expect(report.unused == traffic{} && report.spent[0] == (cap - 2) * scale);
+
   auto bad = report;
   ++bad.sequence;
   expect(account.try_settle_grant(bad, at()) == invalid);
@@ -529,9 +554,11 @@ void reference_oracle() {
     seed ^= seed << 13U;
     seed ^= seed >> 7U;
     seed ^= seed << 17U;
+
     return seed;
   };
   quantity now{};
+
   for (int step = 0; step != 4096; ++step) {
     auto const elapsed = random() % 3;
     now += elapsed;
@@ -546,6 +573,7 @@ void reference_oracle() {
                                model.cap - model.outstanding);
     };
     refill(root);
+
     for (auto &model : services)
       refill(model);
     switch (random() % 7) {
@@ -631,9 +659,12 @@ void reference_oracle() {
     default:
       std::abort();
     }
+
     auto const actual = account.try_snapshot(time, i).value();
+
     expect(actual.root.balance == amount(root.balance * scale));
     expect(actual.root.outstanding == amount(root.outstanding * scale));
+
     for (std::size_t j = 0; j != services.size(); ++j) {
       auto const &actual_class =
           actual.classes[static_cast<std::size_t>(classes[j])];
@@ -642,6 +673,7 @@ void reference_oracle() {
              amount(services[j].outstanding * scale));
     }
   }
+
   for (auto &holder : holders) {
     if (holder.pending)
       expect(account.try_settle_grant(*holder.pending, at(now * scale)) ==
@@ -671,12 +703,14 @@ void concurrent_recall_and_report() {
     decision spent{status::contended};
     std::thread worker([&] {
       start.arrive_and_wait();
+
       while (spent.status == status::contended) {
         spent = account.try_commit(item.item, 0, time, ready, grant);
         std::this_thread::yield();
       }
     });
     start.arrive_and_wait();
+
     while (true) {
       auto result = account.try_recall_grants();
       if (result)
@@ -690,11 +724,14 @@ void concurrent_recall_and_report() {
     if (spent.status == status::committed)
       expect(account.try_settle(item.item) == status::settled);
     auto const report = account.try_prepare_grant_report(grant, true).value();
+
     expect(report.spent ==
            amount(spent.status == status::committed ? scale : 0));
     expect(report.spent[0] + report.unused[0] == scale);
+
     auto apply = [&] {
       start.arrive_and_wait();
+
       for (auto result = account.try_settle_grant(report, time);;
            result = account.try_settle_grant(report, time)) {
         if (result != contended)
@@ -709,6 +746,7 @@ void concurrent_recall_and_report() {
     expect((here == applied && remote == duplicate) ||
            (here == duplicate && remote == applied));
     auto const after = account.try_snapshot(time, 0).value();
+
     expect(after.root.outstanding == traffic{});
     expect(after.root == after.classes[normal_index]);
     expect(after.root.balance == amount(2 * scale - report.spent[0]));
@@ -721,18 +759,25 @@ int main(int argc, char **argv) {
     return 1;
   if (std::string_view{argv[1]} == "model") {
     "core permit reduction"_test = core_permit_reduction;
+
     "prepared grant projection"_test = prepared_grant_projection;
+
     "sparse holder projection"_test = sparse_holder_projection;
+
     "no retroactive refill"_test = no_retroactive_refill;
+
     "pending shrink"_test = pending_shrink;
+
     "paired refill window during recall"_test =
         paired_refill_window_during_recall;
     "malformed grants and bounds"_test = malformed_and_bounds;
+
     "reference oracle"_test = reference_oracle;
   } else if (std::string_view{argv[1]} == "races") {
     "concurrent recall and report"_test = concurrent_recall_and_report;
   } else {
     return 1;
   }
+
   return cfg<override>.run();
 }
