@@ -251,6 +251,9 @@ std::vector<case_result> run_case(std::string_view id, std::uint64_t seed) {
   if (id == cpu_case || id == ves_case || id == parallel_case) {
     return run_cpu_case(id, seed);
   }
+  if (id == file_case || id == tcp_case) {
+    return run_io_case(id, seed);
+  }
 
   throw std::runtime_error("unknown case: " + std::string(id));
 }

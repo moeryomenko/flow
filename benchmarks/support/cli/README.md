@@ -65,7 +65,7 @@ use a fresh directory for each run, comparison, report or profile.
 ## Workloads
 
 The default `smoke` suite runs the queue and scheduler cases. Use
-`--suite core` for all registered cases or `--case NAME` for a single case.
+`--suite core` for all eight cases or `--case NAME` for a single case.
 
 | Case | Engine | One operation |
 | --- | --- | --- |
@@ -75,10 +75,14 @@ The default `smoke` suite runs the queue and scheduler cases. Use
 | `cpu/task_submit` | Google Benchmark | Submit and complete one task on a fixed pool |
 | `ves/affine_f32` | Google Benchmark | Dispatch a registered affine kernel over 1024 floats |
 | `parallel/task_submit` | Google Benchmark | Complete one task per iteration with two concurrent drivers and two workers |
+| `io/file_roundtrip` | nanobench | Write and read 4096 bytes in a memory-backed file |
+| `tcp/loopback_send` | nanobench | Send and receive 4096 bytes over a loopback connection |
 
-The vector case requires a certified pinned vector worker. Unsupported
-vector capability produces an unavailable row with a reason in the core
-suite. Explicitly requesting an unavailable case exits with code 2.
-
-Only raw child records contain engine repetitions and epoch populations.
-The parent records process medians.
+The vector case requires a certified pinned vector worker. File and TCP use
+the optional Linux provider. For the tested provider build, add
+`-DSCHED_FLOW_BUILD_URING=ON -DSCHED_FLOW_LIBURING_VERSION=2.15` to the
+configure command. A missing provider or unsupported vector capability
+produces an unavailable row with a reason in the core suite. Explicitly
+requesting an unavailable case exits with code 2. A failed operation or
+incorrect result stops the run. Only raw child records contain engine
+repetitions and epoch populations. The parent records process medians.

@@ -248,6 +248,13 @@ int main(int argc, char **argv) {
         test.invoke({"run", "--processes", "0", "--out", output.string()}), 2));
   };
 
+  "CLI lists both I/O cases"_test = [executable] {
+    fixture test(executable, "io-list");
+    expect(eq(test.invoke({"list"}), 0));
+    const auto list = bytes(test.directory / "1.out");
+    expect(list.contains("io/file_roundtrip\tnanobench\n"));
+    expect(list.contains("tcp/loopback_send\tnanobench\n"));
+  };
   "baseline is immutable and comparison has the declared exit codes"_test =
       [executable] {
         fixture test(executable, "compare");
