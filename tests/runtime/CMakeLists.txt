@@ -52,7 +52,9 @@ set_target_properties(flow-smt-replay PROPERTIES
 target_compile_options(flow-smt-replay PRIVATE -Wall -Wextra -Wpedantic)
 
 add_executable(flow-prefetch-test adaptive_prefetch.cpp)
+find_path(flow_prefetch_ut_include boost/ut.hpp HINTS "${FLOW_UT_INCLUDE}" REQUIRED)
 target_link_libraries(flow-prefetch-test PRIVATE flow::runtime)
+target_include_directories(flow-prefetch-test SYSTEM PRIVATE "${flow_prefetch_ut_include}")
 target_include_directories(flow-prefetch-test PRIVATE
   "${PROJECT_SOURCE_DIR}/src/runtime")
 set_target_properties(flow-prefetch-test PROPERTIES
