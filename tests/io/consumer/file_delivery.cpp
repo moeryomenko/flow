@@ -1,3 +1,5 @@
+#include "temporary-file.hpp"
+
 #include <flow/ext/handoff.hpp>
 #include <flow/files.hpp>
 #include <flow/hosted.hpp>
@@ -85,7 +87,7 @@ private:
 void compare_delivery(context &owner, auto transfer, bool reject) {
   const auto close_stream = [](std::FILE *stream) { std::fclose(stream); };
   const std::unique_ptr<std::FILE, decltype(close_stream)> temporary{
-      std::tmpfile(), close_stream};
+      temporary_file(), close_stream};
   check(temporary != nullptr, "could not create disposable regular file");
   const int reader = ::fileno(temporary.get());
   const int writer = ::fcntl(reader, F_DUPFD_CLOEXEC, 0);

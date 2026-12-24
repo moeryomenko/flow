@@ -1,3 +1,4 @@
+#include "consumer/temporary-file.hpp"
 #include "native.hpp"
 #include <flow/memory/resource.hpp>
 
@@ -1182,7 +1183,7 @@ void clone_access_retirement(registration_table &source, fixed_buffer original,
                              fixed_buffer copied,
                              sched_flow::memory::buffer_lease const &lease) {
   const auto close = [](std::FILE *file) { std::fclose(file); };
-  std::unique_ptr<std::FILE, decltype(close)> fixture{std::tmpfile(), close};
+  std::unique_ptr<std::FILE, decltype(close)> fixture{temporary_file(), close};
   check(fixture != nullptr, "could not create access-retirement fixture");
   const native_descriptor fd{::fileno(fixture.get()),
                              descriptor_kind::ordinary};

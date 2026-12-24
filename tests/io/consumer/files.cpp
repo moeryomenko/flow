@@ -1,3 +1,5 @@
+#include "temporary-file.hpp"
+
 #include <flow/files.hpp>
 #include <flow/linux_uring.hpp>
 
@@ -184,7 +186,7 @@ void fixed_consumer(char const *release, char const *build) {
         "installed startup ignored fixed retirement CQ accounting");
 
   auto attach = [&] {
-    auto *tmp = std::tmpfile();
+    auto *tmp = temporary_file();
     check(tmp, "could not create process-owned fixed file");
     const int fd = ::fcntl(::fileno(tmp), F_DUPFD_CLOEXEC, 0);
     check(std::fclose(tmp) == 0 && fd >= 0, "could not own fixed fixture");
@@ -333,7 +335,7 @@ void clone_consumer(char const *release, char const *build, bool source_first) {
             !chained && chained.error() == std::errc::operation_not_supported,
         "shared registration bound was not enforced");
 
-  auto *tmp = std::tmpfile();
+  auto *tmp = temporary_file();
   check(tmp, "could not create process-owned clone file");
   const auto first_fd = ::fcntl(::fileno(tmp), F_DUPFD_CLOEXEC, 0);
   const auto second_fd = ::fcntl(::fileno(tmp), F_DUPFD_CLOEXEC, 0);
@@ -586,7 +588,7 @@ int main(int argc, char **argv) {
   check(::close(pipe_fds.front()) == 0 && ::close(pipe_fds.back()) == 0,
         "could not close pipe descriptors");
 
-  auto *temporary = std::tmpfile();
+  auto *temporary = temporary_file();
   check(temporary != nullptr, "could not create process-owned temporary file");
   const auto fd = ::fcntl(::fileno(temporary), F_DUPFD_CLOEXEC, 0);
   check(std::fclose(temporary) == 0 && fd >= 0, "could not own temporary file");
@@ -611,7 +613,7 @@ int main(int argc, char **argv) {
           "FILE close completed before descriptor retirement");
   }
 
-  auto *second = std::tmpfile();
+  auto *second = temporary_file();
   check(second != nullptr, "could not make second temporary file");
   const auto dropped = ::fcntl(::fileno(second), F_DUPFD_CLOEXEC, 0);
   check(std::fclose(second) == 0 && dropped >= 0, "could not own second file");
