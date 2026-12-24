@@ -21,8 +21,8 @@ usable evidence for subsequent CPU comparisons. See [the archived local results]
 | Expected effect | Quantify where the VES path spends additional CPU per operation |
 | Correctness invariants | Preserve affine outputs, SIMD tail correctness, lease lifetime, and one receiver completion per accepted dispatch |
 | Potential regressions | Changed geometry may affect cache behavior, fairness and completion latency |
-| Required experiments | Matched TS and VES kernel baseline, segment-size sweep, counter-disabled paired comparison, and independent diagnostic recordings |
-| Acceptance criteria | Explain the CPU-cost difference with aligned measurements before evaluating any runtime change. Retain the frozen throughput and CPU-cost gates. |
+| Possible measurements | Matched TS and VES kernel baseline, segment-size sweep, counter-disabled paired comparison, and independent diagnostic recordings |
+| Analysis | Compare CPU time per completion and the profile of the same workload before and after the change. |
 | Fallback strategy | Retain existing fixed policies and registered kernel behavior |
 | Implementation status | Attribution pending |
 | Evidence status | Comparison `FAIL`, attribution `INCONCLUSIVE` |
@@ -40,8 +40,8 @@ usable evidence for subsequent CPU comparisons. See [the archived local results]
 | Expected effect | Estimate which workload pairs benefit from physical-core-first placement and quantify the CPU capacity cost of that choice. |
 | Correctness invariants | Preserve operation identity, core permits, completion accounting, and the per-class retirement and latency guards. |
 | Potential regressions | Additional cores can increase power and shared-cache pressure. Another class may see reduced capacity or higher tail latency. |
-| Required experiments | Same pinned geometry with counter diagnostics, held-out policy blocks, and matched open-loop load and deadlines. |
-| Acceptance criteria | Explain the measured interference and demonstrate a policy improvement that meets per-class guardrails across the frozen family. |
+| Possible measurements | Same pinned geometry with counter diagnostics, held-out policy blocks, and matched open-loop load and deadlines. |
+| Analysis | Examine changes in interference, per-class latency and throughput. |
 | Fallback strategy | Retain existing fixed policies. |
 | Implementation status | Attribution pending |
 | Evidence status | Sibling placement `FAIL`, separate-core aggregate `INCONCLUSIVE` |
@@ -59,8 +59,8 @@ usable evidence for subsequent CPU comparisons. See [the archived local results]
 | Expected effect | Reduce shared-resource serialization where worker ownership is valid |
 | Correctness invariants | Preserve allocation origin, alignment, fallback semantics, cross-thread frees, and resource lifetime |
 | Potential regressions | Higher retained memory, remote return backlog, and handoff costs |
-| Required experiments | Single- and multi-worker local reference comparisons, remote returns, pressure and integrated service |
-| Acceptance criteria | Explain the observed scaling difference and satisfy existing throughput, fairness, and retention gates on held-out workloads |
+| Possible measurements | Single- and multi-worker local reference comparisons, remote returns, pressure and integrated service |
+| Analysis | Compare scaling, fairness and retention using the same workload. |
 | Fallback strategy | Retain the shared resource and existing binding policy |
 | Implementation status | Attribution pending |
 | Evidence status | Matched fixture throughput difference observed. Lock attribution pending |
@@ -78,8 +78,8 @@ usable evidence for subsequent CPU comparisons. See [the archived local results]
 | Expected effect | Lower confirmed per-return cost without increasing oldest queue age |
 | Correctness invariants | Preserve producer/owner synchronization, payload lifetime, bounded retention, and successor retirement accounting |
 | Potential regressions | Larger retained queues, delayed reuse, and per-owner starvation |
-| Required experiments | Continuous and bursty fan-in/fan-out, sibling and cross-core placement, worker retirement, and mixed-service load |
-| Acceptance criteria | Matched useful work, bounded backlog and age, and independent improvement without per-class regression |
+| Possible measurements | Continuous and bursty fan-in/fan-out, sibling and cross-core placement, worker retirement, and mixed-service load |
+| Analysis | Compare useful work, backlog and age for each class. |
 | Fallback strategy | Keep existing queue publication and owner collection behavior |
 | Implementation status | Attribution pending |
 | Evidence status | Sibling contrast `FAIL`; separate-core contrast `INCONCLUSIVE` |

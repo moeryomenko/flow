@@ -13,8 +13,7 @@ and source-private native development fixtures.
 
 ## Inventory and coverage
 
-“Development” denotes runnable code or replay infrastructure. It carries
-no release qualification by itself.
+“Development” denotes runnable code or replay infrastructure.
 
 The tracked benchmark inventory was enumerated across every directory.
 The complete path list is retained locally under
@@ -39,11 +38,6 @@ The complete path list is retained locally under
   `perf record`, IBS, scheduler traces, optional eBPF artifact intake,
   and reusable process/cgroup/PSI snapshots. Existing successor SMT
   scheduler-event evidence readers can consume eligible raw traces.
-- **PERF-017.** Reuse adapter identity, workload ledgers, paired scorer,
-  successor receipts and custody interfaces. Bind capabilities and
-  telemetry through a versioned research extension or sidecar. Assign
-  explicit mode and qualification status. A diagnostic capture does
-  not enter the release scorer by default. Keep calibration and
-  evaluation membership disjoint and thresholds frozen before results.
-  Use an OS-locked, host-shared lease outside per-worktree paths. Record
-  same-host namespace and lock visibility before claiming isolation.
+- **PERF-017.** The investigation used paired workload records and
+  separate diagnostic captures. The [historical results](archive/research-results.md)
+  describe these comparisons.

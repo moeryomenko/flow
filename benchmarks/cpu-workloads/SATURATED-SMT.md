@@ -4,7 +4,7 @@
 > longer current procedures. See the [benchmark guide](../README.md) for current use.
 
 Base: a426991e1b0dce319d805b58f6fee991a2b373ae.
-This additive proposal does not change release preflight, existing receipts, or product code. The statistics tool consumes future integrated runner receipts; it is not itself a runtime benchmark or a receipt authenticator.
+These notes describe the original SMT workload and its diagnostic captures.
 
 ## Runner contract (implementation pending)
 Use the existing smt.cpp runtime ownership and publication path as the integration point. Add a separate source-tree-only target. Preallocate bounded slots, use generation IDs, and recycle a slot only after terminal callback and runtime reference retirement are established. A busy publication is not accepted. Never block a worker waiting for another task. Coordinator refills to 8–32 ready tasks per active worker; measure queue starvation per core and class. Use 10 s warmup, 30–120 s measurement, then bounded drain. Count useful units completed in the measurement interval; separately record carry-in/out and all accepted outcomes. Verify every output and reject duplicate IDs. Record actual permit occupancy, overlap, CPU residency and queue depths; no inference from configured limits alone.
@@ -16,11 +16,12 @@ Fixed1 and fixed2 must enforce actual per-core limits. Adaptive must use the rea
 ## Statistics
 Randomize three-arm order within each independent block; use fresh processes, same workload seed and config, thermal stabilization, at least 20 blocks per scenario. Pilot separately. Use paired log throughput ratios and bootstrap whole blocks, not individual tasks. The supplied script computes exploratory pointwise 95% intervals only. For confirmatory comparisons preregister primary scenarios and apply Holm correction or simultaneous intervals. Report per-class p50/p95/p99/p99.9, starvation, rejected and unfinished work, cycles/instructions, cache misses, context switches, migrations, frequency and temperature. PMU unsupported is not zero; modeled bytes are not measured DRAM traffic. Use a separate open-loop latency test to avoid coordinated omission. Record boot ID, binary digest, topology, kernel, compiler, BIOS, memory speed and background load.
 
-## Proposed acceptance (not release criteria)
-Zero incorrect/duplicate/lost outcomes; all accepted work retires; no permit violations; queue nonempty >=99% of measurement per active core/class; no trace loss; no unexpected CPU placement. Adaptive must exercise both permit states in phase-switch. Compare against both fixed arms; require lower confidence bound >=0.97 against each on primary scenarios, and >=1.05 against fixed1 in preregistered SMT-beneficial cases. Per-class p99 upper ratio <=1.10 versus selected fixed reference, with open-loop matched offered rate; no starvation. Fail or mark inconclusive when intervals cross thresholds. No automatic release promotion. Keep existing manifest, preflight and release cohorts unchanged. Run existing release checks unchanged after applying any future integration.
+## Correctness
 
-## Receipt input for exploratory analyzer
-JSONL, one object per arm: scenario, block, policy (fixed1/fixed2/adaptive), config_digest (same within block, excluding policy), status (valid), queue_nonempty_fraction (minimum across required queues), trace_loss, errors, seconds, completed_units. Runner must independently audit all invariants before setting valid. Mixed units must use a preregistered normalization; retain raw per-class counts. Analyzer does not validate latency, placement, provenance or release readiness.
+Every accepted operation must retire once with a correct outcome. Check
+permit limits and worker placement. Record trace loss and queue starvation
+when interpreting the workload. For current work, use the
+[local comparison workflow](../README.md).
 
 ## Integrated development runner
 
@@ -183,17 +184,11 @@ word per selected cache line up to the configured budget. Reported
 modeled bytes cover warm-up and measurement and are not DRAM bandwidth.
 The eight-core shared-coordinator case does not offer this mode.
 
-## Development evidence limits
+## Interpreting measurements
 
-The runner and audit retain smoke or unqualified status. Calibration
-and a complete three-arm held-out cohort remain necessary
-for the proposed confirmatory suite. Adaptive mixed work also requires
-calibrated normalization. The analyzer
-requires 20 complete matched blocks per scenario and uses 10,000 seeded
-whole-block draws. Its exploratory output includes pointwise and
-Bonferroni-adjusted bootstrap intervals across the submitted family.
-A confirmatory interpretation requires independent evidence for every
-trial and a family declared before collecting the held-out runs.
+Compare observations from matching workloads and placements. Use the
+offered-load variants to examine missed deadlines and work still pending
+at the cutoff. Record the availability of the hardware counters used.
 
 ## Prospective deadline endpoints
 
@@ -243,7 +238,7 @@ Other results are inconclusive. The adaptive versus fixed1 all-offer
 p99 contrast uses the preregistered 1.10 ratio limit. Treat p99 and
 deadline misses as separate endpoints. This opt-in analysis applies to
 prospective comparisons. The output remains exploratory,
-development-only, and carries a null release score.
+a development observation.
 
 The optional final argument `successor-v1`, after the background rate, selects
 a versioned development open-loop block with a 4 ms offer deadline. It
@@ -333,7 +328,7 @@ compares per-class completion throughput and p99 with its same-core
 isolated reference. Fewer than 1,000 latency samples leave p99 unresolved.
 Aggregate throughput, per-class results, the prespecified retirement
 gap budget, and Jain fairness over the per-class isolation ratios are
-reported together. Policy scoring remains in the existing release tools.
+reported together.
 
 ### Matched permit policy comparisons
 
