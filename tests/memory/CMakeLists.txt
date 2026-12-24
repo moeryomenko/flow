@@ -79,6 +79,7 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
 endif()
 
 add_executable(flow-slab-test slab.cpp)
+target_include_directories(flow-slab-test SYSTEM PRIVATE "${BOOST_UT_INCLUDE_DIR}")
 target_compile_features(flow-slab-test PRIVATE cxx_std_23)
 target_link_libraries(flow-slab-test PRIVATE Threads::Threads)
 set_target_properties(flow-slab-test PROPERTIES CXX_EXTENSIONS OFF CXX_SCAN_FOR_MODULES OFF COMPILE_WARNING_AS_ERROR ON)

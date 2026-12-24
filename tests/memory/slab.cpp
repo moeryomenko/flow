@@ -2,16 +2,18 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <boost/ut.hpp>
 #include <cstdlib>
 #include <limits>
 #include <thread>
 
 namespace m = sched_flow::memory::detail;
 void check(bool value) {
+  boost::ut::expect(value);
   if (!value)
     std::abort();
 }
-int main() {
+void classes() {
   for (std::size_t n = 1; n <= 4096; ++n) {
     auto c = m::slab_class_for(n, 1);
 
@@ -54,7 +56,9 @@ int main() {
             c->index == static_cast<std::size_t>(expected - sizes.begin()));
     }
   }
+}
 
+void directory_lifecycle() {
   alignas(m::slab_directory::segment_size)
       std::array<std::byte, 4 * m::slab_directory::segment_size>
           data{};
@@ -111,4 +115,13 @@ int main() {
   check(!directory.lookup(data.data() + data.size()).get());
   check(directory.erase(data.data(), 2 * m::slab_directory::segment_size,
                         &second));
+}
+
+int main(int argc, const char **argv) {
+  using namespace boost::ut;
+  [[maybe_unused]] suite slab = [] {
+    "slab/class and alignment selection"_test = classes;
+    "slab/directory lifetime and retirement"_test = directory_lifecycle;
+  };
+  return cfg<override>.run({.argc = argc, .argv = argv});
 }
