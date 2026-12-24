@@ -266,7 +266,7 @@ foreach(example IN ITEMS pipe scheduling)
   set_tests_properties("consumer-${example}" PROPERTIES TIMEOUT 20)
 endforeach()
 
-add_executable(consumer-hosted hosted-tests.cpp)
+add_executable(consumer-hosted hosted-consumer.cpp hosted-scenarios.cpp)
 set_target_properties(consumer-hosted PROPERTIES CXX_EXTENSIONS OFF CXX_SCAN_FOR_MODULES OFF)
 target_link_libraries(consumer-hosted PRIVATE flow::core)
 add_test(NAME consumer.hosted COMMAND consumer-hosted)

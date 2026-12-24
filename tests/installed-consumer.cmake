@@ -25,9 +25,11 @@ file(COPY "${consumer_source}" DESTINATION "${work_dir}")
 cmake_path(GET consumer_source FILENAME consumer_directory)
 if(DEFINED hosted_test_source AND DEFINED hosted_example_source)
   cmake_path(GET hosted_example_source PARENT_PATH example_dir)
+  cmake_path(GET hosted_test_source PARENT_PATH hosted_test_dir)
   file(COPY "${example_dir}/pipe.cpp" "${example_dir}/scheduling.cpp"
+    "${hosted_test_dir}/hosted-scenarios.hpp" "${hosted_test_dir}/hosted-consumer.cpp"
     DESTINATION "${work_dir}/consumer")
-  file(COPY_FILE "${hosted_test_source}" "${work_dir}/consumer/hosted-tests.cpp")
+  file(COPY_FILE "${hosted_test_source}" "${work_dir}/consumer/hosted-scenarios.cpp")
   file(COPY_FILE "${hosted_example_source}" "${work_dir}/consumer/hosted-example.cpp")
 endif()
 

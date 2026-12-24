@@ -1,13 +1,10 @@
-#include <boost/ut.hpp>
-
+#include "hosted-scenarios.hpp"
 #include "test-latch.hpp"
 #include <flow/hosted.hpp>
 
 #include <array>
 #include <chrono>
-#include <cstdlib>
 #include <exception>
-#include <iostream>
 #include <memory>
 #include <new>
 #include <thread>
@@ -17,8 +14,8 @@
 namespace ex = sched_flow::native_detail;
 using namespace std::chrono_literals;
 
+namespace sched_flow_test::hosted {
 namespace {
-using namespace boost::ut;
 
 struct receiver {
   using receiver_concept = ex::receiver_t;
@@ -68,8 +65,8 @@ template <class Scheduler> void check_scheduler(Scheduler schedule_on) {
 
   static_assert(std::is_nothrow_swappable_v<Scheduler>);
 
-  expect(ex::get_completion_scheduler<ex::set_value_t>(
-             ex::get_env(ex::schedule(schedule_on))) == schedule_on);
+  observe(ex::get_completion_scheduler<ex::set_value_t>(
+              ex::get_env(ex::schedule(schedule_on))) == schedule_on);
 }
 
 template <class Sender, int Expected, class Drive>
@@ -91,9 +88,11 @@ void check_self_destruction(Sender offer, Drive drive,
                       }}));
   ex::start(*state);
   drive();
-  expect(state == nullptr) << fatal;
-  expect(eq(result, Expected));
+  require(state == nullptr);
+  observe_result(result, Expected);
 }
+
+} // namespace
 
 void inline_completes_in_start() {
   const ex::inline_scheduler scheduler;
@@ -119,7 +118,7 @@ void manual_limits_and_clock() {
 
   const auto scheduler = context.get_scheduler();
   check_scheduler(scheduler);
-  expect(scheduler != other.get_scheduler());
+  observe(scheduler != other.get_scheduler());
 
   const auto epoch = context.now();
 
@@ -147,35 +146,35 @@ void manual_limits_and_clock() {
   ex::start(absolute_work);
 
   const auto ran_without_budget = context.run_some(0);
-  expect(eq(ran_without_budget, 0U));
-  expect(eq(first, 0));
-  expect(eq(second, 0));
+  observe_count(ran_without_budget, 0);
+  observe_result(first, 0);
+  observe_result(second, 0);
   const auto ran_one = context.run_some(1);
-  expect(eq(ran_one, 1U));
-  expect(eq(first, 1));
-  expect(eq(second, 0));
+  observe_count(ran_one, 1);
+  observe_result(first, 1);
+  observe_result(second, 0);
   const auto ran_second = context.run_one();
-  expect(ran_second);
-  expect(eq(second, 1));
+  observe(ran_second);
+  observe_result(second, 1);
   context.run_until_idle();
-  expect(context.now() == epoch);
-  expect(eq(absolute, 0));
+  observe(context.now() == epoch);
+  observe_result(absolute, 0);
   const auto moved_to_first_tick = context.advance_by(1ms);
-  expect(moved_to_first_tick);
+  observe(moved_to_first_tick);
 
   ex::start(relative_work);
 
   const auto moved_to_absolute_deadline = context.advance_to(epoch + 2ms);
-  expect(moved_to_absolute_deadline);
+  observe(moved_to_absolute_deadline);
 
-  expect(eq(absolute, 0));
-  expect(eq(relative, 0));
+  observe_result(absolute, 0);
+  observe_result(relative, 0);
   const auto ran_absolute = context.run_some(5);
-  expect(eq(ran_absolute, 1U));
-  expect(eq(absolute, 1));
-  expect(eq(relative, 0));
+  observe_count(ran_absolute, 1);
+  observe_result(absolute, 1);
+  observe_result(relative, 0);
   const auto moved_to_relative_deadline = context.advance_by(1ms);
-  expect(moved_to_relative_deadline);
+  observe(moved_to_relative_deadline);
 
   auto past_work = ex::connect(scheduler.schedule_at(epoch), receiver{&past});
   auto nonpositive_work =
@@ -186,14 +185,14 @@ void manual_limits_and_clock() {
 
   context.run_until_idle();
 
-  expect(eq(relative, 1));
-  expect(eq(past, 1));
-  expect(eq(nonpositive, 1));
+  observe_result(relative, 1);
+  observe_result(past, 1);
+  observe_result(nonpositive, 1);
   const auto accepted_negative_duration = context.advance_by(-1ms);
-  expect(!accepted_negative_duration);
+  observe(!accepted_negative_duration);
   const auto accepted_past_epoch = context.advance_to(epoch);
-  expect(!accepted_past_epoch);
-  expect(context.now() == epoch + 3ms);
+  observe(!accepted_past_epoch);
+  observe(context.now() == epoch + 3ms);
 }
 
 void manual_closes_and_reports_overflow() {
@@ -202,23 +201,23 @@ void manual_closes_and_reports_overflow() {
 
   const auto excessive = std::chrono::hours::max();
   const auto accepted_excessive_duration = context.advance_by(excessive);
-  expect(!accepted_excessive_duration);
+  observe(!accepted_excessive_duration);
   check_self_destruction<decltype(scheduler.schedule_after(excessive)), -2>(
       scheduler.schedule_after(excessive), [] {});
 
   const auto deadline = decltype(context)::time_point::max();
   const auto moved_to_latest_deadline = context.advance_to(deadline);
-  expect(moved_to_latest_deadline);
+  observe(moved_to_latest_deadline);
   const auto advanced_past_latest_deadline = context.advance_by(1ms);
-  expect(!advanced_past_latest_deadline);
-  expect(context.now() == deadline);
+  observe(!advanced_past_latest_deadline);
+  observe(context.now() == deadline);
 
   check_self_destruction<decltype(scheduler.schedule_after(1ms)), -2>(
       scheduler.schedule_after(1ms), [] {});
   check_self_destruction<decltype(scheduler.schedule_at(deadline)), 1>(
       scheduler.schedule_at(deadline), [&] {
         const auto ran = context.run_one();
-        expect(ran);
+        observe(ran);
       });
 
   sched_flow::inplace_stop_source source;
@@ -232,17 +231,17 @@ void manual_closes_and_reports_overflow() {
   context.finish();
 
   const auto requested_stop = source.request_stop();
-  expect(requested_stop);
-  expect(eq(result, 0));
+  observe(requested_stop);
+  observe_result(result, 0);
   const auto delivered_stop = context.run_one();
-  expect(delivered_stop);
-  expect(eq(result, -1));
+  observe(delivered_stop);
+  observe_result(result, -1);
 
   check_self_destruction<decltype(ex::schedule(scheduler)), -1>(
       ex::schedule(scheduler), [] {});
 
   const auto ran_after_close = context.run_one();
-  expect(!ran_after_close);
+  observe(!ran_after_close);
 }
 
 void manual_limits_reentrant_work_and_drains_accepted_timers() {
@@ -262,9 +261,9 @@ void manual_limits_reentrant_work_and_drains_accepted_timers() {
   ex::start(parent);
 
   const auto ran_parent = context.run_some(1);
-  expect(eq(ran_parent, 1U));
-  expect(eq(parent_result, 1));
-  expect(eq(child_result, 0));
+  observe_count(ran_parent, 1);
+  observe_result(parent_result, 1);
+  observe_result(child_result, 0);
 
   int first = 0;
 
@@ -280,19 +279,19 @@ void manual_limits_reentrant_work_and_drains_accepted_timers() {
   context.finish();
   context.run_until_idle();
 
-  expect(eq(child_result, 1));
-  expect(eq(first, 0));
-  expect(eq(second, 0));
+  observe_result(child_result, 1);
+  observe_result(first, 0);
+  observe_result(second, 0);
 
   const auto reached_timer_deadline = context.advance_by(1ms);
-  expect(reached_timer_deadline);
+  observe(reached_timer_deadline);
   const auto ran_first_timer = context.run_one();
-  expect(ran_first_timer);
-  expect(eq(first, 1));
-  expect(eq(second, 0));
+  observe(ran_first_timer);
+  observe_result(first, 1);
+  observe_result(second, 0);
   const auto ran_second_timer = context.run_one();
-  expect(ran_second_timer);
-  expect(eq(second, 1));
+  observe(ran_second_timer);
+  observe_result(second, 1);
 }
 
 void loop_finishes_before_run_and_drains_reentrant_work() {
@@ -305,7 +304,7 @@ void loop_finishes_before_run_and_drains_reentrant_work() {
 
   check_scheduler(loop.get_static_scheduler());
 
-  expect(scheduler != other.get_scheduler());
+  observe(scheduler != other.get_scheduler());
   const auto offer = ex::schedule(scheduler);
 
   static_assert(
@@ -330,11 +329,16 @@ void loop_finishes_before_run_and_drains_reentrant_work() {
                      throwing_capture &>);
 
   throwing_capture capture;
-  expect(throws<capture_failure>(
-      [&] { [[maybe_unused]] auto unstarted = ex::connect(offer, capture); }));
+  bool capture_failed = false;
+  try {
+    [[maybe_unused]] auto unstarted = ex::connect(offer, capture);
+  } catch (const capture_failure &) {
+    capture_failed = true;
+  }
+  observe(capture_failed);
 
-  expect(ex::get_completion_scheduler<ex::set_stopped_t>(ex::get_env(offer)) ==
-         scheduler);
+  observe(ex::get_completion_scheduler<ex::set_stopped_t>(ex::get_env(offer)) ==
+          scheduler);
 
   int child_result = 0;
 
@@ -356,20 +360,20 @@ void loop_finishes_before_run_and_drains_reentrant_work() {
   ex::start(cancelled);
 
   const auto requested_stop = source.request_stop();
-  expect(requested_stop);
+  observe(requested_stop);
 
   loop.finish();
   loop.finish();
 
-  expect(eq(running_result, 0));
-  expect(eq(cancelled_result, 0));
-  expect(eq(child_result, 0));
+  observe_result(running_result, 0);
+  observe_result(cancelled_result, 0);
+  observe_result(child_result, 0);
 
   loop.run();
 
-  expect(eq(running_result, 1));
-  expect(eq(cancelled_result, -1));
-  expect(eq(child_result, 1));
+  observe_result(running_result, 1);
+  observe_result(cancelled_result, -1);
+  observe_result(child_result, 1);
 }
 
 void loop_wakes_and_publishes_multiple_producers() {
@@ -443,12 +447,12 @@ void loop_wakes_and_publishes_multiple_producers() {
 
   driver.join();
 
-  expect(eq(observed_wakeup, 1));
+  observe_result(observed_wakeup, 1);
   for (const auto *batch : {&first, &second}) {
     for (const auto &work : *batch) {
-      expect(eq(work.result, 1));
-      expect(eq(work.observed_publication, 42));
-      expect(work.ran_on_driver);
+      observe_result(work.result, 1);
+      observe_result(work.observed_publication, 42);
+      observe(work.ran_on_driver);
     }
   }
 }
@@ -458,7 +462,7 @@ void loop_stopped_receiver_can_destroy_state() {
 
   sched_flow::inplace_stop_source source;
   const auto requested_stop = source.request_stop();
-  expect(requested_stop);
+  observe(requested_stop);
 
   const auto offer = ex::schedule(loop.get_scheduler());
   check_self_destruction<decltype(offer), -1>(
@@ -470,32 +474,12 @@ void loop_stopped_receiver_can_destroy_state() {
       source.get_token());
 }
 
-} // namespace
-
-int main() try {
-  "inline completes in start"_test = inline_completes_in_start;
-  "manual context limits work and controls its clock"_test =
-      manual_limits_and_clock;
-  "manual context closes and reports timer overflow"_test =
-      manual_closes_and_reports_overflow;
-  "manual context limits reentrant work and drains timers"_test =
-      manual_limits_reentrant_work_and_drains_accepted_timers;
-  "run loop drains reentrant work after finishing"_test =
-      loop_finishes_before_run_and_drains_reentrant_work;
-  "run loop wakes and publishes multiple producers"_test =
-      loop_wakes_and_publishes_multiple_producers;
-  "stopped receiver can destroy its operation"_test =
-      loop_stopped_receiver_can_destroy_state;
-  "static scheduler receiver can destroy its operation"_test = [] {
-    ex::run_loop loop;
-    const auto offer = ex::schedule(loop.get_static_scheduler());
-    check_self_destruction<decltype(offer), 1>(offer, [&] {
-      loop.finish();
-      loop.run();
-    });
-  };
-  return cfg<override>.run();
-} catch (const std::exception &error) {
-  std::cerr << "hosted test failed: " << error.what() << '\n';
-  return EXIT_FAILURE;
+void static_scheduler_receiver_can_destroy_state() {
+  ex::run_loop loop;
+  const auto offer = ex::schedule(loop.get_static_scheduler());
+  check_self_destruction<decltype(offer), 1>(offer, [&] {
+    loop.finish();
+    loop.run();
+  });
 }
+} // namespace sched_flow_test::hosted
