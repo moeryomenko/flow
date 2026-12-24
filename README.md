@@ -89,9 +89,9 @@ consumer builds. Each test invocation uses its own directory.
 If install, configure or build fails before CTest starts, the report records
 the reason and marks expected cases as unexecuted in `ctest-not-run.xml`.
 
-For a qualification run, select the expected test names before execution and
-audit the outer CTest report and its installed consumers together. For example,
-this run checks the core and its nested nonstandard-layout installation.
+To inspect a consumer build, select the relevant tests and read the outer
+CTest report alongside the child results. This example includes the
+nonstandard installation layout.
 
 ```sh
 build/gcc/tests/native-evidence/flow-ctest-evidence --build-dir build/gcc \
@@ -109,9 +109,10 @@ reports independently of the outer CTest exit code.
 
 ## Benchmarks and profiling
 
-The [benchmark guide](benchmarks/README.md) covers the optional Linux C++23
-CLI, raw measurements, baseline comparisons and linked Samply and Perfetto
-profiles. Enable `SCHED_FLOW_BUILD_BENCHMARKS` to build `flow-bench`.
+For development, measure the affected workload and capture a profile before
+and after each change. The [local workflow](benchmarks/README.md) shows how
+to compare both runs. Enable `SCHED_FLOW_BUILD_BENCHMARKS` to build the
+optional Linux `flow-bench` tool.
 
 ## Format C and C++ sources
 

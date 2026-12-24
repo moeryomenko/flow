@@ -3,6 +3,22 @@
 These rules apply throughout this repository. Keep changes scoped to the
 requested task and preserve unrelated work.
 
+## Development cycle
+
+Use the [local benchmark workflow](benchmarks/README.md) for every task.
+
+1. Before editing, run `flow-bench` on the starting revision and capture a
+   profile of the same workload. Use the affected cases or the default smoke
+   suite for general changes. Keep the timings and profiles under
+   `.agent/tasks/<BEAD_ID>/`.
+2. Make the smallest useful change. Run the relevant correctness tests and
+   check the affected build, package or documentation.
+3. Repeat the same cases and profiles with the same settings. Compare the
+   local runs with `flow-bench compare`. Report the change, uncertainty,
+   profile observations and any unavailable measurements in the task.
+   Keep profiling separate from timing. Use the starting revision as the
+   baseline. A performance difference is information for the developer.
+
 ## Project overview
 
 Flow is a C++23 scheduling library distributed as a CMake package. The
@@ -14,8 +30,7 @@ tree.
   changes and avoid incidental breakage.
 - Keep the library usable as a dependency: no consumer-specific code, no
   hidden or unpinned downloads, no build-tree paths in exported interfaces.
-- The project starts at version `0.1.0`. Pre-1.0 releases may change the API,
-  but every break must still be documented in the changelog.
+- Record user-visible changes and API breaks in the changelog.
 - Domain behavior (scheduling policy, ordering guarantees, performance
   contracts) belongs in `docs/` and the design spec. Do not infer missing
   behavior; record assumptions explicitly.
@@ -97,7 +112,7 @@ Do not use `git add .`, `git add -A`, destructive resets/cleanups, stashing,
 force pushes, or `git commit --no-verify`.
 
 - Never stage or commit `.agent/` or any of its contents, including task
-  evidence, logs and verdicts. These artifacts remain local-only.
+  measurements, profiles and logs. These artifacts remain local-only.
 - Keep `/.agent/`, `.opencode`, `plans` in the repository `.gitignore`. Do not bypass this rule
   with `git add --force`; inspect staged paths before every commit.
 
@@ -163,24 +178,12 @@ force pushes, or `git commit --no-verify`.
 - Document allocation, blocking, and exception behavior for any API used on
   a scheduling hot path.
 
-## Graph-based execution protocol
+## Task tracking
 
-Before planning or executing a substantial task, or launching any worker or
-verifier, read [the execution protocol](docs/agent-execution.md). Routine
-tasks can proceed directly when no delegation is needed.
-
-- Track work in Beads. If Beads is unavailable or uninitialized, report
-  BLOCKED. Installation, initialization, and hook changes require explicit
-  approval. Keep task state in Beads and local evidence under
-  `.agent/tasks/<BEAD_ID>/`.
-- For substantial tasks, create a root bead and bounded child beads with
-  acceptance checks and dependencies. Present the graph and obtain approval
-  before implementation.
-- Workers and fresh verifiers require separate builtin OpenCode worktrees
-  and sessions. If the required tools or isolation are unavailable, agree on
-  a safe alternative before launching any worker.
-- Record evidence and per-criterion verdicts in Beads. Close work only
-  after the applicable checks pass on the final deliverable.
+Use Beads for task state. Read the [execution protocol](docs/agent-execution.md)
+before substantial work or delegation. For substantial work, agree on the
+graph before implementation. Use separate worktrees and sessions for workers
+and verifiers. Record the checks and comparison on the task.
 
 ## CMake baseline and references
 
@@ -288,7 +291,7 @@ tasks can proceed directly when no delegation is needed.
   `consumer`), timeouts, and resource rules. Test presets must show failures
   and reject unexpectedly empty suites.
 
-## Testing and quality gates
+## Correctness tests
 
 - Every public behavior needs a unit test; composition across components
   needs an integration test; the installed package needs the consumer test.
