@@ -228,6 +228,11 @@ if(TARGET flow::linux_uring)
   add_executable(flow-net-receive-test receive_native.cpp)
   target_include_directories(
     flow-net-receive-test
+    SYSTEM
+    PRIVATE "${BOOST_UT_INCLUDE_DIR}"
+  )
+  target_include_directories(
+    flow-net-receive-test
     PRIVATE
     "${PROJECT_SOURCE_DIR}/src/io/uring"
     "${PROJECT_BINARY_DIR}/tests/uring-fixture"

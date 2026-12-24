@@ -1,6 +1,8 @@
 #include "baseline.hpp"
 #include "receive/requests.hpp"
 
+#include <boost/ut.hpp>
+
 #include <netinet/in.h>
 #include <sys/socket.h>
 #include <sys/utsname.h>
@@ -9,6 +11,7 @@
 #include <array>
 #include <cstdio>
 #include <cstdlib>
+#include <exception>
 #include <string_view>
 
 namespace {
@@ -20,11 +23,17 @@ constexpr unsigned buffer_more = receive::buffer_more;
 constexpr unsigned bid = 17;
 constexpr unsigned selected = buffer_flag | (bid << IORING_CQE_BUFFER_SHIFT);
 
-void check(bool condition, char const *message) {
+void hard_check(bool condition, char const *message) {
   if (!condition) {
     std::fprintf(stderr, "%s\n", message);
     std::abort();
   }
+}
+
+void check(bool condition, char const *message) {
+  boost::ut::expect(condition) << message;
+  if (!condition)
+    boost::ut::expect(boost::ut::fatal(false));
 }
 
 void model() {
@@ -61,6 +70,7 @@ void model() {
         "accepted invalid selection metadata");
 
   publication fragments;
+
   for (std::size_t i = 0; i <= receive::fragment_limit; ++i) {
     auto event = fragments.observe({selected | request_more | buffer_more, 1},
                                    bid, 8, true, true);
@@ -158,8 +168,8 @@ struct native_ring {
   }
 
   ~native_ring() {
-    check(io_uring_free_buf_ring(&ring, buffers, 1, 0) == 0,
-          "test buffer unregister failed");
+    hard_check(io_uring_free_buf_ring(&ring, buffers, 1, 0) == 0,
+               "test buffer unregister failed");
     io_uring_queue_exit(&ring);
   }
 
@@ -238,34 +248,39 @@ void native(bool incremental) {
 }
 } // namespace
 
-int main(int argc, char **argv) {
+int main(int argc, char **argv) try {
+  using boost::ut::cfg;
+  using boost::ut::operator""_test;
+  using boost::ut::override;
   const bool pinned = argc == 5 && std::string_view{argv[1]} == "pinned";
 
   const auto mode = pinned      ? std::string_view{argv[4]}
                     : argc == 2 ? std::string_view{argv[1]}
                                 : "";
   if (mode == "model") {
-    model();
-    return 0;
+    "receive publication model"_test = &model;
+
+    return cfg<override>.run();
   }
 
   const bool incremental = mode == "incremental";
-  check(incremental || mode == "multishot", "invalid receive test mode");
+  hard_check(incremental || mode == "multishot", "invalid receive test mode");
 
   utsname identity{};
-  check(::uname(&identity) == 0, "cannot identify the native kernel");
+  hard_check(::uname(&identity) == 0, "cannot identify the native kernel");
 
   if (pinned) {
     namespace uring = sched_flow::io::uring;
 
-    check(uring::baseline_machine == identity.machine &&
-              uring::baseline_release == argv[2] &&
-              uring::baseline_release == identity.release &&
-              uring::baseline_build == argv[3] &&
-              uring::baseline_build == identity.version &&
-              uring::baseline_liburing_major == io_uring_major_version() &&
-              uring::baseline_liburing_minor == io_uring_minor_version(),
-          "host tuple does not match the named baseline for this experiment");
+    hard_check(
+        uring::baseline_machine == identity.machine &&
+            uring::baseline_release == argv[2] &&
+            uring::baseline_release == identity.release &&
+            uring::baseline_build == argv[3] &&
+            uring::baseline_build == identity.version &&
+            uring::baseline_liburing_major == io_uring_major_version() &&
+            uring::baseline_liburing_minor == io_uring_minor_version(),
+        "host tuple does not match the named baseline for this experiment");
   }
 
   std::printf("kernel=%s build=%s liburing=%d.%d profile=%s\n",
@@ -274,8 +289,18 @@ int main(int argc, char **argv) {
 
   if (!receive::probe(incremental)) {
     std::puts("native receive probe did not select this profile");
+
     return pinned ? 1 : 77;
   }
 
-  native(incremental);
+  "native receive profile"_test = [incremental] { native(incremental); };
+  return cfg<override>.run();
+} catch (std::exception const &error) {
+  std::fprintf(stderr, "receive test failed: %s\n", error.what());
+
+  return 1;
+} catch (...) {
+  std::fputs("receive test failed: unknown exception\n", stderr);
+
+  return 1;
 }
