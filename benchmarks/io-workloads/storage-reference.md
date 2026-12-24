@@ -1,5 +1,8 @@
 # Hardware-backed storage reference
 
+> Historical record: the experiments and tooling described below are no
+> longer current procedures. See the [benchmark guide](../README.md) for current use.
+
 The standalone I/O workload build includes `flow-storage-reference`
 linked against the liburing version selected by the installed package.
 This development reference exercises a block-backed regular filesystem.
@@ -55,13 +58,6 @@ scope excludes the kernel polling worker.
 The native tests use a configured scratch directory and run under the
 host measurement lock.
 
-```sh
-SCHED_FLOW_STORAGE_REFERENCE=/path/to/flow-storage-reference \
-SCHED_FLOW_STORAGE_SCRATCH=/path/to/scratch \
-  flock /tmp/flow-performance.lock python3 -B -m unittest discover \
-    -s benchmarks -p test_storage_reference.py
-```
-
 ## Managed FILE pipeline on scratch storage
 
 The existing FILE replay also accepts an explicit `--hardware-scratch`
@@ -72,14 +68,6 @@ read–transform–write ownership, bounded arenas, producer schedule and
 readback checks apply. The capture records `storage_device` and the
 distinct `hardware-buffered` arm. The isolated backend validator rejects
 this arm.
-
-```sh
-python3 -B benchmarks/io-workloads/replay.py generate file > file-ledger.json
-flock /tmp/flow-performance.lock python3 -B \
-  benchmarks/io-workloads/replay.py replay file-ledger.json \
-  /path/to/flow-io-workloads fixed --cpu "$cpu" \
-  --hardware-scratch /path/to/scratch
-```
 
 The managed fixture has one active flow and 4 KiB aligned arena blocks.
 The raw reference and managed pipeline currently use different useful
@@ -109,12 +97,6 @@ qualification and for each evaluation pair.
   "fixed": "ordinary",
   "candidate": "registered"
 }
-```
-
-```sh
-python3 -B benchmarks/io-workloads/storage_pair.py design.json \
-  /path/to/flow-storage-reference /path/to/scratch \
-  --design-sha256 "$design_sha256" --mode measurement --out /path/to/evidence
 ```
 
 The runner holds the shared measurement lock for both cohorts. It checks

@@ -1,5 +1,8 @@
 # Linux scheduler latency attribution
 
+> Historical record: the experiments and tooling described below are no
+> longer current procedures. See the [benchmark guide](../README.md) for current use.
+
 `scheduler_trace.scheduler_record_command` constructs a scheduler
 tracepoint recording on an explicit CPU set with `CLOCK_MONOTONIC`.
 Decode a dedicated recording with the following command.
@@ -39,32 +42,9 @@ permitted.
 The local probe could not read scheduler tracepoints with the available
 permissions, so live attribution is `NOT_RUN`.
 
-Run `scheduler_run.py` against the installed hosted
-`flow-scheduler-contention` fixture to qualify idle, restricted,
-oversubscribed, sibling, or separate-core execution. It records
-inherited CPU affinity, completed work, raw timing, and cgroup
-`cpu.stat` and PSI before and after the run. The quota scenario
-requires a dedicated cgroup with a finite CPU limit and a positive
-throttle count. For example, start a transient service with
-`systemd-run --user --wait --pipe --collect -p CPUQuota=10%`, give it
-an explicit unit name, and run the tool with `--case quota` and
-`--expected-scope` naming that unit. Use a fresh output directory and
-pin the binary with `--binary-sha256` for every run. These checks cover
-workload execution and resource constraints. Causal attribution uses
-the separate trace join.
-
 Use `--case external-contention` for a fixture-owned competitor with
 the same process priority, or `--case mixed-priorities` to increase the
 competitor's nice value by five. Both variants pin the workload and
 competitor to one logical CPU and require the competitor to accumulate
 CPU ticks during the fixture invocation. The runner verifies the actual
 CPU mask and nice value and reaps the competitor on completion.
-
-Use `scheduler_trace_run.py` with the native
-`flow-saturated-smt` executable and its SHA256 digest to record
-and join a bounded mixed TS/VES diagnostic. The recorder requires
-access to all four scheduler tracepoints and complete online CPU
-coverage. Supply `--common-namespace` only after verifying that
-tracepoint IDs and fixture IDs use the same PID and time namespaces.
-The runner retains the perf data, runtime receipts, decoded events,
-and per-operation attribution when the capture qualifies.

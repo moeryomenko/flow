@@ -1,5 +1,9 @@
 # PERF-OBS-02 diagnostic report
 
+> Historical record: the experiments and tooling described below are no
+> longer current procedures. See the [benchmark guide](../README.md) for current use.
+
+
 ## Historical control
 
 The unchanged historical driver at base `b85c813c99dbea19683d7404c73eb74452b619c3`
@@ -186,7 +190,7 @@ the default policy or claiming parity. No production policy was changed.
 
 ## Gate and experiment status
 
-The unchanged `python3 -B benchmarks/release_preflight.py preflight` reports
+The former release preflight reported
 `blocked`, `authorizes_run: false`, and `measured: false`. It lacks externally
 recorded freeze, paired-cohort commitment, and quiet-slot pins; release
 qualification remains open. The diagnostic manifest is explicitly

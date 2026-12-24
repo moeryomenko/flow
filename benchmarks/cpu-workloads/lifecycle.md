@@ -1,5 +1,8 @@
 # Scheduler lifecycle microbenchmarks
 
+> Historical record: the experiments and tooling described below are no
+> longer current procedures. See the [benchmark guide](../README.md) for current use.
+
 Build `flow-lifecycle` with the installed-package CPU workload
 project. The microbenchmark exercises the same deterministic work across
 execution and composition paths.
@@ -26,24 +29,6 @@ Each line gives an iteration count and the observed process CPU time for
 its calibration batch. Use separate processes for evaluation and keep each
 calibrated iteration count fixed across matched paths. Calibration results
 do not enter evaluation.
-
-```sh
-bin=/path/to/flow-lifecycle
-for target in 0 100 1000 10000 100000 1000000; do
-  "$bin" calibrate "$target"
-done
-
-# Supply an iteration count from the corresponding calibration row.
-for path in direct inline caller cross-thread dependency-chain fan-in bulk; do
-  "$bin" "$path" 10000 "$iterations"
-done
-"$bin" cancel-queued 10000 0
-for path in managed-ts managed-ves; do
-  "$bin" "$path" 10000 "$iterations"
-done
-SCHED_FLOW_LIFECYCLE_BINARY="$bin" python3 -B -m unittest discover \
-  -s benchmarks -p test_lifecycle.py
-```
 
 Wall and process CPU data are measured across the batch and reported in
 nanoseconds. Process CPU time includes the submitting thread and worker,
@@ -133,10 +118,6 @@ Use ordinary measurements for throughput and process CPU comparisons.
 The existing CPU replay runs managed TS and VES offers. Analyze a mixed
 ledger and its matching replay receipt with the diagnostic adapter.
 
-```sh
-python3 -B benchmarks/cpu-workloads/lifecycle_trace.py ledger.json capture.json
-```
-
 The adapter checks the ledger digest and reruns the native trace validator.
 It reports per-class flow intervals and individual segment intervals.
 Retirement is represented by the runtime's memory-release timestamp.
@@ -201,11 +182,6 @@ with `flow-ves` and `flow-ves-sender`.
 }
 ```
 
-```sh
-python3 -B benchmarks/cpu-workloads/lifecycle_pair.py design.json "$bin" \
-  --design-sha256 "$design_sha256" --mode measurement --out /path/to/evidence
-```
-
 The exact paired scorer uses the selected batch boundary for each matched
 arm. It uses `caller-done` and `sequential-caller` for non-graph arms and
 the direct reference. The frozen design records each arm's ownership,
@@ -221,21 +197,6 @@ runner retains raw artifacts and SHA-256 digests. Statistical evaluation
 stays `NOT_RUN`.
 Pass the measured run's `frozen.json` and digest to profile exactly the
 same calibrated work count and placement.
-
-```sh
-python3 -B benchmarks/cpu-workloads/lifecycle_pair.py design.json "$bin" \
-  --design-sha256 "$design_sha256" --mode diagnostic \
-  --frozen "$frozen" --frozen-sha256 "$frozen_sha256" \
-  --out /path/to/endpoint-evidence
-python3 -B benchmarks/cpu-workloads/lifecycle_pair.py design.json "$bin" \
-  --design-sha256 "$design_sha256" --mode diagnostic \
-  --profiler "$counter_bin" --profiler-sha256 "$counter_sha256" \
-  --out /path/to/counter-evidence
-python3 -B benchmarks/cpu-workloads/lifecycle_pair.py design.json "$bin" \
-  --design-sha256 "$design_sha256" --mode diagnostic \
-  --frozen "$frozen" --frozen-sha256 "$frozen_sha256" \
-  --record-event cycles:u --out /path/to/sample-evidence
-```
 
 Counters cover the command and inherited threads, including setup,
 verification and teardown. The affine workload reports counters per

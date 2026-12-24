@@ -1,5 +1,9 @@
 # Local FIFO calibration — 2026-12-01 UTC
 
+> Historical record: the experiments and tooling described below are no
+> longer current procedures. See the [benchmark guide](../README.md) for current use.
+
+
 The [procedure and gates](../README.md) were frozen in Git before the runs.
 Six fresh processes ran the 1.5 s replay on the authorized AMD Ryzen 7
 7800X3D host (Arch Linux, `7.3.6-arch1-2`, x86-64, CPython 3.14.10).

@@ -1,17 +1,9 @@
 # Bounded pressure fixture
 
-Build separately against an installed candidate package.
+> Historical record: the experiments and tooling described below are no
+> longer current procedures. See the [benchmark guide](../README.md) for current use.
 
-```sh
-cmake -S benchmarks/memory -B /tmp/flow-pressure -G Ninja \
-  -DSCHED_FLOW_MEMORY_PRESSURE_BENCH=ON -DCMAKE_PREFIX_PATH=<install-prefix>
-cmake --build /tmp/flow-pressure --target flow-memory-pressure
-/tmp/flow-pressure/flow-memory-pressure system
-/tmp/flow-pressure/flow-memory-pressure fixed
-python3 benchmarks/memory/pressure_test.py /tmp/flow-pressure/flow-memory-pressure
-python3 -O benchmarks/memory/pressure_test.py /tmp/flow-pressure/flow-memory-pressure
-python3 -B -m unittest discover -s benchmarks -p test_memory_pressure_smoke.py
-```
+Build separately against an installed candidate package.
 
 Both modes allocate and touch eight 128 KiB blocks, free four interior blocks,
 verify the guards, and refill before releasing everything. The 1 MiB ceiling
@@ -48,15 +40,6 @@ refill timing includes allocation and the full payload touch. This is
 a bounded local reclaim diagnostic. Qualified pressure experiments
 also require evidence of a pressure condition.
 
-`reclaim_probe.py` runs the fixture under the shared measurement lock,
-pins the binary by SHA256, validates residency and reuse, and records
-cgroup counters and PSI before and after the fixture. The optional
-`--require-pressure` check requires both an increase in leaf-local
-`memory.events.local:high` and an increase in memory PSI stall time,
-with no OOM or OOM kill during the observation window. Run in a
-dedicated, controlled cgroup for workload attribution. The probe
-observes the current cgroup and leaves its configuration alone.
-
 Pass `--cycles N` to the probe for up to 64 bounded reclaim-and-reuse
 cycles against one allocator instance. Qualification requires the
 expected number of verified cycles. The fixture records process RSS
@@ -78,18 +61,6 @@ On hosts with a user systemd manager, run the profile in a dedicated,
 automatically collected service. The runner checks the actual cgroup
 membership and limits before touching memory. Use a fresh output
 directory and unit name per run.
-
-```sh
-bin=/tmp/flow-pressure/flow-memory-pressure
-digest=$(sha256sum "$bin" | cut -d' ' -f1)
-unit=flow-pressure-sudden.service
-systemd-run --user --wait --pipe --collect --unit="$unit" \
-  -p MemoryHigh=32M -p MemoryMax=96M -p MemorySwapMax=0 \
-  -p RuntimeMaxSec=45s -p TimeoutStopSec=3s --working-directory="$PWD" \
-  python3 -B benchmarks/memory/reclaim_profiles.py "$bin" \
-  --binary-sha256 "$digest" --scope "$unit" --profile sudden \
-  --policy fixed --cycles 2 --out /tmp/flow-sudden-evidence
-```
 
 Choose `stable`, `increasing`, `sudden`, or `removal`. Each active
 stage requires local high events and memory stall time during the

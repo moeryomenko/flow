@@ -1,5 +1,8 @@
 # Optional oneTBB task-scheduler reference
 
+> Historical record: the experiments and tooling described below are no
+> longer current procedures. See the [benchmark guide](../README.md) for current use.
+
 Configure the existing standalone CPU benchmark build with an exact
 installed oneTBB version.
 

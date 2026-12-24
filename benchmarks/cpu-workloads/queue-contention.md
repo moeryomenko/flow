@@ -1,5 +1,8 @@
 # Bounded queue contention
 
+> Historical record: the experiments and tooling described below are no
+> longer current procedures. See the [benchmark guide](../README.md) for current use.
+
 The standalone CPU workload build includes `flow-queue-contention`.
 It exercises the installed bounded queue with one or more producer and
 consumer threads. For each run, choose the queue capacity and the number
@@ -106,11 +109,6 @@ placement under study.
 }
 ```
 
-```sh
-python3 -B benchmarks/cpu-workloads/counter_pair.py design.json "$bin" \
-  --design-sha256 "$design_sha256" --mode measurement --out "$evidence"
-```
-
 Run the qualification-only mode to check fixture eligibility without
 scoring. Measurement uses held-out processes in alternating paired
 order and preserves each raw receipt, exact sign interval, and
@@ -163,13 +161,6 @@ counts when available. Run a separate scheduler tracepoint diagnostic
 to attribute parks and wakeups to individual workers.
 
 Use the same pinned design for a separate diagnostic capture:
-
-```sh
-python3 -B benchmarks/cpu-workloads/counter_pair.py design.json "$bin" \
-  --design-sha256 "$design_sha256" --mode diagnostic \
-  --profiler "$counter_bin" --profiler-sha256 "$counter_sha256" \
-  --out "$diagnostic_evidence"
-```
 
 The runner repeats both qualified arms with the native counter collector.
 The receipt keeps raw counts, scaling, availability reasons and counters

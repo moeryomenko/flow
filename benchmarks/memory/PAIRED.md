@@ -1,13 +1,7 @@
 # Offline paired memory benchmark analysis
 
-Run `python3 benchmarks/memory/paired.py runs.json --seed 0 --resamples 10000`.
-The JSON result estimates the mean fixed-minus-system difference for throughput,
-p99 and p99.9. Its percentile bootstrap 95% intervals resample complete,
-independent run pairs with replacement, using the given seed and resample count.
-It does not resample individual operations, choose a threshold, or issue a
-release verdict. The `minimum_pair_count_met` field checks only for at least 15
-pairs; it does not verify run independence, randomization, duration, environment,
-or any other requirement in the memory specification.
+> Historical record: the experiments and tooling described below are no
+> longer current procedures. See the [benchmark guide](../README.md) for current use.
 
 Input is one JSON object with `schema_version: 1` and a nonempty `pairs`
 array. Each element has a unique nonempty string `pair_id` and two objects,
@@ -50,14 +44,6 @@ summaries, not uncertainty from limited within-run tail samples, and do not by
 themselves establish reliable tail evidence.
 
 ## Importing open-loop traces
-
-Run `python3 benchmarks/memory/import_trace.py trace.jsonl --metadata meta.json
---revision REVISION --binary-sha256 HASH` for each arm. Metadata is a nonempty
-JSON object describing the shared workload and environment; the caller must
-supply the same metadata, source revision and binary hash for both arms. The
-importer emits a wrapper with `mode`, `arm`, and `diagnostics`. Put each `arm`
-in the matching system or fixed field of a uniquely identified pair. Keep the
-wrapper and original trace for audit; the analyzer does not ingest wrappers.
 
 The importer validates summary dimensions, exact offer indices and schedulers,
 timestamps, and terminal outcomes. It rejects timeouts, missing records, errors,

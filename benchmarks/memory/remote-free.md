@@ -1,5 +1,8 @@
 # Remote-free contention fixture
 
+> Historical record: the experiments and tooling described below are no
+> longer current procedures. See the [benchmark guide](../README.md) for current use.
+
 Build the installed-package memory fixtures with
 `SCHED_FLOW_MEMORY_SCHEDULER_BENCH=ON`, then build the
 `flow-memory-remote-free` target. Use logical CPUs from the
@@ -41,14 +44,6 @@ successor startup. The main wall time describes the original worker
 cohort.
 
 Use the paired runner for topology and traffic comparisons.
-
-```sh
-bin=/tmp/flow-pressure/flow-memory-remote-free
-digest=$(sha256sum "$bin" | cut -d' ' -f1)
-python3 -B benchmarks/memory/remote_free_run.py "$bin" \
-  --binary-sha256 "$digest" --case sibling-local-vs-ring \
-  --mode measurement --out /tmp/remote-free-sibling
-```
 
 The runner discovers and freezes placement, checks every owner's exact
 allocation, free and drain counts, and uses separate qualification

@@ -1,5 +1,8 @@
 # Optional allocator references
 
+> Historical record: the experiments and tooling described below are no
+> longer current procedures. See the [benchmark guide](../README.md) for current use.
+
 Build the matched allocator fixture against the installed package.
 Supply the exact pkg-config version of each optional reference.
 
@@ -51,11 +54,6 @@ arm. For the second arm, use `jemalloc` or `tcmalloc` with its exact
 version and a `library` object containing the shared object's path
 and SHA256. A native qualification receipt shows the loaded path.
 The runner also checks that the actual loaded object matches the pin.
-
-```sh
-python3 -B benchmarks/memory/reference_run.py design.json \
-  --design-sha256 "$design_sha256" --mode measurement --out /tmp/allocator-pair
-```
 
 The runner checks independently recomputed operation counts, bytes
 and payload witnesses and uses different seeds for qualification and

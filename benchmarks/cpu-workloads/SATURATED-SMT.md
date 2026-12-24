@@ -1,5 +1,8 @@
 # Saturated SMT development protocol
 
+> Historical record: the experiments and tooling described below are no
+> longer current procedures. See the [benchmark guide](../README.md) for current use.
+
 Base: a426991e1b0dce319d805b58f6fee991a2b373ae.
 This additive proposal does not change release preflight, existing receipts, or product code. The statistics tool consumes future integrated runner receipts; it is not itself a runtime benchmark or a receipt authenticator.
 
@@ -18,8 +21,6 @@ Zero incorrect/duplicate/lost outcomes; all accepted work retires; no permit vio
 
 ## Receipt input for exploratory analyzer
 JSONL, one object per arm: scenario, block, policy (fixed1/fixed2/adaptive), config_digest (same within block, excluding policy), status (valid), queue_nonempty_fraction (minimum across required queues), trace_loss, errors, seconds, completed_units. Runner must independently audit all invariants before setting valid. Mixed units must use a preregistered normalization; retain raw per-class counts. Analyzer does not validate latency, placement, provenance or release readiness.
-
-Run: python3 benchmarks/cpu-workloads/saturated_stats.py trials.jsonl
 
 ## Integrated development runner
 
@@ -141,18 +142,6 @@ submission-phase type.
 
 Capture a fresh process with metadata and preserve every attempt:
 
-```sh
-python3 -B benchmarks/cpu-workloads/saturated_capture.py \
-  --out /tmp/unique-fixed2-smoke --candidate-patch /absolute/candidate.patch \
-  --cmake-cache build/gcc/CMakeCache.txt \
-  "$bin" 1 fixed2 50 0 1 200000 scalar-integer 0 42
-python3 -B benchmarks/cpu-workloads/saturated_audit.py \
-  /tmp/unique-fixed2-smoke/trace.jsonl --trace-sha256 "$trace_pin" \
-  --environment /tmp/unique-fixed2-smoke/environment.json \
-  --binary-sha256 "$binary_pin" --patch-sha256 "$patch_pin"
-python3 -B -m unittest discover -s benchmarks -p 'test_saturated*.py'
-```
-
 Obtain the three SHA-256 pins independently of the capture. The audit
 checks internal trace consistency and compares the environment receipt
 against those pins. Provenance matching does not establish custody or
@@ -221,24 +210,10 @@ three provenance pins, and verify eligibility, independence, randomized
 order, matching configuration and seeds against the preregistration.
 Record a comparison JSONL object with exactly these fields:
 
-- `scenario` and `block` identify the scenario and independent block.
-- `config_digest` identifies the same configuration in all three arms of
-  a block, including schedule, topology, workload and matched seed.
-- `schedule` contains the preregistered `offered_per_core_per_second`,
-  `warmup_seconds` and `ves_percent` integer settings.
-- `audit` is the complete JSON object emitted by `saturated_audit.py`
-  for that arm with `provenance_pins_matched: true`.
-
 Use distinct scenario names for saturation rows and open-loop rows.
 Include the legacy saturation rows in the same file when they belong
 to the preregistered family. Supply all three policy arms for every
 block and at least 20 complete independent blocks per scenario.
-
-```sh
-python3 -B benchmarks/cpu-workloads/saturated_stats.py comparison.jsonl \
-  --deadline-config prospective-deadlines.json
-python3 -B -m unittest discover -s benchmarks -p 'test_saturated*.py'
-```
 
 The analyzer checks the implied schedule and per-class populations,
 disposition conservation, topology, and p99 rank finiteness. The
@@ -329,8 +304,6 @@ uses the third eligible core for coordination and runtime helper work.
 The runtime's verified worker CPU pairs define placement, and task
 records identify which logical CPU executed each body.
 
-Use the same footprint and useful work across all five arms, for example:
-
 ```json
 {
   "schema_version": 1,
@@ -354,12 +327,6 @@ qualification and then the independent blocks with a ten-second warmup
 in every arm. Select `fixed1`, `fixed2` or `adaptive` in the design for
 each policy-specific comparison.
 
-```sh
-python3 -B benchmarks/cpu-workloads/smt_matrix_run.py design.json "$binary" \
-  --cache "$cache" --patch "$patch" --design-sha256 "$design_sha256" \
-  --mode measurement --out "$evidence"
-```
-
 The runner holds the shared measurement lock, verifies hardware and
 capture provenance, and preserves each trace and audit. Each block
 compares per-class completion throughput and p99 with its same-core
@@ -369,20 +336,6 @@ gap budget, and Jain fairness over the per-class isolation ratios are
 reported together. Policy scoring remains in the existing release tools.
 
 ### Matched permit policy comparisons
-
-Use `smt_policy_run.py` to compare fixed-one, fixed-two, and adaptive
-permits on the same sibling or separate-core placement. Start with the
-placement design above, replace `policy` with
-`"placement": "siblings"` and `"beneficial": false`, and choose 24, 30,
-or 36 repetitions. Reserve a seed range separate from other experiments.
-The six arm permutations occur equally often, and each block uses
-the same input seed across all three policies.
-
-```sh
-python3 -B benchmarks/cpu-workloads/smt_policy_run.py design.json "$binary" \
-  --cache "$cache" --patch "$patch" --design-sha256 "$design_sha256" \
-  --mode measurement --out "$evidence"
-```
 
 Qualification runs short unscored captures. For measurement, the
 driver independently checks each saturated capture before retaining
@@ -409,11 +362,6 @@ Keep the design pin from the original run and record the evidence digest
 when the runner finishes. The offline verifier checks the capture order,
 binary and build digests, archived topology and trace hashes. It audits
 each original trace again and reconstructs the statistical decision.
-
-```sh
-python3 -B benchmarks/cpu-workloads/smt_matrix_verify.py "$evidence" \
-  --design-sha256 "$design_sha256" --evidence-sha256 "$evidence_sha256"
-```
 
 A successful verification means the archive reproduces its decision.
 The statistical verdict may still be `FAIL` or `INCONCLUSIVE`.

@@ -1,5 +1,8 @@
 # Optional Highway affine reference
 
+> Historical record: the experiments and tooling described below are no
+> longer current procedures. See the [benchmark guide](../README.md) for current use.
+
 Configure the local CPU benchmark build with an exact installed
 Highway version.
 

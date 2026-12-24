@@ -1,23 +1,16 @@
 # Memory hierarchy and independent access chains
 
+> Historical record: the experiments and tooling described below are no
+> longer current procedures. See the [benchmark guide](../README.md) for current use.
+
 Build `flow-memory-hierarchy` in the installed-package CPU workload
 project. Generate a workload matrix from the effective CPU topology, or pass
 a previously retained manifest with `--hardware`. Plan generation performs
 no measurements.
 
-```sh
-python3 -B benchmarks/cpu-workloads/memory_sweep.py --max-bytes 134217728 > matrix.json
-jq '.cache_boundaries_bytes, .cases[0]' matrix.json
-```
-
 For each selected case, pass `kernel bytes seed rounds chains cpu` to the
 binary, in that order. The kernel checks CPU affinity and validates the data
 or the pointer-chain endpoints. For an implementation smoke, run:
-
-```sh
-SCHED_FLOW_MEMORY_HIERARCHY_BINARY=/path/to/flow-memory-hierarchy \
-  python3 -B -m unittest discover -s benchmarks -p test_memory_hierarchy.py
-```
 
 The plan brackets discovered data and unified caches and allows a cap of
 2 GiB on the timed footprint. The generator sizes gather, scatter and random
@@ -41,13 +34,6 @@ simultaneously outstanding loads.
 Run selected cases through the host measurement lock with the sweep runner.
 Record the matrix and binary hashes before the run. Each selected case is
 executed in a fresh process in deterministic shuffled order per repetition.
-
-```sh
-python3 -B benchmarks/cpu-workloads/memory_sweep_run.py matrix.json "$binary" \
-  --plan-sha256 "$matrix_sha256" --binary-sha256 "$binary_sha256" \
-  --mode qualification --case 0 --case 5 --case 6 --repetitions 2 \
-  --out /path/to/new-evidence-directory
-```
 
 The runner checks permitted placement, cache topology, workload accounting
 and environment drift. It retains the frozen matrix, raw output, stderr,
@@ -110,11 +96,6 @@ fixed-distance lookahead profile hints an already known cursor from
 another interleaved chain. The distance is measured in scheduled
 loads, from one up to one fewer than the number of chains. A single
 dependent chain supports next-address prefetch only.
-
-```sh
-python3 -B benchmarks/cpu-workloads/memory_sweep.py \
-  --max-bytes 134217728 --seed 51100 --include-prefetch > "$matrix"
-```
 
 For a paired experiment, select two chase cases with the same footprint,
 chain count, access count, CPU and seed, and different prefetch
