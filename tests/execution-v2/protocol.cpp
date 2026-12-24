@@ -458,41 +458,50 @@ static_assert(noexcept(ex::get_forward_progress_guarantee(probe_scheduler{0})));
 
 int main() {
   using namespace boost::ut;
+
   "connect does not start the operation"_test = [] {
     int result = 0;
     auto operation = ex::connect(leaf{}, integer_receiver{&result});
+
     expect(eq(result, 0)) << fatal;
     ex::start(operation);
     expect(eq(result, 42));
   };
+
   "dependent sender is recognized"_test = [] {
     expect(ex::dependent_sender<dependent_leaf>);
   };
+
   return cfg<override>.run();
 }
 
 namespace signature_test {
+
 struct nonconstant {
   using sender_concept = ex::sender_tag;
   template <class Self, class... Env> static V get_completion_signatures() {
     return {};
   }
 };
+
 struct missing {
   using sender_concept = ex::sender_tag;
 };
+
 struct direct_awaiter {
   using sender_concept = ex::sender_tag;
   bool await_ready() const noexcept { return true; }
   void await_suspend(std::coroutine_handle<>) const noexcept {}
   int await_resume() const noexcept { return 1; }
 };
+
 struct overrides_awaiter : direct_awaiter {
   template <class Self, class... Env>
   static consteval int get_completion_signatures() {
     return 0;
   }
 };
+
 struct wrong_type_throw {
   using sender_concept = ex::sender_tag;
   template <class Self, class... Env>
@@ -503,6 +512,7 @@ struct wrong_type_throw {
       return 0;
   }
 };
+
 struct foreign_other_throw {
   using sender_concept = ex::sender_tag;
   template <class Self, class... Env>
@@ -513,10 +523,13 @@ struct foreign_other_throw {
       return {};
   }
 };
+
 template <class S, class Env>
 concept values_query = requires { typename ex::value_types_of_t<S, Env>; };
+
 template <class S, class Env>
 concept errors_query = requires { typename ex::error_types_of_t<S, Env>; };
+
 template <class S, class Env>
 concept stopped_query =
     requires { typename std::bool_constant<ex::sends_stopped<S, Env>>; };
@@ -524,17 +537,21 @@ struct receiving_int {
   using receiver_concept = ex::receiver_tag;
   void set_value(int) && noexcept;
 };
+
 struct wrong_receiver {
   using receiver_concept = ex::receiver_tag;
   void set_value() && noexcept;
 };
+
 template <class S, class R>
 concept connectable = requires(S &&s, R &&r) {
   ex::connect(std::forward<S>(s), std::forward<R>(r));
 };
+
 template <class S, class... Env>
 concept syntactic_query =
     requires { ex::get_completion_signatures<S, Env...>(); };
+
 template <class A, class B> struct same_set;
 template <class... A, class... B>
 struct same_set<ex::completion_signatures<A...>,
@@ -594,14 +611,17 @@ consteval bool catch_foreign() {
   } catch (const derived_dependency &) {
     return true;
   }
+
   return false;
 }
+
 consteval bool catch_other() {
   try {
     (void)ex::get_completion_signatures<foreign_other_throw>();
   } catch (int value) {
     return value == 17;
   }
+
   return false;
 }
 static_assert(catch_foreign() && catch_other());
@@ -687,6 +707,7 @@ consteval bool check_category() {
 
   return true;
 }
+
 template <class S, bool A, bool B, bool D> consteval bool categories() {
   return check_category<S, A, B, D>() && check_category<S &, A, B, D>() &&
          check_category<const S &, A, B, D>() &&

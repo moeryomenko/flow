@@ -15,5 +15,6 @@ int main(int argc, char **argv) {
     if (entry.check_retirement && !fixture::retired())
       return EXIT_FAILURE;
   }
+
   return EXIT_SUCCESS;
 }

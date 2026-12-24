@@ -139,6 +139,7 @@ static_assert(!ex::sender_in<mixed_adl_wins> &&
               !ex::sender_in<mixed_member_wins>);
 static_assert(ex::sender_in<explicit_mixed_awaitable, ex::env<>>);
 static_assert(!has_signatures<explicit_mixed_awaitable>);
+
 template <class Value>
 using await_signatures =
     ex::completion_signatures<ex::set_value_t(Value),
@@ -219,6 +220,7 @@ template <class Promise> struct delayed_long_awaiter {
   not_ready await_ready() & noexcept { return {}; }
   bool await_suspend(std::coroutine_handle<Promise> handle) & noexcept {
     *waiting = handle;
+
     return true;
   }
   long await_resume() & noexcept { return *value; }
@@ -449,6 +451,7 @@ bool tasks() {
   const auto result = th::sync_wait(calculate());
 
   bool caught = false;
+
   try {
     static_cast<void>(th::sync_wait(throw_from_task()));
   } catch (int error) {
@@ -550,6 +553,7 @@ struct environment_selected_bulk_source {
     auto query(ex::get_completion_scheduler_t<ex::set_value_t>) const noexcept {
       return scheduler;
     }
+
     auto query(ex::get_completion_scheduler_t<ex::set_value_t>,
                const auto &) const noexcept {
       return ex::inline_scheduler{};
@@ -659,6 +663,7 @@ bool task_scheduler_bulk() {
       unexpected != 0) {
     return false;
   }
+
   try {
     static_cast<void>(th::sync_wait(
         ex::bulk(source, std::execution::par, 1, [](int) { throw 19; })));
@@ -859,6 +864,7 @@ struct manual_coroutine {
       return manual_coroutine{
           std::coroutine_handle<promise_type>::from_promise(*this)};
     }
+
     std::suspend_always initial_suspend() const noexcept { return {}; }
     std::suspend_always final_suspend() const noexcept { return {}; }
     void return_void() const noexcept {}
@@ -1112,6 +1118,7 @@ template <class T> struct frame_allocator {
   bool operator==(const frame_allocator &) const noexcept = default;
   T *allocate(std::size_t n) {
     ++counts->allocated;
+
     return std::allocator<T>{}.allocate(n);
   }
   void deallocate(T *memory, std::size_t n) noexcept {
@@ -1154,6 +1161,7 @@ template <class T> struct failing_frame_allocator {
 
 bool coroutine_frame_allocation_failure() {
   failing_allocator_state state;
+
   try {
     static_cast<void>(ex::detail::task_frame::allocate(
         64, failing_frame_allocator<std::byte>(state)));
@@ -1173,6 +1181,7 @@ bool coroutine_argument_unwind() {
   coroutine_unwind_test::counts counts;
 
   coroutine_unwind_test::throwing_move argument;
+
   try {
     auto work = coroutine_unwind_test::make_task(
         std::allocator_arg, coroutine_unwind_test::allocator<std::byte>(counts),

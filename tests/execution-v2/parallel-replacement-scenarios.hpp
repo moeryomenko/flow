@@ -4,6 +4,7 @@
 #include <string_view>
 
 namespace flow::test::parallel_replacement {
+
 struct scenario {
   std::string_view name;
   bool (*invoke)();

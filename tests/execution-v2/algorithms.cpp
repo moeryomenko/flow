@@ -229,6 +229,7 @@ bool algorithms() {
   {
     auto unused = ex::just(12) | ex::then([&](int) noexcept {
                     ++calls;
+
                     return 42;
                   });
 
@@ -246,6 +247,7 @@ bool algorithms() {
   auto lazy = ex::just(std::make_unique<int>(40)) |
               ex::then([&](std::unique_ptr<int> number) noexcept {
                 ++calls;
+
                 return *number + 2;
               });
 
@@ -290,6 +292,7 @@ bool algorithms() {
 
   auto returns_42 = [](auto &work) {
     auto result = self::sync_wait(std::move(work));
+
     return result && std::get<0>(*result) == 42;
   };
 
@@ -338,6 +341,7 @@ bool errors() {
 
   try {
     static_cast<void>(self::sync_wait(std::move(throwing)));
+
     return false;
   } catch (int value) {
     if (value != 17) {
@@ -347,6 +351,7 @@ bool errors() {
 
   try {
     static_cast<void>(self::sync_wait(choice{disposition::error}));
+
     return false;
   } catch (const std::system_error &error) {
     if (error.code() != std::errc::invalid_argument) {
@@ -368,6 +373,7 @@ bool errors() {
   }
 
   throwing_value data;
+
   try {
     static_cast<void>(self::sync_wait(
         ex::just() |
@@ -669,12 +675,14 @@ template <class S, class... E> consteval bool mapped_queries() {
   return has_completion_query<error_scheduler_query, S, E...> &&
          has_completion_query<error_domain_query, S, E...>;
 }
+
 template <class S> consteval bool mapped_matrix() {
   return mapped_queries<S>() && mapped_queries<S, ex::env<>>() &&
          mapped_queries<S, stop_environment>() &&
          mapped_queries<S, never_stop_environment>() &&
          mapped_queries<S, const ex::env<> &, stop_environment &>();
 }
+
 template <class Query, class S> consteval bool absent_matrix() {
   return !has_completion_query<Query, S> &&
          !has_completion_query<Query, S, ex::env<>> &&
@@ -682,6 +690,7 @@ template <class Query, class S> consteval bool absent_matrix() {
          !has_completion_query<Query, S, never_stop_environment> &&
          !has_completion_query<Query, S, const ex::env<> &, stop_environment &>;
 }
+
 template <class S> consteval bool valid_mapped_categories() {
   return ex::sender_in<S &&> && ex::sender_in<S &> &&
          ex::sender_in<const S &&> && ex::sender_in<const S &> &&
@@ -691,6 +700,7 @@ template <class S> consteval bool valid_mapped_categories() {
 }
 static_assert(valid_mapped_categories<mapped_noexcept>());
 static_assert(valid_mapped_categories<mapped_throwing>());
+
 template <class S, class Expected> consteval bool mapped_category_signatures() {
   return std::same_as<ex::completion_signatures_of_t<S &&>, Expected> &&
          std::same_as<ex::completion_signatures_of_t<S &>, Expected> &&
@@ -738,14 +748,17 @@ struct multi_error_source : mapped_error_source {
                                      ex::set_error_t(long)>{};
   }
 };
+
 struct all_nothrow {
   int operator()(int) const noexcept { return 1; }
   int operator()(long) const noexcept { return 1; }
 };
+
 struct mixed_throwing {
   int operator()(int) const noexcept { return 1; }
   int operator()(long) const { return 1; }
 };
+
 using mapped_multi_nothrow = decltype(std::declval<multi_error_source>() |
                                       ex::upon_error(all_nothrow{}));
 using mapped_multi_throwing = decltype(std::declval<multi_error_source>() |
@@ -773,6 +786,7 @@ struct category_error_source : mapped_error_source {
       return ex::completion_signatures<ex::set_value_t()>{};
   }
 };
+
 using mapped_category = decltype(std::declval<category_error_source>() |
                                  ex::upon_error([](int) { return 1; }));
 static_assert(ex::sender_in<mapped_category &, ex::env<>>);
@@ -792,6 +806,7 @@ struct dependent_error_source : mapped_error_source {
       return ex::completion_signatures<ex::set_error_t(int)>{};
   }
 };
+
 using mapped_dependent = decltype(std::declval<dependent_error_source>() |
                                   ex::upon_error([](int) { return 1; }));
 static_assert(ex::sender_in<mapped_dependent &&, ex::env<>>);
@@ -821,6 +836,7 @@ struct domain_only_error_source : mapped_error_source {
   };
   attributes get_env() const noexcept { return {}; }
 };
+
 using mapped_domain_only = decltype(std::declval<domain_only_error_source>() |
                                     ex::upon_error([](int) { return 1; }));
 static_assert(ex::sender_in<mapped_domain_only, ex::env<>>);
@@ -1068,6 +1084,7 @@ bool completion_placement() {
 
   auto crossing = ex::schedule(pool) | ex::let_value([&]() noexcept {
                     upstream = std::this_thread::get_id();
+
                     return ex::schedule(loop.get_scheduler());
                   });
 
@@ -1176,29 +1193,42 @@ bool nested_completion_projection() {
 
 int main() {
   using namespace boost::ut;
+
   "algorithms"_test = [] { expect(algorithms()); };
+
   "errors"_test = [] { expect(errors()); };
+
   "values_and_environments"_test = [] { expect(values_and_environments()); };
+
   "loops"_test = [] { expect(loops()); };
+
   "completion_placement"_test = [] { expect(completion_placement()); };
+
   "mapped_error_runtime"_test = [] { expect(mapped_error_runtime()); };
+
   "ref_sensitive_placement"_test = [] { expect(ref_sensitive_placement()); };
+
   "forwarded_query_placement_direct"_test = [] {
     expect(forwarded_query_placement<false>());
   };
+
   "forwarded_query_placement_delegated"_test = [] {
     expect(forwarded_query_placement<true>());
   };
+
   "nested_completion_projection"_test = [] {
     expect(nested_completion_projection());
   };
+
   return cfg<override>.run();
 }
 
 namespace signature_test {
+
 struct any_void {
   template <class T> void operator()(T &&) const noexcept;
 };
+
 struct not_invocable {
   void operator()(int, int) const noexcept;
 };
@@ -1209,6 +1239,7 @@ struct nested_mixed {
   dep operator()(int &) const noexcept;
   bad operator()(double &) const noexcept;
 };
+
 struct nested_invalid_callback {
   dep operator()(int &) const noexcept;
   int operator()(double &) const noexcept;
@@ -1269,9 +1300,11 @@ static_assert(ex::dependent_sender<transition> && ex::sender_in<transition, E>);
 using errors = leaf<ex::set_error_t(int), ex::set_error_t(double)>;
 using reversed_errors = leaf<ex::set_error_t(double), ex::set_error_t(int)>;
 using stop = leaf<ex::set_stopped_t()>;
+
 template <class S> struct on_stop {
   S operator()() const noexcept;
 };
+
 using error_mix = decltype(ex::let_error(errors{}, nested_mixed{}));
 using error_reverse =
     decltype(ex::let_error(reversed_errors{}, nested_mixed{}));

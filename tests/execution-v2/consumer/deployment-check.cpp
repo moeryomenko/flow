@@ -23,6 +23,7 @@ process_result run(const std::vector<std::string> &command) {
   if (pipe(pipe_fds) != 0)
     throw std::runtime_error("pipe failed");
   const auto pid = fork();
+
   if (pid == 0) {
     close(pipe_fds[0]);
     if (dup2(pipe_fds[1], STDOUT_FILENO) < 0 ||
@@ -30,6 +31,7 @@ process_result run(const std::vector<std::string> &command) {
       _exit(127);
     close(pipe_fds[1]);
     std::vector<char *> args;
+
     for (const auto &arg : command)
       args.push_back(const_cast<char *>(arg.c_str()));
     args.push_back(nullptr);
@@ -41,10 +43,13 @@ process_result run(const std::vector<std::string> &command) {
     close(pipe_fds[0]);
     throw std::runtime_error("fork failed");
   }
+
   std::string output;
   char buffer[4096];
+
   for (;;) {
     const auto count = read(pipe_fds[0], buffer, sizeof(buffer));
+
     if (count > 0)
       output.append(buffer, static_cast<std::size_t>(count));
     else if (count < 0 && errno == EINTR)
@@ -56,6 +61,7 @@ process_result run(const std::vector<std::string> &command) {
   }
   close(pipe_fds[0]);
   int status = 0;
+
   while (waitpid(pid, &status, 0) == -1)
     if (errno != EINTR)
       throw std::runtime_error("waitpid failed");
@@ -100,29 +106,37 @@ int main(int argc, char **argv) {
   const auto library = bundle / libdir / soname;
   const auto tags = [&](const fs::path &image) {
     const auto result = run({reader, "-d", image.string()});
+
     if (!WIFEXITED(result.status) || WEXITSTATUS(result.status) != 0)
       throw std::runtime_error("readelf failed: " + result.output);
     return result.output;
   };
+
   "installed registry has the expected identity"_test = [&] {
     expect(registry.parent_path() == installed);
     expect(fs::equivalent(installed / soname, registry));
+
     const auto text = tags(registry);
+
     expect(text.find("SONAME") != std::string::npos);
     expect(text.find("[" + soname + "]") != std::string::npos);
     expect(text.find("NODELETE") != std::string::npos);
   };
+
   "relocated executable and plugin have expected dynamic tags"_test = [&] {
     for (const auto &[image, origin] :
          std::vector<std::pair<fs::path, std::string>>{
              {app, "$ORIGIN/../" + libdir}, {plugin, "$ORIGIN/.."}}) {
       const auto text = tags(image);
+
       expect(text.find("NODELETE") == std::string::npos);
+
       for (const auto &[key, value] :
            std::vector<std::pair<std::string, std::string>>{
                {"NEEDED", soname}, {"RUNPATH", origin}}) {
         bool found = false;
         std::size_t start = 0;
+
         while (start < text.size()) {
           const auto end = text.find('\n', start);
           const auto line = text.substr(start, end - start);
@@ -136,14 +150,18 @@ int main(int argc, char **argv) {
       }
     }
   };
+
   "loader rejects a missing registry then loads the restored bundle"_test =
       [&] {
         const auto initial = run({app.string()});
+
         expect(WIFEXITED(initial.status) && WEXITSTATUS(initial.status) == 0);
+
         auto missing = library;
         missing.replace_extension(".missing");
         fs::rename(library, missing);
         const auto failure = run({app.string()});
+
         expect(!WIFEXITED(failure.status) || WEXITSTATUS(failure.status) != 0);
         expect(failure.output.find(soname) != std::string::npos);
         void *handle = dlopen(plugin.c_str(), RTLD_NOW | RTLD_LOCAL);
@@ -154,6 +172,7 @@ int main(int argc, char **argv) {
           dlclose(handle);
         fs::rename(missing, library);
         const auto success = run({app.string()});
+
         expect(WIFEXITED(success.status) && WEXITSTATUS(success.status) == 0);
         handle = dlopen(plugin.c_str(), RTLD_NOW | RTLD_LOCAL);
         expect(handle != nullptr);

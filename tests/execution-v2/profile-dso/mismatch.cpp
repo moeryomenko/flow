@@ -17,7 +17,9 @@ int main(int argc, char **argv) {
       expect(false) << "pipe failed";
       return;
     }
+
     const auto pid = fork();
+
     if (pid == 0) {
       close(descriptors[0]);
       if (dup2(descriptors[1], STDERR_FILENO) < 0)
@@ -35,10 +37,13 @@ int main(int argc, char **argv) {
       expect(false) << "fork failed";
       return;
     }
+
     std::string diagnostic;
     char buffer[4096];
+
     for (;;) {
       const auto count = read(descriptors[0], buffer, sizeof(buffer));
+
       if (count > 0) {
         diagnostic.append(buffer, static_cast<std::size_t>(count));
       } else if (count < 0 && errno == EINTR) {
@@ -61,5 +66,6 @@ int main(int argc, char **argv) {
                                  "Flow execution profiles are incompatible\n";
     expect(diagnostic == expected);
   };
+
   return cfg<override>.run();
 }

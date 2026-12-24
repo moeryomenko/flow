@@ -633,11 +633,13 @@ auto replacement::query_parallel_scheduler_backend()
 }
 
 namespace flow::test::parallel_replacement {
+
 int missing_backend() {
   std::set_terminate([] { std::_Exit(EXIT_SUCCESS); });
   no_backend = true;
 
   static_cast<void>(ex::get_parallel_scheduler());
+
   return EXIT_FAILURE;
 }
 

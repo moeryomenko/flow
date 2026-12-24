@@ -205,6 +205,7 @@ bool spawn_results() {
   const bool retained = joined == 0;
 
   bool caught = false;
+
   try {
     static_cast<void>(th::sync_wait(
         std::move(failure) | ex::upon_error([](int v) -> int { throw v; })));
@@ -467,19 +468,31 @@ int main(int argc, char **argv) {
   if (argc == 2 && std::string_view(argv[1]) == "unjoined") {
     std::set_terminate([] { std::_Exit(EXIT_SUCCESS); });
     destroy_unjoined_scope();
+
     return EXIT_FAILURE;
   }
   using namespace boost::ut;
+
   "queue_multiple_joiners"_test = [] { expect(queue_multiple_joiners()); };
+
   "close_race"_test = [] { expect(close_race()); };
+
   "associate_lifetime"_test = [] { expect(associate_lifetime()); };
+
   "uses_owned_association"_test = [] { expect(uses_owned_association()); };
+
   "spawn_results"_test = [] { expect(spawn_results()); };
+
   "discarded_future"_test = [] { expect(discarded_future()); };
+
   "stop_callbacks"_test = [] { expect(stop_callbacks()); };
+
   "reentrant_stop_scope"_test = [] { expect(reentrant_stop(true)); };
+
   "reentrant_stop_external"_test = [] { expect(reentrant_stop(false)); };
+
   "dependent_future"_test = [] { expect(dependent_future()); };
+
   "allocator_selection"_test = [] { expect(allocator_selection()); };
   return cfg<override>.run();
 }

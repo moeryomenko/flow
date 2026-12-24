@@ -591,11 +591,13 @@ bool restore_child_completion() {
   auto source = ex::just(20) | ex::continues_on(origin_scheduler) |
                 ex::then([&](int value) noexcept {
                   child_agent = std::this_thread::get_id();
+
                   return value + 1;
                 });
   auto work = std::move(source) |
               ex::on(target_scheduler, ex::then([&](int value) noexcept {
                        adaptor_agent = std::this_thread::get_id();
+
                        return value * 2;
                      }));
   auto op = ex::connect(
@@ -626,6 +628,7 @@ bool rejection_and_delayed_stop() {
     bool started = false;
     auto source = ex::just() | ex::then([&] noexcept {
                     started = true;
+
                     return 42;
                   });
     auto op = ex::connect(
@@ -717,23 +720,32 @@ bool stopped_continuation_context() {
 
 int main() {
   using namespace boost::ut;
+
   "ref_stopped_delivery"_test = [] { expect(ref_stopped_delivery()); };
+
   "captured_stopped_delivery"_test = [] {
     expect(captured_stopped_delivery());
   };
+
   "stopped_loop_delivery"_test = [] { expect(stopped_loop_delivery()); };
+
   "start_then_restore_from_origin"_test = [] {
     expect(start_then_restore(false));
   };
+
   "start_then_restore_from_target"_test = [] {
     expect(start_then_restore(true));
   };
+
   "restore_child_completion"_test = [] { expect(restore_child_completion()); };
+
   "rejection_and_delayed_stop"_test = [] {
     expect(rejection_and_delayed_stop());
   };
+
   "stopped_continuation_context"_test = [] {
     expect(stopped_continuation_context());
   };
+
   return cfg<override>.run();
 }

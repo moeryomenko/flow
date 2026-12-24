@@ -37,72 +37,88 @@ struct void_tuple_element {
   using sender_concept = flow::execution::sender_tag;
   template <std::size_t Index> int get() const noexcept { return 0; }
 };
+
 struct missing_tuple_element {
   using sender_concept = flow::execution::sender_tag;
   template <std::size_t Index> int get() const noexcept { return 0; }
 };
+
 struct negative_tuple_size {
   using sender_concept = flow::execution::sender_tag;
 };
+
 struct runtime_tuple_size {
   using sender_concept = flow::execution::sender_tag;
 };
+
 struct fractional_tuple_size {
   using sender_concept = flow::execution::sender_tag;
 };
+
 struct adl_leaf {
   using sender_concept = flow::execution::sender_tag;
 };
+
 template <std::size_t Index> auto get(adl_leaf) noexcept {
   if constexpr (Index == 0)
     return tuple_tag{};
   else
     return 42;
 }
+
 struct deleted_member_leaf {
   using sender_concept = flow::execution::sender_tag;
   template <std::size_t Index> void get() = delete;
 };
+
 template <std::size_t Index> auto get(deleted_member_leaf) noexcept {
   if constexpr (Index == 0)
     return tuple_tag{};
   else
     return 42;
 }
+
 struct private_member_leaf {
   using sender_concept = flow::execution::sender_tag;
 
 private:
   template <std::size_t Index> void get();
 };
+
 template <std::size_t Index> auto get(private_member_leaf) noexcept {
   if constexpr (Index == 0)
     return tuple_tag{};
   else
     return 42;
 }
+
 struct inherited_probe_leaf : flow::execution::detail::tuple_get_fallback {
   using sender_concept = flow::execution::sender_tag;
 };
+
 template <std::size_t Index> auto get(inherited_probe_leaf) noexcept {
   if constexpr (Index == 0)
     return tuple_tag{};
   else
     return 42;
 }
+
 struct polymorphic_adl_leaf {
   using sender_concept = flow::execution::sender_tag;
   virtual ~polymorphic_adl_leaf() = default;
 };
+
 template <std::size_t Index> auto get(polymorphic_adl_leaf) noexcept {
   if constexpr (Index == 0)
     return tuple_tag{};
   else
     return 42;
 }
+
 struct final_adl_leaf final {
   using sender_concept = flow::execution::sender_tag;
 };
+
 template <std::size_t Index> auto get(final_adl_leaf) noexcept {
   if constexpr (Index == 0)
     return tuple_tag{};
@@ -117,13 +133,16 @@ namespace std {
 template <>
 struct tuple_size<execution_domain_test::tuple_leaf>
     : integral_constant<size_t, 2> {};
+
 template <>
 struct tuple_size<execution_domain_test::void_elements>
     : integral_constant<size_t, 2> {};
+
 template <size_t Index>
 struct tuple_element<Index, execution_domain_test::tuple_leaf> {
   using type = conditional_t<Index == 0, execution_domain_test::tuple_tag, int>;
 };
+
 template <size_t Index>
 struct tuple_element<Index, execution_domain_test::void_elements>
     : tuple_element<Index, execution_domain_test::tuple_leaf> {};
@@ -131,59 +150,77 @@ struct tuple_element<Index, execution_domain_test::void_elements>
 template <>
 struct tuple_size<execution_domain_test::void_tuple_element>
     : integral_constant<size_t, 2> {};
+
 template <>
 struct tuple_size<execution_domain_test::missing_tuple_element>
     : integral_constant<size_t, 2> {};
+
 template <size_t I>
 struct tuple_element<I, execution_domain_test::void_tuple_element> {
   using type = void;
 };
+
 template <>
 struct tuple_element<0, execution_domain_test::missing_tuple_element> {
   using type = int;
 };
+
 template <> struct tuple_size<execution_domain_test::negative_tuple_size> {
   static constexpr int value = -1;
 };
+
 template <> struct tuple_size<execution_domain_test::runtime_tuple_size> {
   static int value;
 };
+
 template <> struct tuple_size<execution_domain_test::fractional_tuple_size> {
   static constexpr double value = 2.5;
 };
+
 template <>
 struct tuple_size<execution_domain_test::adl_leaf>
     : integral_constant<size_t, 2> {};
+
 template <>
 struct tuple_size<execution_domain_test::deleted_member_leaf>
     : integral_constant<size_t, 2> {};
+
 template <>
 struct tuple_size<execution_domain_test::private_member_leaf>
     : integral_constant<size_t, 2> {};
+
 template <>
 struct tuple_size<execution_domain_test::inherited_probe_leaf>
     : integral_constant<size_t, 2> {};
+
 template <>
 struct tuple_size<execution_domain_test::polymorphic_adl_leaf>
     : integral_constant<size_t, 2> {};
+
 template <>
 struct tuple_size<execution_domain_test::final_adl_leaf>
     : integral_constant<size_t, 2> {};
+
 template <size_t I>
 struct tuple_element<I, execution_domain_test::adl_leaf>
     : tuple_element<I, execution_domain_test::tuple_leaf> {};
+
 template <size_t I>
 struct tuple_element<I, execution_domain_test::deleted_member_leaf>
     : tuple_element<I, execution_domain_test::tuple_leaf> {};
+
 template <size_t I>
 struct tuple_element<I, execution_domain_test::private_member_leaf>
     : tuple_element<I, execution_domain_test::tuple_leaf> {};
+
 template <size_t I>
 struct tuple_element<I, execution_domain_test::inherited_probe_leaf>
     : tuple_element<I, execution_domain_test::tuple_leaf> {};
+
 template <size_t I>
 struct tuple_element<I, execution_domain_test::polymorphic_adl_leaf>
     : tuple_element<I, execution_domain_test::tuple_leaf> {};
+
 template <size_t I>
 struct tuple_element<I, execution_domain_test::final_adl_leaf>
     : tuple_element<I, execution_domain_test::tuple_leaf> {};
@@ -287,6 +324,7 @@ constexpr intermediate
 first_domain::transform_sender(ex::set_value_t, initial source,
                                const trace &) const noexcept {
   source.events->record(1);
+
   return {source.events};
 }
 
@@ -294,6 +332,7 @@ constexpr intermediate
 second_domain::transform_sender(ex::set_value_t, intermediate source,
                                 const trace &) const noexcept {
   source.events->record(2);
+
   return source;
 }
 
@@ -301,6 +340,7 @@ constexpr normalized
 start_domain::transform_sender(ex::start_t, intermediate source,
                                const trace &) const noexcept {
   source.events->record(3);
+
   return {source.events};
 }
 
@@ -308,6 +348,7 @@ constexpr normalized
 start_domain::transform_sender(ex::start_t, normalized source,
                                const trace &) const noexcept {
   source.events->record(4);
+
   return source;
 }
 
@@ -404,16 +445,19 @@ struct aggregate_four {
   std::unique_ptr<int> extra;
   int more;
 };
+
 struct aggregate_apply_tag {
   template <class S> constexpr int apply_sender(S &&source) const noexcept {
     return source.value;
   }
 };
+
 struct aggregate_sixteen {
   using sender_concept = ex::sender_tag;
   aggregate_tag tag;
   int a, b, c, d, e, f, g, h, i, j, k, l, m, n, o;
 };
+
 struct aggregate_seventeen {
   using sender_concept = ex::sender_tag;
   aggregate_tag tag;
@@ -573,6 +617,7 @@ bool domain_order() {
 
 int main() {
   using namespace boost::ut;
+
   "aggregate senders transform and apply"_test = [] {
     auto aggregate_result = ex::sync_wait(
         ex::transform_sender(aggregate_leaf{{}, 42, {}}, ex::env<>{}));
@@ -586,20 +631,25 @@ int main() {
     expect(static_cast<bool>(aggregate_result)) << fatal;
     expect(eq(std::get<0>(*aggregate_result), 42));
   };
+
   "domain transformations preserve event order"_test = [] {
     expect(domain_order());
   };
+
   "composed sender closures retain reuse and move semantics"_test = [] {
     auto closure = increment{} | increment{};
     auto consuming = increment{} | scale(2);
+
     expect(eq((opaque_leaf{40} | closure).value, 42));
     expect(eq((opaque_leaf{19} | closure).value, 21));
     expect(eq((opaque_leaf{20} | std::move(consuming)).value, 42));
   };
+
   return cfg<override>.run();
 }
 
 namespace signature_test {
+
 struct domain_env;
 struct end_source {
   using sender_concept = ex::sender_tag;
@@ -609,25 +659,30 @@ struct end_source {
     return ex::completion_signatures<ex::set_value_t(long)>{};
   }
 };
+
 struct intermediate;
 struct original;
 struct completion_domain {
   constexpr intermediate transform_sender(ex::set_value_t, original,
                                           const auto &) const noexcept;
 };
+
 struct start_domain {
   constexpr end_source transform_sender(ex::start_t, intermediate,
                                         const auto &) const noexcept;
 };
+
 struct domain_env {
   constexpr start_domain query(ex::get_domain_t) const noexcept { return {}; }
 };
+
 struct domain_attrs {
   constexpr completion_domain
   query(ex::get_completion_domain_t<>) const noexcept {
     return {};
   }
 };
+
 struct original {
   using sender_concept = ex::sender_tag;
   constexpr domain_attrs get_env() const noexcept { return {}; }
@@ -636,6 +691,7 @@ struct original {
     return {};
   }
 };
+
 struct intermediate {
   using sender_concept = ex::sender_tag;
   template <class Self, class... Env>
@@ -643,11 +699,13 @@ struct intermediate {
     return 0;
   }
 };
+
 constexpr intermediate
 completion_domain::transform_sender(ex::set_value_t, original,
                                     const auto &) const noexcept {
   return {};
 }
+
 constexpr end_source
 start_domain::transform_sender(ex::start_t, intermediate,
                                const auto &) const noexcept {
@@ -660,6 +718,7 @@ struct bad_domain {
     return {};
   }
 };
+
 struct bad_env {
   constexpr bad_domain query(ex::get_domain_t) const noexcept { return {}; }
 };

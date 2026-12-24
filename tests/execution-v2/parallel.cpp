@@ -25,6 +25,7 @@ struct late_consumer {
     }
   }
 };
+
 late_consumer after_main;
 
 struct environment_qualified_sender {
@@ -171,6 +172,7 @@ int main() try {
   const auto attributes = ex::get_env(ex::schedule(scheduler));
 
   using namespace boost::ut;
+
   "parallel scheduler identity and forward progress"_test = [&] {
     expect(scheduler == ex::get_parallel_scheduler());
     expect(ex::get_forward_progress_guarantee(scheduler) ==
@@ -178,20 +180,26 @@ int main() try {
     expect(ex::get_completion_scheduler<ex::set_value_t>(attributes) ==
            scheduler);
   };
+
   "partitioned and zero-length work"_test = [&] {
     expect(partitions(scheduler));
   };
+
   "bulk exceptions propagate through sync wait"_test = [&] {
     expect(bulk_error(scheduler));
   };
+
   "borrowed values retain their identity"_test = [&] {
     expect(borrowed_values(scheduler));
   };
+
   "explicit environment preserves completion signatures"_test = [&] {
     expect(considers_explicit_environment(scheduler));
   };
+
   return cfg<override>.run();
 } catch (const std::exception &error) {
   std::fprintf(stderr, "%s\n", error.what());
+
   return 1;
 }

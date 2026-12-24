@@ -48,6 +48,7 @@ public:
 
   void start() & noexcept {
     const auto token = ex::get_stop_token(ex::get_env(receiver_));
+
     if (token.stop_requested()) {
       complete();
     } else {
@@ -249,8 +250,10 @@ bool storage_failure() {
   auto throwing = ex::just() |
                   ex::then([&]() noexcept -> const payload & { return value; });
   auto work = ex::when_all(std::move(throwing), ex::just(42));
+
   try {
     static_cast<void>(self::sync_wait(std::move(work)));
+
     return false;
   } catch (int error) {
     return error == 37;
@@ -332,6 +335,7 @@ bool racing_errors() {
     return ex::schedule(loop.get_scheduler()) |
            ex::let_value([&, error] noexcept {
              ready.arrive_and_wait();
+
              return ex::just_error(error);
            });
   };
@@ -363,23 +367,33 @@ bool racing_errors() {
 
 int main() {
   using namespace boost::ut;
+
   "standard_stop_reenters_parent"_test = [] {
     expect(stop_reenters_parent<std::stop_source>());
   };
+
   "inplace_stop_reenters_parent"_test = [] {
     expect(stop_reenters_parent<ex::inplace_stop_source>());
   };
+
   "pre_stop_and_error_wins"_test = [] { expect(pre_stop_and_error_wins()); };
+
   "late_stop"_test = [] { expect(late_stop()); };
+
   "callback_retirement"_test = [] { expect(callback_retirement()); };
+
   "storage_failure"_test = [] { expect(storage_failure()); };
+
   "published_in_input_order"_test = [] { expect(published_in_input_order()); };
+
   "racing_errors"_test = [] { expect(racing_errors()); };
+
   "both_waits"_test = [] { expect(both_waits()); };
   return cfg<override>.run();
 }
 
 namespace signature_test {
+
 template <class A, class B> using fan = decltype(ex::when_all(A{}, B{}));
 
 #if defined(SCHED_FLOW_EXECUTION_CXX26_PACKS)
@@ -402,7 +416,9 @@ static_assert(unusable<fan<multi, dep>, E> && unusable<fan<dep, multi>, E>);
 struct immovable {
   immovable(const immovable &) = delete;
 };
+
 using uncapturable = leaf<ex::set_value_t(immovable &)>;
+
 template <class A, class B> consteval bool check_pair() {
   constexpr bool first_dep = std::same_as<A, dep>;
   constexpr bool second_dep = std::same_as<B, dep>;
@@ -441,6 +457,7 @@ template <class A, class B> consteval bool check_pair() {
 
   return true;
 }
+
 template <class... S> consteval bool pairs() {
   return (check_pair<S, good>() && ...) && (check_pair<S, dep>() && ...) &&
          (check_pair<S, multi>() && ...) && (check_pair<S, bad>() && ...);
