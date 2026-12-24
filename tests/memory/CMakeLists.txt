@@ -17,6 +17,7 @@ add_test(NAME flow.memory COMMAND flow-memory-test)
 set_tests_properties(flow.memory PROPERTIES LABELS "unit;integration" TIMEOUT 20)
 
 add_executable(flow-arena-test arena.cpp)
+target_include_directories(flow-arena-test SYSTEM PRIVATE "${BOOST_UT_INCLUDE_DIR}")
 target_link_libraries(flow-arena-test PRIVATE flow::memory Threads::Threads)
 set_target_properties(flow-arena-test PROPERTIES
   CXX_EXTENSIONS OFF
