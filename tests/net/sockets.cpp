@@ -22,6 +22,7 @@
 #include <thread>
 
 namespace {
+
 std::atomic<bool> hold_next_metadata{};
 std::atomic<bool> release_metadata{};
 std::atomic<int> held_descriptor{-1};
@@ -52,6 +53,7 @@ __wrap_getsockname(int fd, sockaddr *address, socklen_t *size) noexcept {
 
     release_metadata.wait(false, std::memory_order_acquire);
   }
+
   return __real_getsockname(fd, address, size);
 }
 
@@ -100,6 +102,7 @@ extern "C" unsigned
 __wrap_io_uring_peek_batch_cqe(io_uring *ring, io_uring_cqe **entries,
                                unsigned count) {
   const auto found = __real_io_uring_peek_batch_cqe(ring, entries, count);
+
   for (auto *entry : std::span{entries, found}) {
     if (entry->user_data == 0 ||
         std::ranges::find(zero_copy_ids, entry->user_data) ==
@@ -113,10 +116,12 @@ __wrap_io_uring_peek_batch_cqe(io_uring *ring, io_uring_cqe **entries,
         ++promised_notifications;
     }
   }
+
   return found;
 }
 
 namespace {
+
 using namespace sched_flow;
 using namespace sched_flow::net;
 using namespace sched_flow::net::linux_native;
@@ -134,6 +139,7 @@ void check(bool condition, const char *message) noexcept {
 
 // Do not run later scenarios on a shared ring after a failed assertion.
 bool scenario_failed{};
+
 void verify(bool condition, const char *message) {
   boost::ut::expect(condition) << message;
   if (!condition) {
@@ -194,6 +200,7 @@ struct fixture {
 
   void drive(auto done) {
     const auto until = io::uring::clock::now() + 2s;
+
     while (!done() && io::uring::clock::now() < until)
       turn(until);
 
@@ -563,6 +570,7 @@ void receive_lane_and_deadline(fixture &f) {
   verify(!f.service.post(receive_some(receiver, bytes), complete, &extra),
          "dropping a stream claim silently restored raw receive");
 }
+
 void receive_pressure_preserves_send_credit(fixture &f) {
   std::array<socket_handle, 3> receivers, senders;
 
@@ -571,6 +579,7 @@ void receive_pressure_preserves_send_credit(fixture &f) {
   std::array<std::optional<outcome>, 3> received;
 
   std::array<io::request_identity, 3> ids{};
+
   for (std::size_t i = 0; i != receivers.size(); ++i) {
     std::array<int, 2> pair{-1, -1};
     verify(::socketpair(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC | SOCK_NONBLOCK, 0,
@@ -660,9 +669,11 @@ void held_metadata_preserves_progress_and_close(fixture &f) {
 int main(int argc, char **argv) try {
   if (argc == 4 && std::string_view{argv[1]} == "bundle-cq-budget") {
     using namespace boost::ut;
+
     "bundle completion budget preserves reserve"_test = [&] {
       bundle_cq_budget({argv[2], argv[3]});
     };
+
     return cfg<override>.run();
   }
 
@@ -721,12 +732,15 @@ int main(int argc, char **argv) try {
       }
     };
     const auto result = cfg<override>.run();
+
     if (result != 0)
       return result;
     if (!started->zero_copy_send) {
       std::puts("SEND_ZC unavailable; copied TCP fallback passed");
+
       return 77;
     }
+
     std::printf("development loopback: %u SEND_ZC results, %u notifications\n",
                 zero_copy_results, zero_copy_notifications);
     return 0;
@@ -759,11 +773,14 @@ int main(int argc, char **argv) try {
   "held metadata preserves progress and close"_test = [&] {
     held_metadata_preserves_progress_and_close(f);
   };
+
   return cfg<override>.run();
 } catch (std::exception const &error) {
   std::fprintf(stderr, "socket test failed: %s\n", error.what());
+
   return 1;
 } catch (...) {
   std::fputs("socket test failed: unknown exception\n", stderr);
+
   return 1;
 }

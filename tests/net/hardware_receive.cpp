@@ -27,6 +27,7 @@
 #include <utility>
 
 namespace {
+
 using sched_flow::io::linux_uring::hardware_receive_config;
 using sched_flow::net::hardware_receive_deployment;
 using sched_flow::net::hardware_receive_identity;
@@ -186,6 +187,7 @@ extern "C" int __wrap_getsockopt(int fd, int level, int name, void *value,
   check(level == SOL_SOCKET, "query socket identity");
   if (*size == sizeof(std::uint64_t)) {
     auto &output = *static_cast<std::uint64_t *>(value);
+
     switch (name) {
     case SO_NETNS_COOKIE:
       output = fd == fixture.fd ? fixture.ns : 31;
@@ -202,15 +204,19 @@ extern "C" int __wrap_getsockopt(int fd, int level, int name, void *value,
   check(fd == fixture.fd && *size == sizeof(int), "query socket type");
 
   auto &output = *static_cast<int *>(value);
+
   switch (name) {
   case SO_DOMAIN:
     output = AF_INET6;
+
     return 0;
   case SO_TYPE:
     output = SOCK_STREAM;
+
     return 0;
   case SO_PROTOCOL:
     output = IPPROTO_TCP;
+
     return 0;
   case SO_BINDTOIFINDEX:
     output = static_cast<int>(fixture.bound_interface);
@@ -238,6 +244,7 @@ extern "C" int __wrap_ioctl(int, unsigned long op, ...) {
   check(iface.ifr_name == request.interface_name, "inspect authorized name");
   if (op == SIOCGIFINDEX) {
     iface.ifr_ifindex = static_cast<int>(fixture.interface_index);
+
     return 0;
   }
   check(op == SIOCETHTOOL, "read-only ethtool inspection");
@@ -251,6 +258,7 @@ extern "C" int __wrap_ioctl(int, unsigned long op, ...) {
     check(command == ETHTOOL_GRXRINGS, "inspect RX queue count");
     reinterpret_cast<ethtool_rxnfc *>(iface.ifr_data)->data = fixture.rx_queues;
   }
+
   return 0;
 }
 
@@ -345,6 +353,7 @@ extern "C" int __wrap_io_uring_register_ifq(io_uring *,
   ifq->offsets.tail = 64;
   ifq->offsets.rqes = fixture.invalid_reply ? region.size : 128;
   area.rq_area_token = token;
+
   return fixture.register_error ? -EOPNOTSUPP : 0;
 }
 
@@ -374,6 +383,7 @@ extern "C" int __wrap_io_uring_submit(io_uring *ring) {
         fixture.push(sqe.addr, -ECANCELED);
     }
   }
+
   return fixture.submit_result;
 }
 
@@ -385,6 +395,7 @@ extern "C" int __wrap_io_uring_get_events(io_uring *) {
 }
 
 namespace {
+
 void exercise_receive(bool target_first) {
   auto policy = reset();
 
@@ -729,6 +740,7 @@ void exhaustion_counts_quarantine() {
                ::close(fixture.fd) == 0,
            "quarantine failed registration within budget");
   }
+
   auto policy = reset();
 
   hardware_receive_service service;
@@ -741,28 +753,39 @@ void exhaustion_counts_quarantine() {
 
 int main() try {
   using namespace boost::ut;
+
   "activation preconditions fail closed"_test = &preconditions;
+
   "malformed registration retains mappings"_test = [] {
     ambiguous_registration(true);
   };
+
   "unsupported registration retains mappings"_test = [] {
     ambiguous_registration(false);
   };
+
   "receive retires after cancel-first completion"_test = [] {
     exercise_receive(false);
   };
+
   "receive retires after target-first completion"_test = [] {
     exercise_receive(true);
   };
+
   "malformed receive seals admission"_test = [] { broken_receive(false); };
+
   "failed submission seals admission"_test = [] { broken_receive(true); };
+
   "overlapping lease fails closed"_test = [] {
     reject_overlapping_lease_and_cq_overflow(false);
   };
+
   "completion overflow fails closed"_test = [] {
     reject_overlapping_lease_and_cq_overflow(true);
   };
+
   "EOF and unexpected completion"_test = &eof_and_corruption;
+
   "destruction without a lease retires resources"_test =
       &destructor_without_lease;
   "close racing last reader preserves release ordering"_test =
@@ -773,6 +796,7 @@ int main() try {
     lease_outlives_owner();
     exhaustion_counts_quarantine();
   };
+
   return cfg<override>.run();
 } catch (std::exception const &error) {
   std::fprintf(stderr, "hardware receive model test failed: %s\n",
@@ -780,5 +804,6 @@ int main() try {
   return 1;
 } catch (...) {
   std::fputs("hardware receive model test failed: unknown exception\n", stderr);
+
   return 1;
 }

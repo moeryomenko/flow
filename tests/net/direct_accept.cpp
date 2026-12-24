@@ -57,8 +57,10 @@ int main() try {
     expect(accepts.cancel_done({0, 0}));
     expect(accepts.reusable());
   };
+
   return cfg<override>.run();
 } catch (const std::exception &error) {
   std::cerr << "direct accept model: " << error.what() << '\n';
+
   return 1;
 }
