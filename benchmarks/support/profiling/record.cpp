@@ -234,6 +234,7 @@ std::expected<void, std::string> wait_for_producers(int reader,
                                                     child_process &child) {
   const auto deadline = clock::now() + 30s;
   pollfd readiness{reader, POLLIN, 0};
+
   for (;;) {
     if (interrupt_scope::interrupted()) {
       return std::unexpected("interrupted by SIGINT before Perfetto was ready");
@@ -253,9 +254,11 @@ std::expected<void, std::string> wait_for_producers(int reader,
       return std::unexpected(
           "Perfetto did not confirm that its data sources started");
     }
+
     if (result < 0 && errno != EINTR) {
       return std::unexpected("cannot poll Perfetto readiness descriptor");
     }
+
     const auto status = child.poll();
     if (!status || *status) {
       return std::unexpected("Perfetto exited before its data sources started");
@@ -427,6 +430,7 @@ data_sources {{ config {{ name: "linux.process_stats" process_stats_config {{
   if (const auto signal = child->signal_group(SIGINT); !signal) {
     return signal;
   }
+
   const auto status =
       child->wait_until(clock::now() + 10s, interrupt_scope::interrupted);
 

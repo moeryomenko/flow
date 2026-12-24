@@ -23,6 +23,7 @@ bool nonnegative_integer(const json &value) {
 
 bool integer_field(const json &record, std::string_view key) {
   const auto field = record.find(key);
+
   return field != record.end() && field->is_number_integer();
 }
 
@@ -39,9 +40,11 @@ std::string_view open_error(const json &error) {
   if (error == EACCES || error == EPERM) {
     return "permission-denied";
   }
+
   if (error == ENOSYS || error == EOPNOTSUPP) {
     return "unsupported";
   }
+
   return "open-failed";
 }
 
@@ -66,11 +69,13 @@ json evaluate_counter(const json &event, std::optional<std::uint64_t> work) {
   const auto reading = event.find("reading");
   if (reading == event.end() || !reading->is_array()) {
     status(result, "invalid", "invalid-native-counter-schema");
+
     return result;
   }
   if (reading->size() != 3 ||
       !std::ranges::all_of(*reading, nonnegative_integer)) {
     status(result, "invalid", "malformed-counter-read");
+
     return result;
   }
 
@@ -81,6 +86,7 @@ json evaluate_counter(const json &event, std::optional<std::uint64_t> work) {
   const auto running = reading->at(2).get<std::uint64_t>();
   if (running > enabled) {
     status(result, "invalid", "malformed-counter-read");
+
     return result;
   }
 
@@ -90,6 +96,7 @@ json evaluate_counter(const json &event, std::optional<std::uint64_t> work) {
   result["time_running_ns"] = running;
   if (running == 0) {
     status(result, "unavailable", "counter-did-not-run");
+
     return result;
   }
 

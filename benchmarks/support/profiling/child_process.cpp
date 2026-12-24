@@ -39,11 +39,13 @@ struct spawn_configuration {
             O_WRONLY | O_CREAT | O_TRUNC, 0600)) {
       return error;
     }
+
     if (const auto error = posix_spawn_file_actions_addopen(
             actions, STDERR_FILENO, diagnostics.c_str(),
             O_WRONLY | O_CREAT | O_TRUNC, 0600)) {
       return error;
     }
+
     if (descriptor) {
       if (const auto error = posix_spawn_file_actions_adddup2(
               actions, descriptor->source, descriptor->destination)) {
@@ -62,6 +64,7 @@ struct spawn_configuration {
     if (const auto error = posix_spawnattr_setpgroup(attributes, 0)) {
       return error;
     }
+
     return posix_spawnattr_setflags(attributes, POSIX_SPAWN_SETPGROUP |
                                                     POSIX_SPAWN_SETSIGDEF);
   }
@@ -76,6 +79,7 @@ bool interrupt_scope::install() noexcept {
 
   caught_interrupt = 0;
   installed_ = sigaction(SIGINT, &action, &previous_) == 0;
+
   return installed_;
 }
 
@@ -96,6 +100,7 @@ child_process::~child_process() {
   }
   // The group may contain descendants after its leader exits.
   kill(-pid_, SIGKILL);
+
   while (waitpid(pid_, nullptr, 0) == -1 && errno == EINTR) {
   }
 }
@@ -174,10 +179,12 @@ std::expected<std::optional<child_status>, std::string> child_process::poll() {
   if (result == -1) {
     return std::unexpected(process_error("wait for child process", errno));
   }
+
   if (status.si_pid != 0) {
     status_ = status.si_code == CLD_EXITED ? child_status{status.si_status, 0}
                                            : child_status{-1, status.si_status};
   }
+
   return status_;
 }
 
@@ -209,6 +216,7 @@ std::expected<void, std::string> child_process::signal_group(int signal) const {
   if (kill(-pid_, signal) == -1 && errno != ESRCH) {
     return std::unexpected(process_error("signal child process group", errno));
   }
+
   return {};
 }
 

@@ -131,6 +131,7 @@ struct decimal {
 
 std::string strip(const std::string &value) {
   const auto first = value.find_first_not_of('0');
+
   return first == std::string::npos ? "0" : value.substr(first);
 }
 
@@ -158,6 +159,7 @@ std::string increment(std::string value) {
   for (auto it = value.rbegin(); it != value.rend(); ++it) {
     if (*it != '9') {
       ++*it;
+
       return value;
     }
 
@@ -379,6 +381,7 @@ std::string read_stat_capture(const std::filesystem::path &path) {
   }
 
   std::string content;
+
   try {
     content.assign(std::istreambuf_iterator<char>{input}, {});
   } catch (const std::ios_base::failure &) {
