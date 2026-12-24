@@ -1199,7 +1199,8 @@ int main(int argc, char **argv) {
   try {
     require(argc == 9 ||
                 (argc == 10 && std::string_view{argv[9]} == "--input-witness"),
-            "use the cpu_workloads.py replay driver");
+            "usage: flow-cpu-workloads CPU PRODUCER SIBLING ADMISSION "
+            "PREFETCH CACHE LOAD LINE_BYTES [--input-witness]");
     const configuration config(argv);
 
     auto input = read_ledger();
