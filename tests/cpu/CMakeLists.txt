@@ -47,6 +47,7 @@ set_tests_properties(flow.cpu.grants-model flow.cpu.grants-races
   PROPERTIES LABELS unit TIMEOUT 20)
 
 add_executable(flow-cpu-workers-test workers.cpp)
+target_include_directories(flow-cpu-workers-test SYSTEM PRIVATE "${flow_admission_ut_include}")
 target_include_directories(flow-cpu-workers-test PRIVATE
   "${PROJECT_SOURCE_DIR}/src/cpu/workers"
   "${PROJECT_SOURCE_DIR}/src/cpu/admission"
