@@ -1,49 +1,64 @@
 #include "accept/batch.hpp"
 
+#include <boost/ut.hpp>
 #include <cerrno>
-#include <cstdlib>
+#include <exception>
+#include <iostream>
 
-namespace {
-using sched_flow::io::uring::direct_accept::batch;
+int main() try {
+  using namespace boost::ut;
+  using sched_flow::io::uring::direct_accept::batch;
+  using sched_flow::io::uring::direct_accept::slots;
 
-void check(bool condition) {
-  if (!condition)
-    std::abort();
-}
-} // namespace
+  "cancel ACK preserves late accepted slots in completion order"_test = [] {
+    batch accepts;
+    expect(!accepts.next_slot());
+    expect(accepts.target({1, IORING_CQE_F_MORE | IORING_CQE_F_SOCK_NONEMPTY}));
+    expect(accepts.cancel_started());
+    expect(accepts.cancel_done({-EALREADY, 0}));
+    expect(!accepts.next_slot());
+    expect(!accepts.reusable());
+    expect(!accepts.target({1, IORING_CQE_F_MORE}));
+    expect(!accepts.target({2, IORING_CQE_F_MORE}));
+    expect(accepts.target({0, IORING_CQE_F_MORE}));
+    expect(accepts.target({-ECANCELED, 0}));
+    expect(!accepts.target({0, 0}));
+    expect(eq(accepts.next_slot().value_or(slots), 1U));
+    expect(!accepts.reusable());
+    expect(accepts.closed(1));
+    expect(!accepts.reusable());
+    expect(eq(accepts.next_slot().value_or(slots), 0U));
+    expect(!accepts.closed(1));
+    expect(accepts.closed(0));
+    expect(accepts.reusable());
+  };
 
-int main() {
-  batch accepts;
-  check(!accepts.next_slot());
-  check(accepts.target({1, IORING_CQE_F_MORE | IORING_CQE_F_SOCK_NONEMPTY}));
-  check(accepts.cancel_started());
-  check(accepts.cancel_done({-EALREADY, 0}));
-  // The cancel ACK cannot retire the target or its range; a late shot still
-  // has an installation obligation and delivery is in CQE order.
-  check(!accepts.next_slot() && !accepts.reusable());
-  check(!accepts.target({1, IORING_CQE_F_MORE}));
-  check(!accepts.target({2, IORING_CQE_F_MORE}));
-  check(accepts.target({0, IORING_CQE_F_MORE}));
-  check(accepts.target({-ECANCELED, 0}));
-  check(!accepts.target({0, 0}));
-  check(accepts.next_slot() == 1 && !accepts.reusable());
-  check(accepts.closed(1) && !accepts.reusable());
-  check(accepts.next_slot() == 0 && !accepts.closed(1));
-  check(accepts.closed(0) && accepts.reusable());
+  "target final waits for cancel ACK and the last direct close"_test = [] {
+    batch accepts;
+    expect(accepts.target({0, IORING_CQE_F_MORE}));
+    expect(accepts.cancel_started());
+    expect(!accepts.target({-ECANCELED, IORING_CQE_F_MORE}));
+    expect(accepts.target({-ENFILE, IORING_CQE_F_SOCK_NONEMPTY}));
+    expect(eq(accepts.error(), ENFILE));
+    expect(!accepts.next_slot());
+    expect(!accepts.reusable());
+    expect(accepts.cancel_done({-ENOENT, 0}));
+    expect(eq(accepts.next_slot().value_or(slots), 0U));
+    expect(accepts.closed(0));
+    expect(accepts.reusable());
+  };
 
-  batch reverse;
-  check(reverse.target({0, IORING_CQE_F_MORE}));
-  check(reverse.cancel_started());
-  check(!reverse.target({-ECANCELED, IORING_CQE_F_MORE}));
-  check(reverse.target({-ENFILE, IORING_CQE_F_SOCK_NONEMPTY}));
-  check(reverse.error() == ENFILE);
-  check(!reverse.next_slot() && !reverse.reusable());
-  check(reverse.cancel_done({-ENOENT, 0}));
-  check(reverse.next_slot() == 0 && reverse.closed(0) && reverse.reusable());
-
-  batch empty;
-  check(empty.cancel_started());
-  check(empty.target({-ECANCELED, 0}));
-  check(!empty.reusable() && !empty.cancel_done({0, IORING_CQE_F_MORE}));
-  check(empty.cancel_done({0, 0}) && empty.reusable());
+  "empty canceled range needs a valid final ACK before reuse"_test = [] {
+    batch accepts;
+    expect(accepts.cancel_started());
+    expect(accepts.target({-ECANCELED, 0}));
+    expect(!accepts.reusable());
+    expect(!accepts.cancel_done({0, IORING_CQE_F_MORE}));
+    expect(accepts.cancel_done({0, 0}));
+    expect(accepts.reusable());
+  };
+  return cfg<override>.run();
+} catch (const std::exception &error) {
+  std::cerr << "direct accept model: " << error.what() << '\n';
+  return 1;
 }

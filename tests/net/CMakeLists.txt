@@ -24,6 +24,7 @@ if(TARGET flow::linux_uring)
   add_executable(flow-net-direct-test direct_accept.cpp)
   target_include_directories(flow-net-direct-test PRIVATE
     "${PROJECT_SOURCE_DIR}/src/io/uring")
+  target_include_directories(flow-net-direct-test SYSTEM PRIVATE "${BOOST_UT_INCLUDE_DIR}")
   target_link_libraries(flow-net-direct-test PRIVATE
     flow::linux_uring PkgConfig::FlowLiburing)
   set_target_properties(flow-net-direct-test PROPERTIES
