@@ -2,6 +2,7 @@
 #include <array>
 #include <atomic>
 #include <barrier>
+#include <boost/ut.hpp>
 #include <cstdint>
 #include <cstdlib>
 #include <sched.h>
@@ -10,7 +11,13 @@
 #include <vector>
 namespace m = sched_flow::memory::detail;
 namespace vm = sched_flow::memory::linux_vm;
+std::thread::id test_thread;
+std::atomic<unsigned> worker_checks{};
 void check(bool v) {
+  if (std::this_thread::get_id() == test_thread)
+    boost::ut::expect(v);
+  else
+    worker_checks.fetch_add(1, std::memory_order_relaxed);
   if (!v)
     std::abort();
 }
@@ -156,10 +163,7 @@ void check_partial_remote_credit_and_retirement() {
   check(control.pending().withheld_bytes == 0);
 }
 
-int main() {
-  check_adaptive_reclaim();
-
-  check_partial_remote_credit_and_retirement();
+void heap_lifecycle() {
 
   constexpr std::size_t window_size = std::size_t{16} * 1024 * 1024;
   auto reservation = vm::reservation::reserve(window_size, 65536);
@@ -520,4 +524,24 @@ int main() {
     m::worker_heap after_reclaim(control, &next);
     check(!after_reclaim);
   }
+}
+
+int main(int argc, const char **argv) {
+  test_thread = std::this_thread::get_id();
+  using namespace boost::ut;
+  [[maybe_unused]] suite heaps = [] {
+    "worker heap/adaptive reclaim"_test = [] {
+      worker_checks = 0;
+      check_adaptive_reclaim();
+      check(worker_checks.load() > 0);
+    };
+    "worker heap/partial remote credit and retirement"_test =
+        check_partial_remote_credit_and_retirement;
+    "worker heap/allocation and ownership lifetime"_test = [] {
+      worker_checks = 0;
+      heap_lifecycle();
+      check(worker_checks.load() > 0);
+    };
+  };
+  return cfg<override>.run({.argc = argc, .argv = argv});
 }

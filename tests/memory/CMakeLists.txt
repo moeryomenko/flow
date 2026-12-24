@@ -95,6 +95,7 @@ set_tests_properties(flow.slab PROPERTIES LABELS unit TIMEOUT 20)
 
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
   add_executable(flow-worker-heap-test worker_heap.cpp)
+  target_include_directories(flow-worker-heap-test SYSTEM PRIVATE "${BOOST_UT_INCLUDE_DIR}")
   target_link_libraries(flow-worker-heap-test PRIVATE flow::memory Threads::Threads)
   set_target_properties(flow-worker-heap-test PROPERTIES CXX_EXTENSIONS OFF CXX_SCAN_FOR_MODULES OFF COMPILE_WARNING_AS_ERROR ON)
   target_compile_options(flow-worker-heap-test PRIVATE "$<$<CXX_COMPILER_FRONTEND_VARIANT:GNU>:-Wall;-Wextra;-Wpedantic>")
