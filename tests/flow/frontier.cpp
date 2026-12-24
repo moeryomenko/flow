@@ -13,6 +13,7 @@
 #include <utility>
 
 namespace {
+
 thread_local bool forbid_allocations = false;
 }
 
@@ -22,6 +23,7 @@ void *operator new(std::size_t size) {
       return address;
     }
   }
+
   std::abort();
 }
 
@@ -31,6 +33,7 @@ void operator delete[](void *address) noexcept { ::operator delete(address); }
 void operator delete(void *address, std::size_t) noexcept {
   ::operator delete(address);
 }
+
 void operator delete[](void *address, std::size_t) noexcept {
   ::operator delete[](address);
 }
@@ -162,6 +165,7 @@ void validation_and_reuse() {
   probe(failed_with(f.gate.try_start(*next, 1), skipped));
   probe(f.gate.try_retire(*next).has_value());
   forbid_allocations = false;
+
   for (std::size_t index = 0; index < count; ++index)
     boost::ut::expect(checks[index]);
 }
@@ -255,11 +259,13 @@ void sharing_and_transitive_failure() {
   auto const other = second.accept(f.gate, other_plan);
   verify(sharing && other);
   verify(failed_with(third.accept(f.gate, other_plan), frontier_exhausted));
+
   for (std::size_t id = 0; id < can_share.size(); ++id) {
     auto active = f.gate.try_start(*sharing, id);
     verify(active.has_value());
     active->finish(flow::outcome::success);
   }
+
   auto shared_reader = f.gate.try_start(*other, 0);
   verify(shared_reader.has_value());
   shared_reader->finish(flow::outcome::success);
@@ -377,6 +383,7 @@ void seal_races_with_root_publication() {
     verify(accepted.error() == roots_sealed);
     return;
   }
+
   auto root = f.gate.try_start(*accepted, 0);
   verify(root.has_value());
   verify(failed_with(f.gate.try_start(*accepted, 1), not_ready));
@@ -395,6 +402,7 @@ int main(int argc, const char **argv) {
     "frontier/allocation-free validation and reuse"_test = [] {
       validation_and_reuse();
     };
+
     "frontier/sealed descendants publish and retain storage"_test =
         sealed_descendants_publish_and_keep_storage;
     "frontier/sharing and transitive failure"_test =
@@ -408,5 +416,6 @@ int main(int argc, const char **argv) {
         seal_races_with_root_publication();
     };
   };
+
   return cfg<override>.run({.argc = argc, .argv = argv});
 }
