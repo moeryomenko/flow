@@ -39,3 +39,23 @@ jobs:
             -v "$GITHUB_WORKSPACE:/flow" -w /flow \
             archlinux@sha256:4d20337386fe97f8da4f9815250ea19adbb813db31a8e2cf47d9c8dceefd6c7b \
             bash .github/ci/check.sh "$PROFILE"
+      - name: Retain CTest and package diagnostics
+        if: ${{ !cancelled() && matrix.profile != 'format' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: flow-ctest-${{ matrix.profile }}-${{ github.run_attempt }}
+          retention-days: 7
+          if-no-files-found: warn
+          path: |
+            build/${{ matrix.profile }}/registered.json
+            build/${{ matrix.profile }}/results.xml
+            build/${{ matrix.profile }}/Testing/Temporary/LastTest*.log
+            build/${{ matrix.profile }}/test-evidence/**/phases.tsv
+            build/${{ matrix.profile }}/test-evidence/**/*.exit
+            build/${{ matrix.profile }}/test-evidence/**/*.stderr
+            build/${{ matrix.profile }}/test-evidence/**/*.log
+            build/${{ matrix.profile }}/test-evidence/**/*.xml
+            build/${{ matrix.profile }}/test-evidence/**/suite.txt
+            build/${{ matrix.profile }}/test-evidence/**/required-tests.txt
+            build/${{ matrix.profile }}/test-evidence/**/expected.json
+            build/${{ matrix.profile }}/test-evidence/**/verdict.json

@@ -1,4 +1,4 @@
-function(begin_test_evidence suite producer)
+function(create_evidence_directory suite producer)
   if(NOT suite MATCHES "^[a-z][a-z0-9-]*$")
     message(FATAL_ERROR "Invalid evidence suite: ${suite}")
   endif()
@@ -12,6 +12,7 @@ function(begin_test_evidence suite producer)
       FATAL_ERROR "The CTest evidence directory must be absolute: ${root}"
     )
   endif()
+  file(MAKE_DIRECTORY "${work_dir}" "${root}")
   file(REAL_PATH "${work_dir}" work_path)
   file(REAL_PATH "${root}" root_path)
   cmake_path(IS_PREFIX work_path "${root_path}" NORMALIZE inside_work)
@@ -23,13 +24,22 @@ function(begin_test_evidence suite producer)
     message(FATAL_ERROR "CTest evidence directory already exists: ${directory}")
   endif()
   file(MAKE_DIRECTORY "${directory}")
-  file(WRITE "${directory}/suite.txt" "${suite}\n")
   set(evidence_dir "${directory}" PARENT_SCOPE)
+endfunction()
+
+function(begin_test_evidence suite producer)
+  create_evidence_directory("${suite}" "${producer}")
+  file(WRITE "${evidence_dir}/suite.txt" "${suite}\n")
+  set(evidence_dir "${evidence_dir}" PARENT_SCOPE)
 endfunction()
 
 function(record_command phase)
   string(REPLACE ";" "\n" invocation "${ARGN}")
   file(WRITE "${evidence_dir}/${phase}.argv" "${invocation}\n")
+  # Log before spawning, so a CTest timeout leaves an identifiable open phase.
+  # Use file times so SOURCE_DATE_EPOCH does not freeze these timestamps.
+  file(TIMESTAMP "${evidence_dir}/${phase}.argv" started "%Y-%m-%dT%H:%M:%S.%fZ" UTC)
+  file(APPEND "${evidence_dir}/phases.tsv" "${started}\t${phase}\tstart\n")
   execute_process(
     COMMAND ${ARGN}
     OUTPUT_FILE "${evidence_dir}/${phase}.log"
@@ -37,6 +47,8 @@ function(record_command phase)
     RESULT_VARIABLE result
   )
   file(WRITE "${evidence_dir}/${phase}.exit" "${result}\n")
+  file(TIMESTAMP "${evidence_dir}/${phase}.exit" finished "%Y-%m-%dT%H:%M:%S.%fZ" UTC)
+  file(APPEND "${evidence_dir}/phases.tsv" "${finished}\t${phase}\tend\t${result}\n")
   set(command_result "${result}" PARENT_SCOPE)
 endfunction()
 

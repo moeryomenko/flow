@@ -135,43 +135,8 @@ add_test(NAME flow.version COMMAND flow-version-test)
 set_tests_properties(flow.version PROPERTIES LABELS unit TIMEOUT 10)
 
 get_property(consumer_multi_config GLOBAL PROPERTY GENERATOR_IS_MULTI_CONFIG)
-add_test(
-  NAME flow.installed-consumer
-  COMMAND
-  "${CMAKE_COMMAND}"
-  -Devidence_suite=core
-  "-Devidence_runner=$<TARGET_FILE:flow-ctest-evidence>"
-  "-Dproducer_build=${PROJECT_BINARY_DIR}"
-  "-Dproducer_libdir=${CMAKE_INSTALL_LIBDIR}"
-  "-Dconsumer_source=${CMAKE_CURRENT_SOURCE_DIR}/consumer"
-  "-Dhosted_test_source=${CMAKE_CURRENT_SOURCE_DIR}/hosted/hosted.cpp"
-  "-Dhosted_example_source=${PROJECT_SOURCE_DIR}/tests/native-examples/hosted.cpp"
-  "-Dtry_schedule_test_source=${CMAKE_CURRENT_SOURCE_DIR}/try_schedule"
-  "-Dtry_schedule_audit_script=${try_schedule_audit_script}"
-  "-Dexpect_try_schedule=${FLOW_ENABLE_TRY_SCHEDULE}"
-  "-Dexpect_bulk=${FLOW_ENABLE_BULK}"
-  "-Dexpect_linux_uring=$<TARGET_EXISTS:flow-linux-uring>"
-  "-Dexpect_runtime=$<TARGET_EXISTS:flow-runtime>"
-  "-Dexpect_transport=$<TARGET_EXISTS:flow-transport>"
-  "-Dexpect_execution=$<TARGET_EXISTS:flow-execution>"
-  "-Dtest_root=${CMAKE_CURRENT_BINARY_DIR}"
-  "-Dgenerator=${CMAKE_GENERATOR}"
-  "-Dgenerator_platform=${CMAKE_GENERATOR_PLATFORM}"
-  "-Dgenerator_toolset=${CMAKE_GENERATOR_TOOLSET}"
-  "-Dmulti_config=${consumer_multi_config}"
-  "-Dcompiler=${CMAKE_CXX_COMPILER}"
-  "-Dconfig=$<CONFIG>"
-  "-Dctest=${CMAKE_CTEST_COMMAND}"
-  -P
-  "${CMAKE_CURRENT_SOURCE_DIR}/installed-consumer.cmake"
-)
-set_tests_properties(
-  flow.installed-consumer
-  PROPERTIES
-  LABELS consumer
-  TIMEOUT
-  180
-)
+include(CoreConsumer.cmake)
+add_flow_core_consumer("$<TARGET_FILE:flow-ctest-evidence>")
 
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CMAKE_SIZEOF_VOID_P EQUAL 8 AND CMAKE_CXX_COMPILER_FRONTEND_VARIANT STREQUAL "GNU" AND NOT CMAKE_CROSSCOMPILING)
   include(CheckCXXSymbolExists)
@@ -224,28 +189,35 @@ if(FLOW_TEST_NAMED_URING)
 endif()
 
 if(CMAKE_GENERATOR MATCHES "^Ninja" AND CMAKE_CXX_COMPILER_ID MATCHES "^(GNU|Clang|AppleClang)$" AND CMAKE_CXX_COMPILER_FRONTEND_VARIANT STREQUAL "GNU" AND NOT CMAKE_CROSSCOMPILING)
-  add_test(
-    NAME flow.package-configurations
-    COMMAND
-    "${CMAKE_COMMAND}"
-    -Devidence_suite=package-configurations
-    "-Devidence_runner=$<TARGET_FILE:flow-ctest-evidence>"
+  set(package_args
     "-Dproducer_build=${PROJECT_BINARY_DIR}"
     "-Dconfig=$<CONFIG>"
-    "-Dproject_source=${PROJECT_SOURCE_DIR}"
     "-Dtest_root=${CMAKE_CURRENT_BINARY_DIR}"
     "-Dcompiler=${CMAKE_CXX_COMPILER}"
-    "-Dctest=${CMAKE_CTEST_COMMAND}"
-    -P
-    "${CMAKE_CURRENT_SOURCE_DIR}/package-configurations.cmake"
   )
-  set_tests_properties(
-    flow.package-configurations
-    PROPERTIES
-    LABELS consumer
-    TIMEOUT
-    180
+  foreach(case IN ITEMS
+      release-exceptions multi-release-exceptions global-exceptions
+      release-rtti multi-release-rtti global-rtti multi-custom-rtti)
+    add_test(
+      NAME flow.package-configurations.${case}
+      COMMAND "${CMAKE_COMMAND}" ${package_args} "-Dcase=${case}"
+              -P "${CMAKE_CURRENT_SOURCE_DIR}/package-rejection.cmake"
+    )
+    set_tests_properties(flow.package-configurations.${case} PROPERTIES
+      LABELS "consumer;package;package-negative" TIMEOUT 45)
+  endforeach()
+
+  add_test(
+    NAME flow.package-configurations
+    COMMAND "${CMAKE_COMMAND}" ${package_args}
+      -Devidence_suite=package-configurations
+      "-Devidence_runner=$<TARGET_FILE:flow-ctest-evidence>"
+      "-Dctest=${CMAKE_CTEST_COMMAND}"
+      -P "${CMAKE_CURRENT_SOURCE_DIR}/package-configurations.cmake"
   )
+  # Leave a separate budget for the producer before the nested consumer.
+  set_tests_properties(flow.package-configurations PROPERTIES
+    LABELS "consumer;package" PROCESSORS 2 TIMEOUT 480)
 endif()
 
 add_subdirectory(memory)

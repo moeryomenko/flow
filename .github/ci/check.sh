@@ -32,8 +32,14 @@ if [[ $1 != format ]]; then
   cmake --preset "$1" -DFLOW_UT_INCLUDE="$PWD/build/format-ut/include" \
     -DFLOW_REPORTER_FETCH_JSON=ON -DFLOW_TEST_FETCH_PUGIXML=ON
   cmake --build --preset "$1"
-  if ! ctest --preset "$1"; then
-    find "build/$1/test-evidence" -name build.log -exec tail -n 40 {} +
+  build="$PWD/build/$1"
+  ctest --preset "$1" --show-only=json-v1 > "$build/registered.json"
+  cmake "-Dcatalog=$build/registered.json" -P .github/ci/check-packages.cmake
+  if ! ctest --preset "$1" --output-junit "$build/results.xml"; then
+    if [[ -d $build/test-evidence ]]; then
+      find "$build/test-evidence" -name phases.tsv -exec tail -n 12 {} +
+      find "$build/test-evidence" -name build.log -exec tail -n 40 {} +
+    fi
     exit 1
   fi
   cpack --preset "$1"
