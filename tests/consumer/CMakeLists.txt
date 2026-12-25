@@ -211,6 +211,9 @@ function(check_domain_mandate variant diagnostic)
   set(CMAKE_TRY_COMPILE_TARGET_TYPE STATIC_LIBRARY)
   try_compile(accepted
     SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/domain-query-mandates.cpp"
+    # Match the positive consumer-domains target. These probes are ordinary
+    # C++ sources, each with a separate expected compilation failure.
+    CMAKE_FLAGS "-DCMAKE_CXX_SCAN_FOR_MODULES:BOOL=OFF"
     COMPILE_DEFINITIONS "-D${variant}"
     LINK_LIBRARIES flow::core
     CXX_EXTENSIONS OFF
