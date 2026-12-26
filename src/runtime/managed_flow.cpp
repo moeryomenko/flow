@@ -300,7 +300,9 @@ auto state::accept_managed(::flow::graph::description const &plan,
     item.successors[edge.predecessor] |= 1U << edge.successor;
     ++item.dependencies[edge.successor];
 
-    if (edge.policy == ::flow::graph::dependency::after_terminal) {
+    // A handled predecessor already brought all its ancestors into the set.
+    if (edge.policy == ::flow::graph::dependency::after_terminal &&
+        !(item.handled_failures & (1U << edge.predecessor))) {
       const auto count = plan.nodes.size();
       for (std::size_t id = 0; id != count; ++id) {
         if (id == edge.predecessor ||
