@@ -11,6 +11,7 @@
 #include <llvm/Support/raw_ostream.h>
 
 #include <algorithm>
+#include <bitset>
 #include <limits>
 #include <map>
 #include <utility>
@@ -21,6 +22,7 @@ namespace {
 using llvm::StringRef;
 
 constexpr StringRef prefix = "flow:";
+constexpr std::size_t max_tasks = 128;
 
 struct prerequisite {
   std::size_t successor;
@@ -223,7 +225,7 @@ bool analyzer::parse_task(clang::FunctionDecl const &function,
   if (fields[6] != "1")
     return error(loc, "unbounded expansion or unsupported bound (expected 1)");
 
-  if (result.tasks.size() == 128)
+  if (result.tasks.size() == max_tasks)
     return error(loc, "recipe exceeds the 128-node analysis bound");
   if (std::ranges::any_of(result.tasks, [&](task const &other) {
         return other.name == fields[1];
@@ -498,7 +500,7 @@ bool analyzer::parse(clang::TranslationUnitDecl const &unit,
     return error({}, "no task definitions in the recipe");
 
   auto const count = result.tasks.size();
-  std::vector reachable(count, std::vector<bool>(count));
+  std::vector<std::bitset<max_tasks>> reachable(count);
 
   for (auto const &require : prerequisites_) {
     auto const it = std::ranges::find(result.tasks, require.name, &task::name);
@@ -515,9 +517,8 @@ bool analyzer::parse(clang::TranslationUnitDecl const &unit,
 
   for (std::size_t via = 0; via < count; ++via)
     for (std::size_t from = 0; from < count; ++from)
-      for (std::size_t to = 0; to < count; ++to)
-        reachable[from][to] =
-            reachable[from][to] || (reachable[from][via] && reachable[via][to]);
+      if (reachable[from][via])
+        reachable[from] |= reachable[via];
   for (std::size_t from = 0; from < count; ++from) {
     if (reachable[from][from])
       return error({}, "cyclic dependency");
