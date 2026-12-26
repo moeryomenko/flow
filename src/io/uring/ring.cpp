@@ -951,6 +951,16 @@ turn_result ring_owner::run_one(owner_work &work, bool *did_work) noexcept {
   if (did_work)
     *did_work = serviced;
 
+  // The notifier can be drained after the caller scanned its own work.
+  // Return to that caller for a fresh scan before another park.
+  if (delivered || wake_events_ != wakes_before || commands_sealed_ ||
+      !progressed || !poll_live_ || storage_outstanding_ ||
+      io_uring_sq_ready(&ring_) || io_uring_cq_ready(&ring_) ||
+      io_uring_cq_has_overflow(&ring_)) {
+    in_turn_ = false;
+    return turn_result::active;
+  }
+
   auto deadline = work.deadline();
 
   if (service_) {
@@ -963,16 +973,6 @@ turn_result ring_owner::run_one(owner_work &work, bool *did_work) noexcept {
     const auto client_deadline = client_->deadline();
     if (client_deadline && (!deadline || *client_deadline < *deadline))
       deadline = client_deadline;
-  }
-
-  // The notifier can be drained after the caller scanned its own work.
-  // Return to that caller for a fresh scan before another park.
-  if (delivered || wake_events_ != wakes_before || commands_sealed_ ||
-      !progressed || !poll_live_ || storage_outstanding_ ||
-      io_uring_sq_ready(&ring_) || io_uring_cq_ready(&ring_) ||
-      io_uring_cq_has_overflow(&ring_)) {
-    in_turn_ = false;
-    return turn_result::active;
   }
 #ifdef FLOW_TEST_BATCH_SELECTION
   if (batch_)

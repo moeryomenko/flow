@@ -175,10 +175,12 @@ public:
 
   std::optional<flow::io::uring::clock::time_point>
   deadline() noexcept override {
+    ++deadline_queries;
     return end;
   }
 
   native_port *local_wake{};
+  unsigned deadline_queries{};
   bool continuous = false;
   std::latch *enter_park = nullptr;
   std::latch *posted = nullptr;
@@ -642,6 +644,7 @@ int native(std::optional<baseline_pin> pin, bool fixed = false) {
   // Pending local work keeps the owner out of the wait path. Servicing a real
   // deferred wake CQE in that state requires nonblocking GETEVENTS progress.
   work.continuous = true;
+  const auto queries = work.deadline_queries;
 
   const auto wakes = ring.wake_events();
   std::jthread notifier{
@@ -655,6 +658,8 @@ int native(std::optional<baseline_pin> pin, bool fixed = false) {
 
   check(ring.wake_events() > wakes,
         "deferred wake CQE starved under continuous work");
+  check(work.deadline_queries == queries,
+        "delivery turns queried unused park deadlines");
 
   work.continuous = false;
   work.adopted = nullptr;
