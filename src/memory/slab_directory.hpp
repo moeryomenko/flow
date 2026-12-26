@@ -33,13 +33,20 @@ slab_class_for(std::size_t bytes, std::size_t alignment) noexcept {
   }
 
   const auto aligned = (bytes + alignment - 1) & ~(alignment - 1);
-  const auto band = std::bit_width((aligned - 1) / 128);
-  const auto quantum = std::size_t{16} << band;
+  if (aligned <= 128) {
+    const auto index = (aligned - 1) / 16;
+    return slab_class{index, (index + 1) * 16, 16384};
+  }
+
+  const auto band =
+      static_cast<std::size_t>(std::bit_width((aligned - 1) / 128));
+  const auto shift = 4 + band;
+  const auto quantum = std::size_t{1} << shift;
   const auto size = (aligned + quantum - 1) & ~(quantum - 1);
 
   // The first band has eight classes. Later bands double the quantum
   // and use its fifth through eighth multiples.
-  const auto index = 4 * band + size / quantum - 1;
+  const auto index = 4 * band + ((aligned - 1) >> shift);
 
   return slab_class{index, size, std::size_t{16384} << (band / 2)};
 }
