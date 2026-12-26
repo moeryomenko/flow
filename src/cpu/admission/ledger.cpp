@@ -158,9 +158,13 @@ void ledger::advance(tick now) noexcept {
 
   auto const &policy = effective_policy();
 
-  refill(root_, policy.root, elapsed);
-  for (std::size_t cls = 0; cls < class_count; ++cls)
-    refill(classes_[cls], policy.classes[cls], elapsed);
+  // Validation bounds the sum of class rates by the root in each
+  // dimension. A zero-rate root therefore disables all seven refills.
+  if (elapsed != tick::zero() && policy.root.rate != traffic{}) {
+    refill(root_, policy.root, elapsed);
+    for (std::size_t cls = 0; cls < class_count; ++cls)
+      refill(classes_[cls], policy.classes[cls], elapsed);
+  }
 
   if (pending_)
     clamp_classes();
