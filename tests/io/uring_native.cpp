@@ -154,7 +154,11 @@ void adopt(void *context) noexcept { ++*static_cast<unsigned *>(context); }
 
 class work_state final : public owner_work {
 public:
-  bool service_one(phase) noexcept override { return continuous; }
+  bool service_one(phase current) noexcept override {
+    if (current == phase::admission && local_wake)
+      local_wake->wake();
+    return continuous;
+  }
 
   bool pending() noexcept override {
     if (enter_park && !rendezvous_done) {
@@ -174,6 +178,7 @@ public:
     return end;
   }
 
+  native_port *local_wake{};
   bool continuous = false;
   std::latch *enter_park = nullptr;
   std::latch *posted = nullptr;
@@ -591,6 +596,18 @@ int native(std::optional<baseline_pin> pin, bool fixed = false) {
     check(started->supported[i], "mandatory opcode not probed");
     std::printf("opcode %d supported\n", mandatory_opcodes[i]);
   }
+
+  work_state local;
+  local.local_wake = &ring;
+  local.end = flow::io::uring::clock::now();
+  const auto initial_wakes = ring.wake_events();
+  check(ring.run_one(local) == turn_result::active,
+        "owner wake missed the park recheck");
+
+  local.local_wake = nullptr;
+  check(ring.run_one(local) == turn_result::deadline &&
+            ring.wake_events() == initial_wakes,
+        "owner wake left a poll completion");
 
   // Publish from another thread in the final park predicate, after the native
   // checks and mailbox recheck. The active poll must retain the wake for wait.

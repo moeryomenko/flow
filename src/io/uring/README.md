@@ -83,6 +83,13 @@ draining and again before parking: a signal racing with the drain either
 leaves observable work or forces another turn. A write after the recheck
 is retained by the active poll/eventfd. The marker never suppresses a write.
 
+During a normal service cycle, a native port wake on the ring's own
+thread publishes the marker without a syscall. The owner has yet to
+recheck the marker before parking. If a poll completion drains it first,
+the changed wake count forces a rescan. Command posts, remote wakes,
+notifications outside the service cycle and the separate batch issuer
+retain their eventfd path.
+
 Each turn gives the control, commands, CQ, deadlines, returns, admission
 and delivery phases configured positive budgets. Reversing one command
 link counts as one unit. Submit and nonblocking `GETEVENTS` each have one

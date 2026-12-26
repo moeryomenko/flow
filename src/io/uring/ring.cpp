@@ -545,7 +545,16 @@ bool ring_owner::notify() noexcept {
   return true;
 }
 
-void ring_owner::wake() noexcept { static_cast<void>(notify()); }
+void ring_owner::wake() noexcept {
+  // Only the owner can inspect servicing_. Its park recheck is still ahead.
+  // A poll completion that drains the marker also forces an active return.
+  if (std::this_thread::get_id() == owner_ && servicing_ && !batch_) {
+    notified_.publish();
+    return;
+  }
+
+  static_cast<void>(notify());
+}
 
 void ring_owner::bind(native_service *service) noexcept {
   check_owner();
@@ -885,6 +894,8 @@ turn_result ring_owner::run_one(owner_work &work, bool *did_work) noexcept {
 
   bool delivered = false;
 
+  servicing_ = true;
+
   run_cycle(config_.budgets, [&](phase current) noexcept {
     switch (current) {
     case phase::commands:
@@ -934,6 +945,9 @@ turn_result ring_owner::run_one(owner_work &work, bool *did_work) noexcept {
     }
     }
   });
+
+  servicing_ = false;
+
   if (did_work)
     *did_work = serviced;
 

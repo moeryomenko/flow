@@ -262,6 +262,7 @@ private:
   bool commands_sealed_ = false;
   bool closed_ = false;
   bool in_turn_ = false;
+  bool servicing_ = false;
   bool poll_live_ = false;
   bool cancel_live_ = false;
   bool retiring_ = false;
