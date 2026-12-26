@@ -12,17 +12,17 @@ Use a fresh build directory when changing profiles.
 
 With `BUILD_TESTING=ON`, the tests require Boost.UT headers,
 nlohmann/json 3.12 or newer, and pugixml 1.14 or newer. Install CMake config
-packages for nlohmann/json and pugixml and set `FLOW_UT_INCLUDE` to the
-folder containing `boost/ut.hpp` when it is not on the default include path.
+packages for nlohmann/json and pugixml. Enable `FLOW_TEST_FETCH_UT=ON` to
+fetch the pinned [boost-ext/ut](https://github.com/boost-ext/ut) commit
+`f923e6fe4b7542d75e0c4ee54ad0af6a5382a87c` (Boost Software License 1.0), or
+set `FLOW_UT_INCLUDE` to the folder containing `boost/ut.hpp`.
 
 ```sh
-cmake --preset gcc -DFLOW_UT_INCLUDE=/path/to/boost-ut/include
+cmake --preset gcc -DFLOW_TEST_FETCH_UT=ON
 ```
 
-The tested Boost.UT source is [boost-ext/ut](https://github.com/boost-ext/ut)
-commit `f923e6fe4b7542d75e0c4ee54ad0af6a5382a87c` (Boost Software License 1.0). For the optional test-only
-fallbacks, set `FLOW_REPORTER_FETCH_JSON=ON` for the upstream
-nlohmann/json 3.12.0 release archive (MIT, SHA-256
+For the other optional test-only fallbacks, set `FLOW_REPORTER_FETCH_JSON=ON`
+for the upstream nlohmann/json 3.12.0 release archive (MIT, SHA-256
 `42f6e95cad6ec532fd372391373363b62a14af6d771056dbfc86160e6dfff7aa`)
 and `FLOW_TEST_FETCH_PUGIXML=ON` for the upstream pugixml v1.14 tag archive
 (MIT, SHA-256
@@ -33,10 +33,11 @@ For an offline build, install the packages ahead of time, or provide verified,
 unpacked sources and prevent FetchContent from contacting the network.
 
 ```sh
-cmake --preset gcc -DFLOW_UT_INCLUDE=/path/to/boost-ut/include \
+cmake --preset gcc -DFLOW_TEST_FETCH_UT=ON \
   -DFLOW_REPORTER_FETCH_JSON=ON -DFLOW_TEST_FETCH_PUGIXML=ON \
   -DCMAKE_DISABLE_FIND_PACKAGE_nlohmann_json=ON \
   -DCMAKE_DISABLE_FIND_PACKAGE_pugixml=ON \
+  -DFETCHCONTENT_SOURCE_DIR_FLOW_UT=/path/to/boost-ut \
   -DFETCHCONTENT_SOURCE_DIR_NLOHMANN_JSON=/path/to/json \
   -DFETCHCONTENT_SOURCE_DIR_PUGIXML=/path/to/pugixml \
   -DFETCHCONTENT_FULLY_DISCONNECTED=ON

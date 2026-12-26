@@ -1,4 +1,35 @@
 option(FLOW_TEST_NAMED_URING "Run the named Linux 7.3 io_uring tests" OFF)
+
+option(
+  FLOW_TEST_FETCH_UT "Allow fetching the pinned Boost.UT test dependency"
+  OFF
+)
+
+find_path(flow_test_ut_include boost/ut.hpp HINTS "${FLOW_UT_INCLUDE}")
+
+if(NOT flow_test_ut_include)
+  if(NOT FLOW_TEST_FETCH_UT)
+    message(
+      FATAL_ERROR
+      "Boost.UT headers are required; provide FLOW_UT_INCLUDE or enable FLOW_TEST_FETCH_UT"
+    )
+  endif()
+
+  include(FetchContent)
+
+  # boost-ext/ut, Boost Software License 1.0; pinned upstream commit.
+  FetchContent_Declare(
+    flow_ut
+    GIT_REPOSITORY https://github.com/boost-ext/ut.git
+    GIT_TAG f923e6fe4b7542d75e0c4ee54ad0af6a5382a87c
+    SOURCE_SUBDIR header-only-no-cmake
+  )
+  FetchContent_MakeAvailable(flow_ut)
+  set(flow_test_ut_include "${flow_ut_SOURCE_DIR}/include")
+endif()
+
+set(FLOW_UT_INCLUDE "${flow_test_ut_include}")
+
 add_subdirectory(native-evidence)
 add_test(
   NAME flow.ctest-evidence
