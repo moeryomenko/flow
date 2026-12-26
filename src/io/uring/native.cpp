@@ -303,7 +303,7 @@ native_service::native_service(native_port &port, device_group &device,
       owned_callbacks_(std::in_place, limits.stop_callbacks),
       callbacks_(*owned_callbacks_), owned_records_(limits.operations),
       sync_epochs_(limits.operations), owned_resources_(limits.resources),
-      records_(owned_records_), resources_(owned_resources_) {
+      storage_(owned_records_), resources_(owned_resources_) {
   bind();
 }
 
@@ -315,7 +315,7 @@ native_service::native_service(native_port &port, device_group &device,
       operations_(limits.operations), sync_reservations_(0),
       payloads_(limits.payloads), timers_(limits.timers),
       deliveries_(limits.deliveries), close_waiters_(limits.close_waiters),
-      callbacks_(callbacks), records_(backing.records),
+      callbacks_(callbacks), storage_(backing.records),
       resources_(backing.resources) {
   bind();
 }
@@ -326,7 +326,7 @@ void native_service::bind() noexcept {
   if (!limits.operations || !limits.resources || !limits.native_requests ||
       !limits.deliveries || !limits.close_waiters || !limits.bypass_limit ||
       !limits.foreground_weight || !limits.background_weight ||
-      !limits.context_generation || limits.operations != records_.size() ||
+      !limits.context_generation || limits.operations != storage_.size() ||
       limits.resources != resources_.size() ||
       std::max({limits.operations, limits.payloads, limits.timers,
                 limits.deliveries, limits.close_waiters}) >
@@ -499,12 +499,17 @@ native_service::take_recovery(native_resource &resource) noexcept {
 void native_service::adopt(native_transfer &op) noexcept {
   check_owner();
 
-  const auto slot = std::find_if(records_.begin(), records_.end(),
+  const auto slot = std::find_if(storage_.begin(), storage_.end(),
                                  [](auto const &r) { return !r.op; });
-  if (slot == records_.end())
+  if (slot == storage_.end())
     control_failure("logical operation accounting");
 
   slot->op = &op;
+
+  const auto end = static_cast<std::size_t>(slot - storage_.begin()) + 1;
+  if (end > records_.size())
+    records_ = storage_.first(end);
+
   slot->logical = next_logical();
   slot->entered = device_.admissions_.load(std::memory_order_relaxed);
 
@@ -1500,6 +1505,9 @@ bool native_service::deliver() noexcept {
     op.access_.reset();
 
     r = {};
+
+    while (!records_.empty() && !records_.back().op)
+      records_ = records_.first(records_.size() - 1);
 
     std::move(*finalizer).deliver();
 

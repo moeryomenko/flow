@@ -401,6 +401,9 @@ private:
   std::vector<record> owned_records_;
   std::vector<native_sync_epoch> sync_epochs_;
   std::vector<native_resource *> owned_resources_;
+  std::span<record> storage_;
+  // Owner-only scan range through the last occupied slot. Holes retain
+  // their indices so outstanding requests never move.
   std::span<record> records_;
   std::span<native_resource *> resources_;
   static native_close retired_;
