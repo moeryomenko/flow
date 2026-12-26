@@ -233,26 +233,25 @@ private:
       return nullptr;
     }
     auto *slab = available_[cls->index];
-    if (credit_) {
-      ++counters_.attempts;
-      if (!slab) {
-        ++counters_.misses;
-        auto *p = allocate_from_backing(*cls);
-        if (p)
-          account_allocation(bytes, cls->size, false);
-        else if (statistics_ != adaptive_statistics::disabled)
-          ++metrics_.failures;
-        return p;
-      }
+    if (!credit_) {
+      if (!slab)
+        slab = refill(*cls);
+      return slab ? take_cached(*slab) : nullptr;
     }
-    if (!slab)
-      slab = refill(*cls);
-    if (!slab)
-      return nullptr;
-    if (credit_) {
-      credit_->consume(cls->size);
-      account_allocation(bytes, cls->size, true);
+
+    ++counters_.attempts;
+    if (!slab) {
+      ++counters_.misses;
+      auto *p = allocate_from_backing(*cls);
+      if (p)
+        account_allocation(bytes, cls->size, false);
+      else if (statistics_ != adaptive_statistics::disabled)
+        ++metrics_.failures;
+      return p;
     }
+
+    credit_->consume(cls->size);
+    account_allocation(bytes, cls->size, true);
     return take_cached(*slab);
   }
 
