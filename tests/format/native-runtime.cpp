@@ -456,7 +456,7 @@ int main(int argc, char **argv) try {
     expect(!flow::format::select_context(path, {}, {}, {}));
   };
 
-  "new benchmark headers use their compile contexts"_test = [] {
+  "benchmark and test headers use their compile contexts"_test = [] {
     for (auto const &[path, tu] :
          {std::pair{"benchmarks/support/cli/measure.hpp",
                     "/src/benchmarks/support/cli/measure.cpp"},
@@ -464,6 +464,7 @@ int main(int argc, char **argv) try {
            "/src/benchmarks/support/cli/io-cases.cpp"},
           {"benchmarks/support/cli/cpu-cases.hpp",
            "/src/benchmarks/support/cli/cpu-cases.cpp"},
+          {"tests/io/adaptive_cases.hpp", "/src/tests/io/uring_hybrid.cpp"},
           {"benchmarks/support/engines/include/flow_bench/engines.hpp",
            "/src/benchmarks/support/engines/engines.cpp"}}) {
       auto const context = flow::format::select_context(path, {tu}, {}, {});

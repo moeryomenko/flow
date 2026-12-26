@@ -167,6 +167,16 @@ if(TARGET flow-linux-uring)
     list(APPEND io_test_targets flow-uring-device-guest)
   endif()
 
+  add_executable(flow-uring-hybrid-test uring_hybrid.cpp)
+  target_compile_features(flow-uring-hybrid-test PRIVATE cxx_std_23)
+  target_include_directories(
+    flow-uring-hybrid-test SYSTEM PRIVATE "${BOOST_UT_INCLUDE_DIR}"
+  )
+  target_link_libraries(flow-uring-hybrid-test PRIVATE Threads::Threads)
+  add_test(NAME flow.uring-hybrid COMMAND flow-uring-hybrid-test)
+  set_tests_properties(flow.uring-hybrid PROPERTIES LABELS unit TIMEOUT 60)
+  list(APPEND io_test_targets flow-uring-hybrid-test)
+
   add_executable(flow-uring-retirement-test uring_retirement.cpp)
   target_include_directories(
     flow-uring-retirement-test

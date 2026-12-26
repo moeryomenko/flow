@@ -621,6 +621,89 @@ void receive_pressure_preserves_send_credit(fixture &f) {
   f.drive([&] { return received[1] && received[2]; });
 }
 
+void sparse_socket_slots(fixture &f) {
+  std::array<int, 2> pair{-1, -1};
+  check(::socketpair(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC | SOCK_NONBLOCK, 0,
+                     pair.data()) == 0,
+        "socketpair");
+  auto stream = f.run<socket_handle>(adopt_stream(pair[0]));
+  std::array<std::byte, 3> buffer{};
+  std::optional<outcome> first, high, next, closed;
+  const auto low =
+      f.post(receive_some(stream, std::span{buffer}.first(1)), first);
+  struct callback {
+    fixture *owner;
+    socket_handle *socket;
+    std::span<std::byte> bytes;
+    std::optional<outcome> *result;
+    io::request_identity old{};
+    io::request_identity fresh{};
+    unsigned calls{};
+    static void done(void *ctx, outcome value) noexcept {
+      auto &cb = *static_cast<callback *>(ctx);
+      check(++cb.calls == 1 && std::holds_alternative<stopped>(value),
+            "queued cancel not delivered once");
+      auto &service = cb.owner->service;
+      const auto added =
+          service.post(receive_some(*cb.socket, cb.bytes), complete, cb.result);
+      check(added && *added != cb.old && !service.cancel(cb.old),
+            "reentrant post or stale cancel");
+      cb.fresh = *added;
+    }
+  } cb{&f, &stream, std::span{buffer}.subspan(1, 1), &next};
+
+  auto middle =
+      f.service.post(receive_some(stream, cb.bytes), callback::done, &cb);
+  check(middle.has_value(), "middle post");
+  cb.old = *middle;
+  const auto tail =
+      f.post(receive_some(stream, std::span{buffer}.last(1)), high);
+  check(f.service.cancel(*middle) && !f.service.cancel(*middle),
+        "cancel latch");
+  f.drive([&] { return cb.calls == 1; });
+  check(!first && !high && !next && f.service.cancel(cb.fresh),
+        "repost hidden");
+  f.drive([&] { return next.has_value(); });
+  result_of<stopped>(next);
+  auto previous = cb.fresh;
+  for (unsigned wave = 0; wave < 128; ++wave) {
+    next.reset();
+    const auto fresh = f.post(receive_some(stream, cb.bytes), next);
+    check(fresh != previous && !f.service.cancel(previous) &&
+              f.service.cancel(fresh) && !f.service.cancel(fresh),
+          "stale or duplicate cancellation during density change");
+    f.drive([&] { return next.has_value(); });
+    result_of<stopped>(next);
+    check(!first && !high, "queued receive escaped FIFO");
+    previous = fresh;
+  }
+  const std::array<char, 2> data{'a', 'b'};
+  check(::write(pair[1], data.data(), data.size()) == 2, "peer write");
+  f.drive([&] { return first && high; });
+  verify(result_of<io::transfer_result>(first).bytes == 1 &&
+             result_of<io::transfer_result>(high).bytes == 1 &&
+             buffer[0] == std::byte{'a'} && buffer[2] == std::byte{'b'} &&
+             !f.service.cancel(low) && !f.service.cancel(tail),
+         "FIFO or identity across a hole");
+  std::optional<outcome> pending;
+  f.post(receive_some(stream, std::span{buffer}.first(1)), pending);
+  f.turn();
+  f.turn();
+  close_waiter wait{stream, complete, &closed};
+  wait.start();
+  f.drive([&] { return pending && closed; });
+  result_of<std::monostate>(closed);
+  verify(pending &&
+             (std::holds_alternative<stopped>(*pending) ||
+              (std::holds_alternative<io::io_error>(*pending) &&
+               std::get<io::io_error>(*pending).stop ==
+                   io::stop_reason::shutdown)) &&
+             !f.service.has_public_operations(),
+         "close did not drain");
+  check(::close(pair[1]) == 0, "peer close");
+  std::puts("flow-io: sparse socket close passed");
+}
+
 void held_metadata_preserves_progress_and_close(fixture &f) {
   auto inspected = f.run<socket_handle>(make_udp_socket(address_family::ipv4));
   auto sender = f.run<socket_handle>(make_udp_socket(address_family::ipv4));
@@ -745,6 +828,11 @@ int main(int argc, char **argv) try {
                 zero_copy_results, zero_copy_notifications);
     return 0;
   }
+  "sparse socket slots and callback post"_test = [&] {
+    sparse_socket_slots(f);
+  };
+  if (scenario_failed)
+    return cfg<override>.run();
   "TCP ordering and half-close"_test = [&] { tcp_ordering_and_half_close(f); };
   if (scenario_failed)
     return cfg<override>.run();

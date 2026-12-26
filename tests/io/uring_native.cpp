@@ -432,6 +432,32 @@ void live_transfers(ring_owner &ring, native_service &service) {
             target == std::array{first[0], first[1], second[0], second[1]},
         "private provider did not read expected bytes");
 
+  // Adopt all eight in FIFO order in a single command phase. No owner turn
+  // runs until the first seven have been stopped. The final read is real.
+  std::array<std::array<std::byte, 4>, 8> buffers{};
+  std::array<std::optional<transfer_outcome>, 8> results{};
+  std::array<std::optional<native_transfer>, 8> transfers{};
+  for (std::size_t i = 0; i < transfers.size(); ++i) {
+    auto &op = transfers[i].emplace(resource, mutable_buffer{buffers[i]}, 0,
+                                    transfer_done, &results[i]);
+    check(service.post(op) == start_result::accepted, "sparse native post");
+    if (i + 1 != transfers.size())
+      service.stop(op);
+  }
+  drive([&] {
+    for (auto const &r : results)
+      if (!r)
+        return false;
+    return true;
+  });
+  for (std::size_t i = 0; i + 1 < results.size(); ++i)
+    check(results[i] && std::holds_alternative<stopped>(*results[i]),
+          "precommit stop lost");
+  check(outcome<transfer_result>(results.back()).bytes == target.size() &&
+            buffers.back() == target,
+        "high native read lost or corrupted");
+  std::puts("flow-io: sparse native read passed");
+
   flow::inplace_stop_source source;
   check(source.request_stop(), "could not request precommit stop");
 

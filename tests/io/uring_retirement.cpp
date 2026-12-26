@@ -10,6 +10,7 @@
 #include <algorithm>
 #include <array>
 #include <cerrno>
+#include <chrono>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -209,6 +210,248 @@ void callback_acknowledgement_uses_only_the_port() {
   port.submit(1);
   port.finish(service, 0, 0);
   check(service.quiescent(), "resource did not retire after stop delivery");
+}
+
+void sparse_slot_reuse(bool cancel_first, int cancel_result) {
+  scripted_port port;
+  device_group device{{3, 64}, {&port}};
+  native_service service{port, device, {.operations = 3, .native_requests = 3}};
+  native_resource file;
+  check(service.attach(file, {51, descriptor_kind::ordinary}), "attach");
+
+  std::array<std::byte, 4> bytes{};
+  observations left, right, refill, closed;
+  native_transfer replacement{file, mutable_buffer{bytes}.subspan(3), 3,
+                              transfer_done, &refill};
+  std::optional<native_transfer> middle;
+  struct callback {
+    native_service *service;
+    native_transfer *replacement;
+    std::optional<native_transfer> *self;
+    unsigned calls{};
+    static void done(void *ctx, transfer_outcome value) noexcept {
+      auto &cb = *static_cast<callback *>(ctx);
+      hard_check(++cb.calls == 1 &&
+                     std::holds_alternative<transfer_result>(value),
+                 "middle delivery");
+      cb.self->reset();
+      hard_check(cb.service->post(*cb.replacement) == start_result::accepted,
+                 "repost from receiver failed");
+    }
+  } cb{&service, &replacement, &middle};
+  const auto due = flow::io::uring::clock::now() + std::chrono::hours(1);
+  native_transfer a{file, mutable_buffer{bytes}.first(1), 0, transfer_done,
+                    &left};
+  middle.emplace(file, mutable_buffer{bytes}.subspan(1, 1), 1, callback::done,
+                 &cb);
+  native_transfer c{file,   mutable_buffer{bytes}.subspan(2, 1),
+                    2,      transfer_done,
+                    &right, {.deadline = due}};
+  for (auto *op : {&a, &*middle, &c}) {
+    check(service.post(*op) == start_result::accepted, "post");
+    adopt(port);
+    drain(service, phase::admission);
+  }
+  check(port.prepared == 3 && service.deadline() == due &&
+            service.post(replacement) == start_result::capacity,
+        "capacity or deadline");
+  port.submit(3);
+  port.finish(service, 1, 1);
+  drain(service, phase::delivery);
+  check(!middle && cb.calls == 1 && !right.transfer, "self destruction");
+  adopt(port);
+  drain(service, phase::admission);
+  check(port.prepared == 4 &&
+            port.entries[3].user_data != port.entries[1].user_data,
+        "reused native identity");
+  port.submit(1);
+  port.finish(service, 3, 1);
+  port.finish(service, 0, 1);
+  drain(service, phase::delivery);
+  check(outcome<transfer_result>(left.transfer).bytes == 1 &&
+            outcome<transfer_result>(refill.transfer).bytes == 1 &&
+            service.deadline() == due,
+        "lost high slot");
+  service.stop(c);
+  std::uint64_t ticket{};
+  check(service.stop_pending(ticket) && ticket != 0, "hidden stop");
+  drain(service, phase::control);
+  check(port.prepared == 5 &&
+            port.entries[4].opcode == IORING_OP_ASYNC_CANCEL &&
+            port.entries[4].addr == port.entries[2].user_data,
+        "cancel identity");
+  native_close waiter{file, close_done, &closed};
+  check(service.reserve(waiter), "reserve close");
+  service.start(waiter);
+  port.submit(1);
+  const int target_result = cancel_result == 0 ? -ECANCELED : 1;
+  port.finish(service, cancel_first ? 4 : 2,
+              cancel_first ? cancel_result : target_result);
+  drain(service, phase::delivery);
+  drain(service, phase::control);
+  check(!right.transfer && !closed.closes && !service.quiescent() &&
+            port.prepared == 5,
+        "retired before second CQE");
+  port.finish(service, cancel_first ? 2 : 4,
+              cancel_first ? target_result : cancel_result);
+  drain(service, phase::delivery);
+  if (cancel_result == 0)
+    check(outcome<io_error>(right.transfer).stop == stop_reason::requested,
+          "first stop lost");
+  else
+    check(outcome<transfer_result>(right.transfer).bytes == 1,
+          "cancel overwrote successful target");
+  check(!service.deadline(), "stale deadline");
+  drain(service, phase::control);
+  check(port.prepared == 6 && port.entries[5].opcode == IORING_OP_CLOSE,
+        "missing close");
+  port.submit(1);
+  port.finish(service, 5, 0);
+  drain(service, phase::delivery);
+  check(closed.closes == 1 && service.quiescent(), "incomplete shutdown");
+}
+
+void sparse_cqe_matrix() {
+  for (bool first : {false, true})
+    for (int result : {0, -ENOENT, -EALREADY})
+      sparse_slot_reuse(first, result);
+}
+
+void repeated_native_density() {
+  scripted_port port;
+  device_group device{{1, 8}, {&port}};
+  native_service service{port,
+                         device,
+                         {.operations = 65,
+                          .native_requests = 1,
+                          .payloads = 65,
+                          .timers = 65,
+                          .deliveries = 65}};
+  native_resource file;
+  check(service.attach(file, {51, descriptor_kind::ordinary}),
+        "attach for churn");
+  const auto due = flow::io::uring::clock::now() + std::chrono::hours(1);
+  std::array<std::byte, 65> bytes{};
+  std::array<observations, 65> results{};
+  std::array<std::optional<native_transfer>, 65> ops;
+  auto add = [&](unsigned i) {
+    results[i].transfer.reset();
+    auto &op = ops[i].emplace(
+        file, mutable_buffer{&bytes[i], 1}, i, transfer_done, &results[i],
+        transfer_options{.deadline = due + std::chrono::seconds(i)});
+    check(service.post(op) == start_result::accepted, "lost operation credit");
+    adopt(port);
+  };
+  auto remove = [&](unsigned i) {
+    service.stop(*ops[i]);
+    check(service.service_one(phase::control), "no stop progress");
+    check(service.service_one(phase::delivery), "no terminal progress");
+    check(results[i].transfer &&
+              std::holds_alternative<stopped>(*results[i].transfer),
+          "cancellation lost or wrong slot delivered");
+    ops[i].reset();
+  };
+  for (unsigned i = 0; i < 65; ++i)
+    add(i);
+  for (unsigned wave = 0; wave < 32; ++wave) {
+    for (unsigned i = 0; i < 64; ++i) {
+      remove(i);
+      check(service.deadline() == due + std::chrono::seconds(i + 1),
+            "earliest survivor lost while draining");
+    }
+    for (unsigned i = 0; i < 64; ++i) {
+      add(i);
+      check(service.deadline() == due, "replacement deadline hidden");
+    }
+    check(!results.back().transfer && !port.prepared, "anchor changed");
+  }
+  for (unsigned i = 0; i < 65; ++i)
+    remove(i);
+  check(!service.deadline(), "stale timer after churn");
+  service.request_cleanup(file);
+  drain(service, phase::control);
+  check(port.prepared == 1 && port.entries[0].opcode == IORING_OP_CLOSE,
+        "cleanup after repeated density changes");
+  port.submit(1);
+  port.finish(service, 0, 0);
+  check(service.quiescent(), "residual operations after churn");
+  std::puts("flow-io: repeated native density passed");
+}
+
+void sparse_partial_suffix() {
+  for (bool cancel_first : {false, true}) {
+    scripted_port port;
+    device_group device{{1, 8}, {&port}};
+    native_service service{port,
+                           device,
+                           {.operations = 65,
+                            .native_requests = 1,
+                            .payloads = 65,
+                            .deliveries = 65}};
+    native_resource file;
+    check(service.attach(file, {52, descriptor_kind::ordinary},
+                         positional_file{8}),
+          "attach for suffix");
+    std::array<std::byte, 68> bytes{};
+    std::array<observations, 65> results{};
+    std::array<std::optional<native_transfer>, 64> earlier;
+    for (unsigned i = 0; i < earlier.size(); ++i) {
+      auto &op = earlier[i].emplace(file, mutable_buffer{&bytes[i], 1}, i,
+                                    transfer_done, &results[i]);
+      check(service.post(op) == start_result::accepted, "publish low slots");
+      adopt(port);
+    }
+    native_transfer high{file,
+                         mutable_buffer{bytes}.last(4),
+                         64,
+                         transfer_done,
+                         &results.back(),
+                         {.exact = true}};
+    check(service.post(high) == start_result::accepted, "publish slot 64");
+    adopt(port);
+    for (auto &op : earlier) {
+      if (!op)
+        hard_check(false, "missing low operation");
+      else
+        service.stop(*op);
+    }
+    for (unsigned i = 0; i < earlier.size(); ++i) {
+      check(service.service_one(phase::control), "no control progress");
+      check(service.service_one(phase::delivery), "no delivery progress");
+      auto const &value = results[i].transfer;
+      check(value && std::holds_alternative<stopped>(*value), "low slot lost");
+      earlier[i].reset();
+    }
+    drain(service, phase::admission);
+    check(port.prepared == 1 && port.entries[0].off == 64, "lost upper word");
+    port.submit(1);
+    service.stop(high);
+    drain(service, phase::control);
+    check(port.prepared == 2 &&
+              port.entries[1].addr == port.entries[0].user_data,
+          "wrong cancel");
+    port.submit(1);
+    port.finish(service, cancel_first ? 1 : 0, cancel_first ? -EALREADY : 2);
+    drain(service, phase::control);
+    drain(service, phase::admission);
+    drain(service, phase::delivery);
+    check(!results.back().transfer && port.prepared == 2, "premature suffix");
+    port.finish(service, cancel_first ? 0 : 1, cancel_first ? 2 : -EALREADY);
+    drain(service, phase::control);
+    drain(service, phase::admission);
+    drain(service, phase::delivery);
+    const auto &e = outcome<io_error>(results.back().transfer);
+    check(e.confirmed_bytes == 2 && e.stop == stop_reason::requested &&
+              e.effects == effect_state::confirmed_prefix && port.prepared == 2,
+          "lost prefix or issued stopped suffix");
+    service.request_cleanup(file);
+    drain(service, phase::control);
+    check(port.prepared == 3 && port.entries[2].opcode == IORING_OP_CLOSE,
+          "close after suffix");
+    port.submit(1);
+    port.finish(service, 2, 0);
+    check(service.quiescent(), "leaked upper word");
+  }
 }
 
 void retirement_and_exhaustion() {
@@ -1487,6 +1730,10 @@ int main(int argc, char **argv) try {
   }
   "callback acknowledgement uses only the port"_test =
       &callback_acknowledgement_uses_only_the_port;
+  "sparse native cancellation and reentrant replacement"_test =
+      &sparse_cqe_matrix;
+  "repeated native density changes"_test = &repeated_native_density;
+  "slot 64 partial transfer with cancel"_test = &sparse_partial_suffix;
   "retirement and exhaustion"_test = &retirement_and_exhaustion;
 
   "shared device turn"_test = &shared_device_turn;

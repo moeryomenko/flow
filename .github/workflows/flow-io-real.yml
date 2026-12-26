@@ -1,0 +1,42 @@
+name: Flow real io_uring
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  kernel:
+    if: github.ref == 'refs/heads/main'
+    name: ${{ matrix.compiler }} / ${{ matrix.profile }} / io_uring
+    runs-on: [self-hosted, linux, x64, flow-uring]
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        compiler: [gcc, clang]
+        profile: [plain, asan, ubsan, tsan]
+    env:
+      COMPILER: ${{ matrix.compiler }}
+      PROFILE: ${{ matrix.profile }}
+      OUTPUT_DIR: build/real-uring-${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.compiler }}-${{ matrix.profile }}
+      ASAN_OPTIONS: halt_on_error=1:abort_on_error=1:detect_leaks=1
+      UBSAN_OPTIONS: halt_on_error=1:print_stacktrace=1
+      TSAN_OPTIONS: halt_on_error=1:exitcode=66
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Run real kernel probe and required CTest suites
+        run: bash .github/ci/flow-io/run.sh
+      - name: Retain kernel and sanitizer evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: flow-uring-${{ matrix.compiler }}-${{ matrix.profile }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ env.OUTPUT_DIR }}/evidence/
+          if-no-files-found: error
+          retention-days: 10
