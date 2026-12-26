@@ -466,7 +466,9 @@ socket_service::socket_service(io::uring::ring_owner &ring,
       limits_.close_waiters > io::uring::publication_gate::max_capacity ||
       !limits_.context_generation)
     throw std::invalid_argument("invalid socket service limits");
-  records_.resize(limits_.operations);
+  // Keep native request addresses stable while scanning only the prefix
+  // through the last occupied slot. Never erase an interior hole.
+  records_.reserve(limits_.operations);
   resources_.resize(limits_.resources);
   close_quota_ =
       std::make_shared<io::uring::publication_gate>(limits_.close_waiters);
@@ -789,7 +791,8 @@ auto socket_service::post(operation op, completion done, void *context,
   });
   const auto free =
       std::ranges::find_if(records_, [](auto const &slot) { return !slot; });
-  if (queued >= limits_.lane_depth || free == records_.end())
+  if (queued >= limits_.lane_depth ||
+      (free == records_.end() && records_.size() == limits_.operations))
     return reject(EAGAIN);
   if (logical_id_ == io::uring::native_id_bit - 1)
     return reject(EOVERFLOW);
@@ -813,7 +816,10 @@ auto socket_service::post(operation op, completion done, void *context,
 
   io::request_identity id{limits_.context_generation, limits_.owner_index,
                           io::uring::native_id_bit | ++logical_id_, 0};
-  free->emplace(std::move(op), id, done, context, requested);
+
+  auto &slot = free == records_.end() ? records_.emplace_back() : *free;
+
+  slot.emplace(std::move(op), id, done, context, requested);
 
   return id;
 }
@@ -1814,6 +1820,9 @@ bool socket_service::deliver_one() noexcept {
     }
 
     slot.reset();
+
+    while (!records_.empty() && !records_.back())
+      records_.pop_back();
 
     const bool closing =
         --state->pending == 0 && state->phase == socket_phase::closing;
