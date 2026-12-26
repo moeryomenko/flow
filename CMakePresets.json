@@ -13,7 +13,8 @@
       "binaryDir": "${sourceDir}/build/${presetName}",
       "cacheVariables": {
         "BUILD_TESTING": "ON",
-        "CMAKE_BUILD_TYPE": "Release"
+        "CMAKE_BUILD_TYPE": "Release",
+        "CMAKE_EXPORT_COMPILE_COMMANDS": "ON"
       }
     },
     {
@@ -30,7 +31,6 @@
       "name": "format",
       "inherits": "clang",
       "cacheVariables": {
-        "CMAKE_EXPORT_COMPILE_COMMANDS": "ON",
         "FLOW_ENABLE_EXECUTION": "ON",
         "FLOW_BUILD_URING": "ON",
         "FLOW_LIBURING_VERSION": "2.15",
