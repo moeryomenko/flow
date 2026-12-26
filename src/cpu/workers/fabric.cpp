@@ -43,6 +43,11 @@ auto class_index(work const &item) noexcept -> std::size_t {
   return static_cast<std::size_t>(item.plan.service);
 }
 
+auto advance_cursor(std::size_t current, std::size_t count) noexcept
+    -> std::size_t {
+  return current + 1 == count ? 0 : current + 1;
+}
+
 bool conflicts(admission::traffic const &left,
                admission::traffic const &right) noexcept {
   for (std::size_t dim = 0; dim != left.size(); ++dim) {
@@ -765,7 +770,7 @@ publication fabric::reserve_publication(work const &item, bool realtime,
     return publication::full;
   }
 
-  publication_lane_ = (owner_of(available) + 1) % lanes_.size();
+  publication_lane_ = advance_cursor(owner_of(available), lanes_.size());
   auto &storage = slots_[available];
   take_free(available, item.reserved);
   const auto order = publication_order_ + ingress_count_;
@@ -1739,7 +1744,7 @@ unsigned fabric::dispatch(selection selected, std::size_t worker,
   prefer_control_ = selected.execute;
 
   const auto chosen_index = index_of(chosen);
-  next_ = (chosen_index + 1) % slots_.size();
+  next_ = advance_cursor(chosen_index, slots_.size());
   auto *&turn = accumulation_[class_index(entry.item)];
 
   if (turn == &entry)
@@ -2132,7 +2137,7 @@ void fabric::route_wakes(readiness &spare, wake_batch *wakes) noexcept {
           signaled_lanes_.insert(worker);
           ++waiters_[worker].work_wakes;
           notify_waiter(waiters_[worker], wakes);
-          wake_cursor_ = (worker + 1) % lanes_.size();
+          wake_cursor_ = advance_cursor(worker, lanes_.size());
         }
 
         if (!control_only) {
