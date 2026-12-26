@@ -255,6 +255,42 @@ void concurrent_retirement_of_pending_callbacks() {
   check(!unexpected_callback.load());
 }
 
+void mark_destroyed(void *context) noexcept {
+  *static_cast<bool *>(context) = true;
+}
+
+void publication_behind_scan() {
+  operation first;
+  operation second;
+  callback_probe probe;
+  service_type service{2};
+  auto earlier = service.try_reserve();
+  auto later = service.try_reserve();
+
+  bool destroyed = false;
+  require(earlier).register_external(&destroyed, mark_destroyed);
+  require(later).register_external(&probe, &callback_probe::invoke);
+
+  second.control.seal();
+  auto drain = second.control.try_take_drain();
+  std::move(require(later)).retire(std::move(require(drain)));
+  probe.entered.wait();
+
+  // The driver passed the earlier slot and is still destroying the later one.
+  first.control.seal();
+  auto earlier_drain = first.control.try_take_drain();
+  std::move(require(earlier)).retire(std::move(require(earlier_drain)));
+  probe.resume.count_down();
+
+  for (auto *item : {&first, &second}) {
+    item->finalizer_wakes.wait(0, std::memory_order_acquire);
+    auto terminal = item->control.try_take_finalizer();
+    std::move(require(terminal)).deliver();
+    check(item->deliveries == 1 && item->finalizer_wakes == 1);
+  }
+  check(destroyed && probe.returned);
+}
+
 void external_driver_notifications() {
   operation f;
   service_type::static_backing backing;
@@ -310,6 +346,7 @@ int main(int argc, const char **argv) {
         immediate_stop_and_unused_capacity;
     "control/external driver notifications"_test =
         external_driver_notifications;
+    "control/publication behind retirement scan"_test = publication_behind_scan;
     "control/concurrent retirement of pending callbacks"_test = [] {
       for (unsigned round = 0; round < 32; ++round)
         concurrent_retirement_of_pending_callbacks();

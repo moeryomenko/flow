@@ -167,20 +167,8 @@ public:
   // Exactly one driver, independent of the protected execution agent.
   [[nodiscard]] bool drive_one() noexcept {
     for (auto &record : slots_) {
-      if (record.state.load(std::memory_order_acquire) != queued)
-        continue;
-      record.destroy(record.callback);
-      record.destroy = nullptr;
-      record.callback = nullptr;
-      if (!record.acknowledgement)
-        std::terminate();
-
-      auto acknowledgement = std::move(*record.acknowledgement);
-      record.acknowledgement.reset();
-      record.state.store(free, std::memory_order_release);
-      std::move(acknowledgement).complete();
-
-      return true;
+      if (try_destroy(record))
+        return true;
     }
 
     return false;
@@ -193,6 +181,24 @@ public:
   void wake_driver() noexcept { post(pending); }
 
 private:
+  static bool try_destroy(slot &record) noexcept {
+    if (record.state.load(std::memory_order_acquire) != queued)
+      return false;
+
+    record.destroy(record.callback);
+    record.destroy = nullptr;
+    record.callback = nullptr;
+    if (!record.acknowledgement)
+      std::terminate();
+
+    auto acknowledgement = std::move(*record.acknowledgement);
+    record.acknowledgement.reset();
+    record.state.store(free, std::memory_order_release);
+    std::move(acknowledgement).complete();
+
+    return true;
+  }
+
   void post(unsigned event) noexcept {
     // RMWs coalesce wakes while preserving publication from multiple posters.
     wake_.fetch_or(event, std::memory_order_release);
@@ -208,8 +214,9 @@ private:
     for (;;) {
       if ((await_wake() & stopping) != 0)
         return;
-      while (drive_one()) {
-      }
+      // Publications behind the scan post another wake after queuing.
+      for (auto &record : slots_)
+        try_destroy(record);
     }
   }
 
