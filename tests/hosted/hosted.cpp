@@ -193,6 +193,27 @@ void manual_limits_and_clock() {
   const auto accepted_past_epoch = context.advance_to(epoch);
   observe(!accepted_past_epoch);
   observe(context.now() == epoch + 3ms);
+
+  // Refill the drained list out of order, then append at an equal deadline.
+  int early = 0, middle = 0, late = 0, equal = 0;
+  auto last = ex::connect(scheduler.schedule_after(3ms), receiver{&late});
+  auto head = ex::connect(scheduler.schedule_after(1ms), receiver{&early});
+  auto inner = ex::connect(scheduler.schedule_after(2ms), receiver{&middle});
+  auto tail = ex::connect(scheduler.schedule_after(3ms), receiver{&equal});
+  ex::start(last);
+  ex::start(head);
+  ex::start(inner);
+  ex::start(tail);
+
+  require(context.advance_by(3ms));
+  require(context.run_one());
+  observe(early == 1 && middle == 0);
+  require(context.run_one());
+  observe(middle == 1 && late == 0);
+  require(context.run_one());
+  observe(late == 1 && equal == 0);
+  require(context.run_one());
+  observe(equal == 1);
 }
 
 void manual_closes_and_reports_overflow() {

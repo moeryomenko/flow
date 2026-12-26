@@ -138,7 +138,7 @@ public:
   manual_execution_context(manual_execution_context &&) = delete;
 
   ~manual_execution_context() {
-    if (!ready_.empty() || timers_ != nullptr) {
+    if (!ready_.empty() || last_timer_ != nullptr) {
       std::terminate();
     }
   }
@@ -372,12 +372,19 @@ private:
     } else {
       item.deadline = deadline;
 
-      auto **link = &timers_;
-      while (*link != nullptr && as_timed(**link).deadline <= deadline) {
-        link = &(*link)->next;
-      }
+      if (!last_timer_) {
+        item.next = &item;
+        last_timer_ = &item;
+      } else if (last_timer_->deadline <= deadline) {
+        item.next = std::exchange(last_timer_->next, &item);
+        last_timer_ = &item;
+      } else {
+        auto **link = &last_timer_->next;
+        while (as_timed(**link).deadline <= deadline)
+          link = &(*link)->next;
 
-      item.next = std::exchange(*link, &item);
+        item.next = std::exchange(*link, &item);
+      }
     }
 
     return admission::accepted;
@@ -389,9 +396,14 @@ private:
 
   void advance_locked(time_point target) noexcept {
     now_ = target;
-    while (timers_ != nullptr && as_timed(*timers_).deadline <= now_) {
-      auto &item = *timers_;
-      timers_ = std::exchange(item.next, nullptr);
+    while (last_timer_ && as_timed(*last_timer_->next).deadline <= now_) {
+      auto &item = *last_timer_->next;
+      if (&item == last_timer_)
+        last_timer_ = nullptr;
+      else
+        last_timer_->next = item.next;
+
+      item.next = nullptr;
 
       ready_.push(item);
     }
@@ -400,7 +412,8 @@ private:
   mutable detail::hosted_mutex mutex_;
   time_point now_{};
   detail::hosted_queue ready_;
-  detail::hosted_work *timers_ = nullptr;
+  // Circular list in deadline order. The tail links to the earliest timer.
+  timed_work *last_timer_ = nullptr;
   bool closed_ = false;
 };
 
@@ -524,8 +537,11 @@ private:
       std::terminate();
     }
 
+    const bool wake = ready_.empty();
     ready_.push(item);
-    changed_.notify_one();
+
+    if (wake)
+      changed_.notify_one();
   }
 
   std::mutex mutex_;
