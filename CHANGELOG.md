@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Order hosted mutex unlocks and bounded queue readiness updates before
+  atomic notifications to work around missed wakeups in libstdc++
+  (GCC PR127757). Rebuild clients that use these headers.
+
 - Complete the breaking Flow rename under a one-time exception to the
   deprecation policy. Use `flow` for resources, `flow::graph` for managed
   DAGs and `FLOW_*` for public macros, options and environment variables.

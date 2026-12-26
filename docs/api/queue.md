@@ -62,6 +62,14 @@ deposit followed by the claim under the same queue lock. These guarantees
 apply to queue actions; receivers on different schedulers may finish in a
 different order. Synchronous waiters have no fairness guarantee.
 
+The queue uses a sequentially consistent store for readiness updates
+that wake waiters and a sequentially consistent exchange to unlock its
+mutex. These updates precede the waiter-count check in affected versions
+of libstdc++ ([GCC PR127757](https://gcc.gnu.org/bugzilla/show_bug.cgi?id=127757)).
+An uncontended unlock skips the notification. A thread acquiring the
+mutex on the contended path retains the obligation to wake another
+waiter on unlock.
+
 ## Asynchronous operations
 
 `async_push(const T&)` copies and `async_push(T&&)` moves into an owning,

@@ -30,6 +30,8 @@ int main() try {
   using namespace boost::ut;
   using namespace flow_test::hosted;
 
+  "hosted mutex releases all contenders"_test =
+      mutex_contenders_all_make_progress;
   "inline completes in start"_test = inline_completes_in_start;
 
   "manual context limits work and controls its clock"_test =

@@ -62,25 +62,34 @@ template <class Receiver> void complete_scheduled(Receiver &receiver) noexcept {
 class hosted_mutex {
 public:
   bool try_lock() noexcept {
-    unsigned int unlocked = 0;
+    unsigned int expected = unlocked;
 
-    return locked_.compare_exchange_strong(
-        unlocked, 1, std::memory_order_acquire, std::memory_order_relaxed);
+    return state_.compare_exchange_strong(
+        expected, locked, std::memory_order_acquire, std::memory_order_relaxed);
   }
 
   void lock() noexcept {
-    while (locked_.exchange(1, std::memory_order_acquire) != 0) {
-      locked_.wait(1, std::memory_order_relaxed);
+    if (try_lock())
+      return;
+
+    // Keep the contended state on acquisition: other waiters may still sleep.
+    while (state_.exchange(contended, std::memory_order_acquire) != unlocked) {
+      state_.wait(contended, std::memory_order_relaxed);
     }
   }
 
   void unlock() noexcept {
-    locked_.store(0, std::memory_order_release);
-    locked_.notify_one();
+    // Order publication before notify's SC waiter-count load (GCC PR127757).
+    if (state_.exchange(unlocked, std::memory_order_seq_cst) == contended)
+      state_.notify_one();
   }
 
 private:
-  std::atomic<unsigned int> locked_{0};
+  static constexpr unsigned int unlocked = 0;
+  static constexpr unsigned int locked = 1;
+  static constexpr unsigned int contended = 2;
+
+  std::atomic<unsigned int> state_{unlocked};
 };
 
 } // namespace detail

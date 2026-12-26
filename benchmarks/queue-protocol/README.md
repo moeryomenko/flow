@@ -32,9 +32,11 @@ validation are outside the measured interval. CPU time is process-wide.
 The delta is the median of paired wall-time changes in percent. A positive
 delta indicates slower transfers. Quartiles describe spread.
 
-The four uninstrumented executables use the parent ae75f602, only wrap,
-only predicate arming, and 1d894b99 with both changes. variants.py checks
-both original header digests before marking the private copies. If the
+The four uninstrumented executables compare the algorithms from ae75f602,
+only wrap, only predicate arming, and 1d894b99 with both changes. All use
+the current mutex and sequentially consistent readiness publication.
+For digest verification only, variants.py restores the original release
+store and checks both historical headers against their pinned hashes. If the
 header changes, review the baseline and transformation. No Git history
 or downloads are needed. Separate count executables verify calls to
 readiness_.notify_all, excluding the mutex notifications.

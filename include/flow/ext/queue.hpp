@@ -431,7 +431,7 @@ private:
 
     const bool ready = waiting == readable ? size_ != 0 : size_ < capacity();
     if (closed_ || ready) {
-      readiness_.store(0, std::memory_order_release);
+      readiness_.store(0, std::memory_order_seq_cst);
       readiness_.notify_all();
     }
   }

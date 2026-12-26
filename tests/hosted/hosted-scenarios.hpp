@@ -19,6 +19,8 @@ void observe_count(
     std::size_t actual, std::size_t expected,
     std::source_location where = std::source_location::current());
 
+void mutex_contenders_all_make_progress();
+
 void inline_completes_in_start();
 
 void manual_limits_and_clock();

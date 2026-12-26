@@ -648,9 +648,14 @@ int main() {
     for (int p : {1, 2}) {
       for (int c : {1, 2}) {
         for (int k : {1, 2, 3, 7, 64}) {
-          std::fprintf(stderr, "stress P=%d C=%d K=%d\n", p, c, k);
+          // Include the two transfer lengths that stalled in Release.
+          int n = 4000;
+          if (p == 1 && c == 1 && k == 1)
+            n = 20000;
+          if (p == 1 && c == 2 && k == 3)
+            n = 30000;
+          std::fprintf(stderr, "stress P=%d C=%d K=%d N=%d\n", p, c, k, n);
           Q q(k);
-          constexpr int n = 4000;
           std::array<std::vector<int>, 2> ids;
           std::barrier start(p + c);
           std::vector<std::jthread> readers, writers;

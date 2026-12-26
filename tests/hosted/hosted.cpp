@@ -6,6 +6,7 @@
 #include <chrono>
 #include <exception>
 #include <memory>
+#include <mutex>
 #include <new>
 #include <thread>
 #include <type_traits>
@@ -93,6 +94,35 @@ void check_self_destruction(Sender offer, Drive drive,
 }
 
 } // namespace
+
+void mutex_contenders_all_make_progress() {
+  ex::detail::hosted_mutex mutex;
+  constexpr std::size_t participants = 4;
+  constexpr std::size_t rounds = 4096;
+  std::size_t count = 0;
+  test_latch attempted{participants};
+  std::array<std::jthread, participants> workers;
+
+  std::unique_lock owner(mutex);
+  for (auto &worker : workers) {
+    worker = std::jthread([&] {
+      if (mutex.try_lock())
+        std::terminate();
+      attempted.count_down();
+
+      for (std::size_t i = 0; i < rounds; ++i) {
+        std::lock_guard lock(mutex);
+        ++count;
+      }
+    });
+  }
+  attempted.wait();
+  owner.unlock();
+
+  for (auto &worker : workers)
+    worker.join();
+  observe_count(count, workers.size() * rounds);
+}
 
 void inline_completes_in_start() {
   const ex::inline_scheduler scheduler;

@@ -13,7 +13,7 @@ OLD_WAIT = """  void publish_readiness() noexcept {
                                    : ((size_ == 0 ? 0U : readable) |
                                       (size_ == capacity() ? 0U : writable));
     if (state != readiness_.load(std::memory_order_relaxed)) {
-      readiness_.store(state, std::memory_order_release);
+      readiness_.store(state, std::memory_order_seq_cst);
       readiness_.notify_all();
     }
   }
@@ -35,8 +35,11 @@ def replace(text, old, new):
     return text.replace(old, new)
 
 
-def check(text, expected):
-    digest = hashlib.sha256(text.encode("utf-8")).hexdigest()
+def check(text, value, expected):
+    # Undo only the common notification workaround for historical validation.
+    original = replace(text, f"readiness_.store({value}, std::memory_order_seq_cst);",
+                       f"readiness_.store({value}, std::memory_order_release);")
+    digest = hashlib.sha256(original.encode("utf-8")).hexdigest()
     if digest != expected:
         raise SystemExit(f"Unexpected queue.hpp SHA-256 {digest}, expected {expected}")
 
@@ -56,13 +59,13 @@ def instrument(text):
 
 def generate(source, out):
     current = source.read_text(encoding="utf-8")
-    check(current, "cc9c5e525d81d8fd98e82b67eac226d5c348cf3f30594e717c99db98161c2e2a")
+    check(current, "0", "cc9c5e525d81d8fd98e82b67eac226d5c348cf3f30594e717c99db98161c2e2a")
     begin = current.index("  void publish_readiness()")
     end = current.index("  void deposit()")
     wrap = current[:begin] + OLD_WAIT + current[end:]
     wrap = replace(wrap, "readiness_{0};", "readiness_{writable};")
     parent = modulo(wrap)
-    check(parent, "5137f76ac7a1c60757a6ea2c9887f84b2a257b60e674b1846fd56075ad8bdf30")
+    check(parent, "state", "5137f76ac7a1c60757a6ea2c9887f84b2a257b60e674b1846fd56075ad8bdf30")
     variants = {"parent": parent, "wrap": wrap, "arm": modulo(current),
                 "commit": current, "count-parent": instrument(parent),
                 "count-commit": instrument(current)}
