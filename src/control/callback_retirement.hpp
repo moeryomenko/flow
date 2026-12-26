@@ -140,6 +140,9 @@ public:
 
   [[nodiscard]] std::optional<reservation> try_reserve() noexcept {
     for (auto &record : slots_) {
+      if (record.state.load(std::memory_order_relaxed) != free)
+        continue;
+
       unsigned expected = free;
       if (record.state.compare_exchange_strong(expected, reserved,
                                                std::memory_order_acquire,
