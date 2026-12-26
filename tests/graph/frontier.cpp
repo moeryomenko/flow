@@ -145,6 +145,10 @@ void validation_and_reuse() {
   plan.edges = cycle;
   probe(failed_with(records.accept(f.gate, plan), cyclic_dependency));
 
+  auto const self = std::array{graph::edge{0, 1}, graph::edge{0, 0}};
+  plan.edges = self;
+  probe(failed_with(records.accept(f.gate, plan), cyclic_dependency));
+
   plan.edges = direct;
   auto accepted = records.accept(f.gate, plan);
   probe(accepted.has_value());
@@ -290,6 +294,12 @@ void sharing_and_transitive_failure() {
   verify(failed_with(f.gate.try_start(*accepted, 1), skipped));
   verify(failed_with(f.gate.try_start(*accepted, 2), skipped));
   verify(f.gate.try_retire(*accepted).has_value());
+
+  // A fan-out orders the source with both targets, but not the targets
+  // with each other, even when their IDs straddle the source.
+  auto const fan = std::array{graph::edge{1, 0}, graph::edge{1, 2}};
+  verify(failed_with(records.accept(f.gate, {ordered, fan, binding, {}}),
+                     conflicting_access));
 
   // The write and read must also be ordered for reverse and mixed node IDs.
   for (auto const &path : {std::array{graph::edge{2, 1}, graph::edge{1, 0}},

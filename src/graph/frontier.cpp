@@ -104,6 +104,13 @@ auto build_reachability(description const &plan,
 
   std::ranges::fill(reachable, 0);
 
+  if (plan.edges.empty())
+    return {};
+
+  auto const source = plan.edges.front().predecessor;
+
+  bool single_source = true;
+
   bool forward = true;
 
   bool backward = true;
@@ -122,12 +129,18 @@ auto build_reachability(description const &plan,
     }
 
     linked = 1;
+    single_source &= edge.predecessor == source;
     forward &= edge.predecessor < edge.successor;
     backward &= edge.predecessor > edge.successor;
   }
 
-  if (plan.edges.empty())
+  // A fan-out has no indirect paths. Only a self-edge can form a cycle.
+  if (single_source) {
+    if (reachable[source * count + source])
+      return std::unexpected(flow_error::cyclic_dependency);
+
     return {};
+  }
 
   // In topological order, visiting successors first makes their rows
   // complete before a predecessor merges them. Only earlier rows can
@@ -146,6 +159,10 @@ auto build_reachability(description const &plan,
       }
     }
   }
+
+  if (forward || backward)
+    return {};
+
   for (std::size_t id = 0; id < count; ++id) {
     if (reachable[id * count + id] != 0) {
       return std::unexpected(flow_error::cyclic_dependency);
