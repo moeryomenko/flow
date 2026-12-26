@@ -785,12 +785,18 @@ auto socket_service::post(operation op, completion done, void *context,
       return reject(EPIPE);
   }
 
-  const auto queued = std::ranges::count_if(records_, [&](auto const &slot) {
-    return slot && slot->op.socket_.get() == state &&
-           direction(slot->op.kind_) == dir;
-  });
-  const auto free =
-      std::ranges::find_if(records_, [](auto const &slot) { return !slot; });
+  unsigned queued = 0;
+
+  auto free = records_.end();
+  for (auto it = records_.begin(); it != records_.end(); ++it) {
+    if (!*it) {
+      if (free == records_.end())
+        free = it;
+    } else if ((*it)->op.socket_.get() == state &&
+               direction((*it)->op.kind_) == dir) {
+      ++queued;
+    }
+  }
   if (queued >= limits_.lane_depth ||
       (free == records_.end() && records_.size() == limits_.operations))
     return reject(EAGAIN);
