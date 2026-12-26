@@ -6,10 +6,6 @@
 #include <optional>
 #include <span>
 
-namespace erased_test {
-extern bool fail_ordinary_allocation;
-}
-
 namespace {
 
 void check(bool condition) {
@@ -55,9 +51,7 @@ struct receiver {
 
 } // namespace
 
-int main() {
-  erased_test::fail_ordinary_allocation = true;
-
+void run_static_queue_checks() {
   static_assert(!ex::detail::execution_exceptions);
 
   static_assert(!std::is_constructible_v<bounded_queue<int>, std::size_t>);

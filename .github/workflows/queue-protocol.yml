@@ -1,0 +1,84 @@
+name: Flow queue protocol
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: queue-protocol-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  queue:
+    name: Queue / ${{ matrix.compiler }} / ${{ matrix.profile }}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 65
+    env:
+      CASE_NAME: ${{ matrix.compiler }}-${{ matrix.profile }}
+    strategy:
+      fail-fast: false
+      matrix:
+        compiler: ["gcc", "clang"]
+        profile: ["release", "asan", "lsan", "ubsan", "tsan"]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Test source tree and relocated package, compare Release variants
+        shell: bash
+        env:
+          COMPILER: ${{ matrix.compiler }}
+          PROFILE: ${{ matrix.profile }}
+        run: |
+          set -euo pipefail
+          python3 .github/ci/queue-matrix.py --engine docker \
+            --job "$COMPILER-$PROFILE" --out "$RUNNER_TEMP/queue"
+
+      - name: Check static queue instrumentation and allocation guard reports
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/queue/$CASE_NAME/reports"
+          test -s static-checks.json
+          test -s static-summary.md
+          cat static-summary.md >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Publish validated benchmark tables
+        if: matrix.profile == 'release'
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/queue/$CASE_NAME/benchmark"
+          for file in raw.csv summary.csv summary.md environment.txt; do
+            test -s "$file"
+          done
+          cat summary.md >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload Release benchmark results
+        if: matrix.profile == 'release'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: queue-bench-${{ matrix.compiler }}-${{ github.sha }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/queue/${{ env.CASE_NAME }}/benchmark/
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Upload test reports and diagnostics
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: queue-tests-${{ matrix.compiler }}-${{ matrix.profile }}-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/queue/summary.*
+            ${{ runner.temp }}/queue/image.*
+            ${{ runner.temp }}/queue/engine.txt
+            ${{ runner.temp }}/queue/${{ env.CASE_NAME }}/container.log
+            ${{ runner.temp }}/queue/${{ env.CASE_NAME }}/reports/
+          if-no-files-found: error
+          retention-days: 14

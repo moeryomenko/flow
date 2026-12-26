@@ -92,8 +92,22 @@ endif()
 
 include(cmake/Install.cmake)
 
+option(FLOW_BUILD_QUEUE_TESTS "Build bounded_queue protocol tests" OFF)
+option(FLOW_BUILD_QUEUE_BENCHMARKS "Build private queue comparison tools" OFF)
+
 if(BUILD_TESTING)
   add_subdirectory(tests)
+endif()
+
+if(FLOW_BUILD_QUEUE_TESTS)
+  if(NOT BUILD_TESTING)
+    message(FATAL_ERROR "FLOW_BUILD_QUEUE_TESTS requires BUILD_TESTING=ON")
+  endif()
+  add_subdirectory(tests/queue-protocol)
+endif()
+
+if(FLOW_BUILD_QUEUE_BENCHMARKS)
+  add_subdirectory(benchmarks/queue-protocol)
 endif()
 
 if(FLOW_BUILD_BENCHMARKS)
