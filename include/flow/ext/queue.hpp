@@ -425,29 +425,33 @@ private:
   std::optional<T> &back_slot() noexcept { return slots_[tail_]; }
 
   void publish_readiness() noexcept {
-    // Only predicates matter to sleepers. A transition that returns to the
-    // same state before a waiter wakes leaves it with nothing to do.
-    const unsigned int state = closed_
-                                   ? readable | writable
-                                   : ((size_ == 0 ? 0U : readable) |
-                                      (size_ == capacity() ? 0U : writable));
-    if (state != readiness_.load(std::memory_order_relaxed)) {
-      readiness_.store(state, std::memory_order_release);
+    const auto waiting = readiness_.load(std::memory_order_relaxed);
+    if (!waiting)
+      return;
+
+    const bool ready = waiting == readable ? size_ != 0 : size_ < capacity();
+    if (closed_ || ready) {
+      readiness_.store(0, std::memory_order_release);
       readiness_.notify_all();
     }
   }
 
   void wait_for_change(
       std::unique_lock<native_detail::detail::hosted_mutex> &lock) noexcept {
-    const auto old = readiness_.load(std::memory_order_relaxed);
+    // Arm under the lock. Only an empty or full ring can block a caller.
+    // Re-arming the same wait after a notification means our predicate
+    // is false again, so it is safe to sleep through that transition.
+    const auto wanted = size_ == 0 ? readable : writable;
+    readiness_.store(wanted, std::memory_order_relaxed);
     lock.unlock();
-    readiness_.wait(old, std::memory_order_acquire);
+    readiness_.wait(wanted, std::memory_order_acquire);
     lock.lock();
   }
 
   void deposit() noexcept {
     detail::queue_order_point();
-    tail_ = (tail_ + 1) % capacity();
+    if (++tail_ == capacity())
+      tail_ = 0;
     ++size_;
     publish_readiness();
   }
@@ -469,7 +473,8 @@ private:
 
   void retire_pop(batch &delivery) noexcept {
     slots_[head_].reset();
-    head_ = (head_ + 1) % capacity();
+    if (++head_ == capacity())
+      head_ = 0;
     --size_;
     // A pop from the ring can only expose queued producers. Refill from the
     // oldest one whose construction succeeds, before releasing the slot.
@@ -536,7 +541,7 @@ private:
   mutable native_detail::detail::hosted_mutex mutex_;
   static constexpr unsigned int readable = 1U;
   static constexpr unsigned int writable = 2U;
-  std::atomic<unsigned int> readiness_{writable};
+  std::atomic<unsigned int> readiness_{0};
   detail::queue_waiters<T> waiters_;
   std::size_t head_ = 0;
   std::size_t tail_ = 0;

@@ -166,6 +166,36 @@ void buffered_fifo_and_synchronous_wakeups() {
   check(!queue.pop());
 }
 
+void multiple_blocking_waiters() {
+  bounded_queue<int> queue(3);
+
+  std::atomic<int> received{};
+  const auto consume = [&] {
+    while (auto value = queue.pop())
+      received.fetch_add(*value, std::memory_order_relaxed);
+  };
+  const auto produce = [&] {
+    for (int i = 0; i != 2000; ++i)
+      check(queue.push(1));
+  };
+
+  std::jthread first(consume);
+  std::jthread second(consume);
+
+  std::jthread producer(produce);
+  produce();
+
+  producer.join();
+
+  queue.close();
+
+  first.join();
+
+  second.join();
+
+  check(received == 4000);
+}
+
 void bounded_prestart_and_delivery() {
   bounded_queue<int> queue(1, queue_limits{1, 4096});
 
@@ -460,6 +490,8 @@ int main() {
   waiting_stop_and_close();
 
   buffered_fifo_and_synchronous_wakeups();
+
+  multiple_blocking_waiters();
 
   bounded_prestart_and_delivery();
 
