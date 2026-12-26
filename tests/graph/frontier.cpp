@@ -291,6 +291,27 @@ void sharing_and_transitive_failure() {
   verify(failed_with(f.gate.try_start(*accepted, 2), skipped));
   verify(f.gate.try_retire(*accepted).has_value());
 
+  // The write and read must also be ordered for reverse and mixed node IDs.
+  for (auto const &path : {std::array{graph::edge{2, 1}, graph::edge{1, 0}},
+                           std::array{graph::edge{1, 2}, graph::edge{2, 0}}}) {
+    auto const order =
+        std::array{path[0].predecessor, path[0].successor, path[1].successor};
+    auto nodes = ordered;
+    for (std::size_t i = 0; i < order.size(); ++i)
+      nodes[order[i]] = ordered[i];
+
+    auto const handle = records.accept(f.gate, {nodes, path, binding, {}});
+    verify(handle.has_value());
+
+    for (auto id : order) {
+      auto stage = f.gate.try_start(*handle, id);
+      verify(stage.has_value());
+      stage->finish(graph::outcome::success);
+    }
+
+    verify(f.gate.try_retire(*handle).has_value());
+  }
+
   auto const unauthorized =
       std::array{graph::node{graph::route{graph::domain::cpu, 8, 1}, {}}};
   verify(failed_with(records.accept(f.gate, {unauthorized, {}, {}, {}}),

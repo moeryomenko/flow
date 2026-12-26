@@ -104,6 +104,10 @@ auto build_reachability(description const &plan,
 
   std::ranges::fill(reachable, 0);
 
+  bool forward = true;
+
+  bool backward = true;
+
   for (auto const &edge : plan.edges) {
     if (edge.predecessor >= count || edge.successor >= count ||
         (edge.policy != dependency::require_success &&
@@ -118,11 +122,22 @@ auto build_reachability(description const &plan,
     }
 
     linked = 1;
+    forward &= edge.predecessor < edge.successor;
+    backward &= edge.predecessor > edge.successor;
   }
 
-  for (std::size_t via = 0; via < count; ++via) {
+  if (plan.edges.empty())
+    return {};
+
+  // In topological order, visiting successors first makes their rows
+  // complete before a predecessor merges them. Only earlier rows can
+  // reach this node. Arbitrary numbering still uses the full closure.
+  for (std::size_t step = 0; step < count; ++step) {
+    auto const via = forward ? count - 1 - step : step;
     auto const tail = reachable.subspan(via * count, count);
-    for (std::size_t from = 0; from < count; ++from) {
+
+    auto const limit = forward ? via : count;
+    for (std::size_t from = backward ? via + 1 : 0; from < limit; ++from) {
       auto head = reachable.subspan(from * count, count);
       if (head[via] != 0) {
         for (std::size_t to = 0; to < count; ++to) {
