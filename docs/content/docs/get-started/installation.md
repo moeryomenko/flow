@@ -45,6 +45,9 @@ linker is an error. An external application chooses its own linker when
 consuming the package. Flow's installed-consumer tests explicitly forward
 the producer's choice for compatibility testing.
 
+See the [Linux linker checks](https://github.com/moeryomenko/flow/blob/main/tools/linkers/README.md)
+for explicit GNU ld.bfd controls, LTO plugins and sanitizer runtimes.
+
 ## Install only resources
 
 If you use memory, graph storage or portable I/O without sender pipelines,

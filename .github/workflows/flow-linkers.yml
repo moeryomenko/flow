@@ -1,0 +1,203 @@
+name: Flow linker compatibility
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - '.github/workflows/flow-linkers.yml'
+      - '.github/ci/linkers.sh'
+      - '.github/ci/check-packages.cmake'
+      - 'CMakeLists.txt'
+      - 'CMakePresets.json'
+      - 'cmake/**'
+      - 'include/**'
+      - 'src/**'
+      - 'examples/**'
+      - 'tests/**'
+      - 'tools/linkers/**'
+      - 'tools/native-format/ci-ut/**'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: flow-linkers-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  compatibility:
+    name: ${{ matrix.toolchain.compiler }} / ${{ matrix.linker }} / ${{ matrix.toolchain.profile }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix:
+        linker: [bfd, mold, wild]
+        # Three linkers × (8 GCC + 12 Clang), with no implicit compiler aliases.
+        toolchain:
+          - {compiler: gcc, profile: base}
+          - {compiler: gcc, profile: asan}
+          - {compiler: gcc, profile: ubsan}
+          - {compiler: gcc, profile: tsan}
+          - {compiler: gcc, profile: lto}
+          - {compiler: gcc, profile: lto-asan}
+          - {compiler: gcc, profile: lto-ubsan}
+          - {compiler: gcc, profile: lto-tsan}
+          - {compiler: clang, profile: base}
+          - {compiler: clang, profile: asan}
+          - {compiler: clang, profile: ubsan}
+          - {compiler: clang, profile: tsan}
+          - {compiler: clang, profile: thin-lto}
+          - {compiler: clang, profile: thin-lto-asan}
+          - {compiler: clang, profile: thin-lto-ubsan}
+          - {compiler: clang, profile: thin-lto-tsan}
+          - {compiler: clang, profile: full-lto}
+          - {compiler: clang, profile: full-lto-asan}
+          - {compiler: clang, profile: full-lto-ubsan}
+          - {compiler: clang, profile: full-lto-tsan}
+    env:
+      PAIR: ${{ matrix.toolchain.compiler }}-${{ matrix.linker }}
+      PROFILE: ${{ matrix.toolchain.profile }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Check portable execution, installed consumers and TGZ
+        id: check
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p build
+          echo provisioning > build/linker-stage.txt
+          docker run --rm --ulimit core=0 -v "$GITHUB_WORKSPACE:/flow" -w /flow \
+            archlinux@sha256:4d20337386fe97f8da4f9815250ea19adbb813db31a8e2cf47d9c8dceefd6c7b \
+            bash .github/ci/linkers.sh "$PAIR" "$PROFILE" 2>&1 | tee build/linker-compatibility.log
+
+      - name: Save toolchain, linker, CTest and packaging diagnostics
+        if: ${{ !cancelled() }}
+        id: diagnostics
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: flow-linkers-${{ matrix.toolchain.compiler }}-${{ matrix.linker }}-${{ matrix.toolchain.profile }}-${{ github.run_attempt }}
+          retention-days: 7
+          if-no-files-found: error
+          path: |
+            build/linker-stage.txt
+            build/linker-compatibility.log
+            build/linker-check/*/CMakeCache.txt
+            build/linker-check/*/CMakeFiles/CMakeConfigureLog.yaml
+            build/linker-check/*/*.json
+            build/linker-check/*/*.cmake
+            build/linker-check/*/*.xml
+            build/linker-check/*/*.log
+            build/linker-check/*/profiles/*.log
+            build/linker-check/*/profiles/*.json
+            build/linker-check/*/*.stderr
+            build/linker-check/*/*.stdout
+            build/linker-check/*/diagnostics/**/*.log
+            build/linker-check/*/diagnostics/**/*.txt
+            build/linker-check/*/diagnostics/**/*.json
+            build/linker-check/*/link-command.txt
+            build/linker-check/*/Testing/Temporary/LastTest*.log
+            build/linker-check/*/test-evidence/**/suite.txt
+            build/linker-check/*/test-evidence/**/phases.tsv
+            build/linker-check/*/test-evidence/**/configure/CMakeCache.txt
+            build/linker-check/*/test-evidence/**/build/compile_commands.json
+            build/linker-check/*/test-evidence/**/*.argv
+            build/linker-check/*/test-evidence/**/*.exit
+            build/linker-check/*/test-evidence/**/*.stderr
+            build/linker-check/*/test-evidence/**/*.log
+            build/linker-check/*/test-evidence/**/*.xml
+            build/linker-check/*/test-evidence/**/verdict.json
+
+      - name: Require complete evidence and summarize the row
+        if: ${{ !cancelled() }}
+        shell: bash
+        env:
+          CHECK_OUTCOME: ${{ steps.check.outcome }}
+          UPLOAD_OUTCOME: ${{ steps.diagnostics.outcome }}
+        run: |
+          python3 -I - <<'PY'
+          import json, os, re
+          from pathlib import Path
+
+          pair, profile = os.environ["PAIR"], os.environ["PROFILE"]
+          lto = next((name for name in ("lto", "thin-lto", "full-lto") if profile.startswith(name)), None)
+          san = profile.rsplit("-", 1)[-1] if profile.endswith("san") else None
+          check, upload = os.environ["CHECK_OUTCOME"], os.environ["UPLOAD_OUTCOME"]
+          modes = ("probe", "core", "full")
+          root = Path("build/linker-check")
+          try:
+              stage = Path("build/linker-stage.txt").read_text().strip()
+          except (OSError, UnicodeError):
+              stage = "setup"
+          if stage not in ("setup", "provisioning", "unit-tests", *modes, "modes-failed", "complete"):
+              stage = "unknown"
+
+          def evidence(mode):
+              files = list(root.glob(f"{pair}-{profile}-{mode}-*/status.json"))
+              if not files:
+                  return "missing", "no evidence"
+              if len(files) != 1:
+                  return "invalid", "duplicate evidence"
+              try:
+                  item = json.loads(files[0].read_text())
+                  if (item["pair"], item["profile"], item["mode"]) != (pair, profile, mode):
+                      return "invalid", "wrong row"
+                  status, phase = item["status"], item["phase"]
+                  if status not in ("passed", "failed", "blocked", "running"):
+                      return "invalid", "unknown status"
+                  if not isinstance(phase, str) or not phase.strip():
+                      return "invalid", "missing phase"
+                  if status == "passed":
+                      if phase != "complete":
+                          return "invalid", "incomplete phase"
+                      folder = files[0].parent
+                      if (item["lto"], item["sanitizer"]) != (lto, san):
+                          return "invalid", "wrong status labels"
+                      probe = json.loads((folder / "profiles/probe.json").read_text())
+                      if (probe["pair"], probe["profile"], probe["status"]) != (pair, profile, "passed"):
+                          return "invalid", "probe mismatch"
+                      if not isinstance(item["flags"], list) or probe["flags"] != item["flags"]:
+                          return "invalid", "probe flags mismatch"
+                      if (probe["lto_mode"], probe["sanitizer"]) != (lto, san):
+                          return "invalid", "wrong optimization or sanitizer"
+                      if not all(probe["objects"][name] for name in ("main.o", "entry.o")):
+                          return "invalid", "missing input proof"
+                      if san and not (probe["instrumentation_calls"] and probe["runtime_symbols"]):
+                          return "invalid", "missing sanitizer evidence"
+                      if mode in ("core", "full"):
+                          compile_proof = json.loads((folder / "compile-proof.json").read_text())
+                          if (compile_proof["profile"], compile_proof["lto"], compile_proof["sanitizer"]) != (profile, lto, san):
+                              return "invalid", "wrong CMake profile"
+                          if not compile_proof["checked_objects"] or not (folder / "link-command.txt").read_text().strip():
+                              return "invalid", "missing build evidence"
+                      if not json.loads((folder / "versions.json").read_text()):
+                          return "invalid", "missing versions"
+                      if mode == "full":
+                          if not (folder / "results.xml").stat().st_size:
+                              return "invalid", "missing CTest results"
+                          results = json.loads((folder / "full.json").read_text())
+                          if any(results[k]["status"] != "passed" for k in ("ctest", "core", "static", "execution", "package")):
+                              return "invalid", "incomplete full checks"
+                  return status, re.sub(r"[^A-Za-z0-9._ /-]", "?", phase)[:96]
+              except (OSError, ValueError, TypeError, KeyError):
+                  return "invalid", "unreadable evidence"
+
+          rows = [(mode, *evidence(mode)) for mode in modes]
+          states = {state for _, state, _ in rows}
+          ok = check == upload == "success" and stage == "complete" and states == {"passed"}
+          blocked = stage in ("setup", "provisioning") or "blocked" in states
+          hard_failure = bool(states & {"failed", "invalid"}) or stage == "unit-tests"
+          result = "passed" if ok else ("blocked" if blocked and not hard_failure else "failed")
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as out:
+              print(f"### {pair} / {profile} — {result}\n", file=out)
+              print(f"Last stage {stage}. Container step {check}. Diagnostics {upload}.\n", file=out)
+              print("| Mode | Status | Phase |\n|---|---|---|", file=out)
+              for mode, status, phase in rows:
+                  print(f"| {mode} | {status} | {phase} |", file=out)
+          if not ok:
+              raise SystemExit(f"{pair} / {profile} {result} at {stage}. See the job summary.")
+          PY

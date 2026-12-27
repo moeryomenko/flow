@@ -4,6 +4,8 @@
 
 - Add optional Linux Ninja Release presets for GCC and Clang with mold
   or Wild. The existing presets and installed targets keep their defaults.
+  Add a separate compatibility workflow for BFD, mold and Wild with
+  native builds, LTO and individual sanitizers.
 
 - Order hosted mutex unlocks and bounded queue readiness updates before
   atomic notifications to work around missed wakeups in libstdc++
