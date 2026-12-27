@@ -11,7 +11,7 @@ jobs:
   kernel:
     if: github.ref == 'refs/heads/main'
     name: ${{ matrix.compiler }} / ${{ matrix.profile }} / io_uring
-    runs-on: [self-hosted, linux, x64, flow-uring]
+    runs-on: ubuntu-24.04
     timeout-minutes: 60
     strategy:
       fail-fast: false
@@ -30,8 +30,23 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
+      - name: Build the pinned toolchain with liburing
+        run: |
+          {
+            cat .github/ci/queue.Containerfile
+            echo 'RUN pacman -S --noconfirm --needed git liburing'
+          } | docker build -t flow-uring-ci -
       - name: Run real kernel probe and required CTest suites
-        run: bash .github/ci/flow-io/run.sh
+        run: |
+          # Docker's default seccomp profile blocks the io_uring syscalls.
+          mkdir -p build
+          docker run --rm --network none --cap-drop ALL \
+            --security-opt no-new-privileges --security-opt seccomp=unconfined \
+            --user "$(id -u):$(id -g)" \
+            -v "$GITHUB_WORKSPACE:/flow:ro" -v "$GITHUB_WORKSPACE/build:/flow/build" \
+            -e GITHUB_SHA -e COMPILER -e PROFILE -e OUTPUT_DIR \
+            -e ASAN_OPTIONS -e UBSAN_OPTIONS -e TSAN_OPTIONS \
+            flow-uring-ci bash .github/ci/flow-io/run.sh
       - name: Retain kernel and sanitizer evidence
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
