@@ -94,13 +94,16 @@ cmake --preset format -DClang_DIR=/usr/lib/cmake/clang \
   -DFLOW_UT_INCLUDE="$PWD/build/format-ut/include" \
   -DFLOW_REPORTER_FETCH_JSON=ON -DFLOW_TEST_FETCH_PUGIXML=ON \
   -DCMAKE_DISABLE_FIND_PACKAGE_pugixml=ON \
+  -DFLOW_BUILD_QUEUE_TESTS=ON -DFLOW_BUILD_QUEUE_BENCHMARKS=ON \
   -DFLOW_BUILD_BENCHMARKS=ON -DFLOW_BUILD_SATURATED_SMT=ON
 build/native-format/flow-native-format prepare --clang-dir /usr/lib/cmake/clang
 
 tools/native-format/ci-ut/contexts.sh
+python3 tests/format/queue-contexts.py --database build/format-main-context/compile_commands.json
 
 build/native-format/flow-native-format check \
   --formatter "$FLOW_TEST_FORMATTER" \
+  --header-tu tests/queue-protocol/probes.hpp=tests/queue-protocol/queue-ut.cpp \
   --build-dir build/format-main-context \
   --build-dir build/format-standalone-context \
   --build-dir build/format-special \

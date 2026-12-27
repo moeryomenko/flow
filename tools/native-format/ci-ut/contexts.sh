@@ -56,10 +56,11 @@ cmake -S "$build/format-consumer-source" -B "$build/format-consumer-build" -G Ni
 
 mkdir -p "$build/format-main-context" "$build/format-standalone-context" \
   "$build/format-special" "$build/native-format-context"
-# Retain project sources only; vendor commands and generated sources are not
-# formatter inputs. The driver resolves its known root-target duplicates.
-jq --arg root "$root/" \
-  '[.[] | select(.file | startswith($root)) | select(.file | startswith($root + "build/") | not)]' \
+# The format preset uses Ninja. Request only the generated headers, including
+# the deterministic target's custom-command output, before snapshot capture.
+cmake --build "$build/format" --target flow-queue-variants \
+  tests/queue-protocol/generated/flow/ext/queue.hpp
+jq -e --arg root "$root/" -f tools/native-format/ci-ut/main-context.jq \
   "$build/format/compile_commands.json" > "$build/format-main-context/compile_commands.json"
 
 # Use the Flow reference targets when CMake emits several implementations.

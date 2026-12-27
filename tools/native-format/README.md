@@ -201,3 +201,22 @@ The hook checks without writing and blocks commits when staged C or C++
 needs formatting. Stage or set aside unstaged changes to tracked C/C++ and
 formatter configuration files so the check sees the staged source context.
 Commits without staged C or C++ files can run without clang-wsl.
+
+### Queue contexts in format CI
+
+The CI configure step enables both private queue options in the main format
+build only. After native preparation, `ci-ut/contexts.sh` builds the two sets
+of headers using the Ninja preset. Its main database selects the commit
+benchmark (4), count-commit (6), deterministic test and static drivers by
+source and object. The raw database still contains the other variants.
+Use the filtered databases from the final check in `.github/ci/check.sh`,
+including its `--header-tu` mapping for probes.hpp. The raw build/format
+database with these options enabled contains conflicting commands.
+
+Run `python3 tests/format/queue-contexts.py` from the root for isolated
+regressions with jq, Python 3.10+, a C++23 preprocessor and the pinned
+Boost.UT include tree at `build/format-ut/include` (or `--ut-include DIR`).
+Use `--cxx g++` to change the default clang++. Add `--database build/format-main-context/compile_commands.json`
+after preparing CI inputs to verify the real selection too. Regenerate the
+contexts when changing queue.hpp or either generator. No generated header is
+a formatting input or part of the installed API.
