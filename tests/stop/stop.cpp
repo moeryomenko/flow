@@ -140,16 +140,19 @@ void reentrant_self_removal() {
 
   struct remove_self {
     void operator()() && noexcept {
+      // Reset destroys this callable, so bind all external state first.
       auto &owner = slot;
       auto &count = calls;
       auto &stop = source;
+      auto &stop_result = nested_stop_result;
+      auto &was_called = nested_called;
 
       owner.reset();
 
-      nested_stop_result = stop.request_stop();
+      stop_result = stop.request_stop();
       const sf::inplace_stop_callback nested(stop.get_token(), callback{count});
 
-      nested_called = count == 1;
+      was_called = count == 1;
     }
 
     std::unique_ptr<registration> &slot;
