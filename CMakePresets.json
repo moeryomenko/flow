@@ -38,11 +38,31 @@
         "FLOW_ENABLE_TRY_SCHEDULE": "ON",
         "FLOW_ENABLE_COMPILER": "ON"
       }
-    }
+    },
+    {
+      "name": "flow-linux-mold",
+      "hidden": true,
+      "condition": { "type": "equals", "lhs": "${hostSystemName}", "rhs": "Linux" },
+      "cacheVariables": { "CMAKE_LINKER_TYPE": { "type": "STRING", "value": "MOLD" } }
+    },
+    {
+      "name": "flow-linux-wild",
+      "hidden": true,
+      "condition": { "type": "equals", "lhs": "${hostSystemName}", "rhs": "Linux" },
+      "cacheVariables": { "CMAKE_LINKER_TYPE": { "type": "STRING", "value": "WILD" } }
+    },
+    { "name": "gcc-mold", "inherits": ["flow-linux-mold", "gcc"] },
+    { "name": "clang-mold", "inherits": ["flow-linux-mold", "clang"] },
+    { "name": "gcc-wild", "inherits": ["flow-linux-wild", "gcc"] },
+    { "name": "clang-wild", "inherits": ["flow-linux-wild", "clang"] }
   ],
   "buildPresets": [
     { "name": "gcc", "configurePreset": "gcc" },
-    { "name": "clang", "configurePreset": "clang" }
+    { "name": "clang", "configurePreset": "clang" },
+    { "name": "gcc-mold", "inherits": "gcc", "configurePreset": "gcc-mold" },
+    { "name": "clang-mold", "inherits": "clang", "configurePreset": "clang-mold" },
+    { "name": "gcc-wild", "inherits": "gcc", "configurePreset": "gcc-wild" },
+    { "name": "clang-wild", "inherits": "clang", "configurePreset": "clang-wild" }
   ],
   "testPresets": [
     {
@@ -52,11 +72,19 @@
       "execution": { "noTestsAction": "error" }
     },
     { "name": "gcc", "inherits": "strict-tests", "configurePreset": "gcc" },
-    { "name": "clang", "inherits": "strict-tests", "configurePreset": "clang" }
+    { "name": "clang", "inherits": "strict-tests", "configurePreset": "clang" },
+    { "name": "gcc-mold", "inherits": "gcc", "configurePreset": "gcc-mold" },
+    { "name": "clang-mold", "inherits": "clang", "configurePreset": "clang-mold" },
+    { "name": "gcc-wild", "inherits": "gcc", "configurePreset": "gcc-wild" },
+    { "name": "clang-wild", "inherits": "clang", "configurePreset": "clang-wild" }
   ],
   "packagePresets": [
     { "name": "gcc", "configurePreset": "gcc" },
-    { "name": "clang", "configurePreset": "clang" }
+    { "name": "clang", "configurePreset": "clang" },
+    { "name": "gcc-mold", "inherits": "gcc", "configurePreset": "gcc-mold" },
+    { "name": "clang-mold", "inherits": "clang", "configurePreset": "clang-mold" },
+    { "name": "gcc-wild", "inherits": "gcc", "configurePreset": "gcc-wild" },
+    { "name": "clang-wild", "inherits": "clang", "configurePreset": "clang-wild" }
   ],
   "workflowPresets": [
     {
@@ -75,6 +103,42 @@
         { "type": "build", "name": "clang" },
         { "type": "test", "name": "clang" },
         { "type": "package", "name": "clang" }
+      ]
+    },
+    {
+      "name": "gcc-mold",
+      "steps": [
+        { "type": "configure", "name": "gcc-mold" },
+        { "type": "build", "name": "gcc-mold" },
+        { "type": "test", "name": "gcc-mold" },
+        { "type": "package", "name": "gcc-mold" }
+      ]
+    },
+    {
+      "name": "clang-mold",
+      "steps": [
+        { "type": "configure", "name": "clang-mold" },
+        { "type": "build", "name": "clang-mold" },
+        { "type": "test", "name": "clang-mold" },
+        { "type": "package", "name": "clang-mold" }
+      ]
+    },
+    {
+      "name": "gcc-wild",
+      "steps": [
+        { "type": "configure", "name": "gcc-wild" },
+        { "type": "build", "name": "gcc-wild" },
+        { "type": "test", "name": "gcc-wild" },
+        { "type": "package", "name": "gcc-wild" }
+      ]
+    },
+    {
+      "name": "clang-wild",
+      "steps": [
+        { "type": "configure", "name": "clang-wild" },
+        { "type": "build", "name": "clang-wild" },
+        { "type": "test", "name": "clang-wild" },
+        { "type": "package", "name": "clang-wild" }
       ]
     }
   ]

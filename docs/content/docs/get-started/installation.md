@@ -17,6 +17,34 @@ records GCC 16.2.1 and Clang 23.1.7 as tested compilers. Other combinations
 must pass the same probes. For example, Debian GCC 14.2 lacks the required
 builtin. See [profiles](@/docs/compatibility/profiles.md) before selecting C++26.
 
+## Select a Linux linker
+
+The `gcc` and `clang` presets keep the compiler's default linker. To choose
+a linker for this build, install it on PATH and select one of these presets.
+
+| Compiler | mold (`ld.mold`) | Wild (`wild`, `ld.wild`) |
+|---|---|---|
+| GCC | `gcc-mold` | `gcc-wild` |
+| Clang | `clang-mold` | `clang-wild` |
+
+For example, with GCC 16.2 and mold installed, run the following commands
+from the repository root.
+
+```sh
+cmake --preset gcc-mold -DBUILD_TESTING=OFF
+cmake --build --preset gcc-mold
+cmake --install build/gcc-mold --prefix "$PWD/build/mold-prefix"
+```
+
+Each preset uses a separate `build/<preset>` directory. For a full workflow
+use a fresh directory, install nlohmann_json 3.12+ and pugixml 1.14+, and
+point `CMAKE_INCLUDE_PATH` at the directory containing `boost/ut.hpp`.
+Run `cmake --workflow --preset clang-wild` to configure, build, test and
+create a TGZ. Use a compiler that supports the selected linker. A missing
+linker is an error. An external application chooses its own linker when
+consuming the package. Flow's installed-consumer tests explicitly forward
+the producer's choice for compatibility testing.
+
 ## Install only resources
 
 If you use memory, graph storage or portable I/O without sender pipelines,

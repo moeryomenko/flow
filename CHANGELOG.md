@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Add optional Linux Ninja Release presets for GCC and Clang with mold
+  or Wild. The existing presets and installed targets keep their defaults.
+
 - Order hosted mutex unlocks and bounded queue readiness updates before
   atomic notifications to work around missed wakeups in libstdc++
   (GCC PR127757). Rebuild clients that use these headers.
