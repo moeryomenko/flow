@@ -10,6 +10,7 @@
 #include <fstream>
 #include <iostream>
 #include <iterator>
+#include <numeric>
 #include <nlohmann/json.hpp>
 #include <span>
 #include <stdexcept>
@@ -246,6 +247,9 @@ int main(int argc, char **argv) {
 
     const auto &series = wall->second;
     expect(series.kind == bench::observation_kind::process);
+    expect(eq(series.unit, std::string("ns/op")));
+    expect(eq(series.compatibility.at("warmup_iterations"), std::string("10")));
+    expect(fatal(eq(series.populations.size(), std::size_t{2})));
     expect(eq(series.shape.seed, std::uint64_t{7}));
     expect(eq(series.shape.workload_size, std::uint64_t{2}));
     expect(eq(series.samples.size(), std::size_t{2}));
@@ -264,6 +268,16 @@ int main(int argc, char **argv) {
       expect(epochs.kind == bench::observation_kind::epoch);
       expect(eq(epochs.samples.size(), std::size_t{51}));
       expect(epochs.process_ids.empty());
+      expect(raw->metadata.at("revision").value ==
+             run->metadata.at("revision").value);
+      expect(eq(epochs.populations.size(), epochs.samples.size()));
+      expect(eq(series.populations[repeat],
+                std::accumulate(epochs.populations.begin(),
+                                epochs.populations.end(), std::uint64_t{})));
+      const auto encoded = bench::write_json(*raw);
+      expect(fatal(encoded.has_value()));
+      expect(nlohmann::json::parse(*encoded) ==
+             nlohmann::json::parse(bytes(child / "run.json")));
       expect(std::ranges::all_of(epochs.populations,
                                  [](auto count) { return count > 0; }));
     }
@@ -283,6 +297,16 @@ int main(int argc, char **argv) {
 
     expect(list.contains("io/file_roundtrip\tnanobench\n"));
     expect(list.contains("tcp/loopback_send\tnanobench\n"));
+  };
+
+  "comparison rejects mixed units"_test = [] {
+    auto other = readings("current", 0.1);
+    other.measurements.begin()->second.unit = "us/op";
+    const auto report = bench::compare(readings("base", 100), other);
+    expect(eq(report.exit_code, 2));
+    expect(fatal(eq(report.rows.size(), std::size_t{1})));
+    expect(eq(report.rows.front().status, std::string("INCOMPATIBLE")));
+    expect(report.rows.front().reason.contains("unit"));
   };
 
   "baseline is immutable and slower runs still produce a report"_test =

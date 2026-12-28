@@ -44,6 +44,12 @@ difference. A zero baseline has no percentage change. The optional
 `--method paired` for matching AB/BA block data and `--seed` to select the
 bootstrap seed.
 
+Each timed sample has a matching operation count in `populations`. The
+parent sums those counts per child, excluding warmup. Series compatibility
+records `warmup_iterations` for nanobench and `min_warmup_seconds` for Google
+Benchmark. The latter is a configured minimum. A different warmup or
+measurement unit prevents comparison.
+
 ```sh
 "$bench" profile --tool samply --case scheduler/submit_wait \
   --input artifacts/current --out artifacts/cpu

@@ -13,7 +13,9 @@
 #include <array>
 #include <chrono>
 #include <filesystem>
+#include <format>
 #include <fstream>
+#include <limits>
 #include <link.h>
 #include <numeric>
 #include <sched.h>
@@ -299,9 +301,18 @@ series metric(const case_result &input, std::uint64_t seed, std::string id,
   }
 
   result.shape.workload_size = entry->size;
+
   result.kind = input.engine == "nanobench" ? observation_kind::epoch
                                             : observation_kind::engine_repeat;
+
   result.compatibility.emplace("engine", input.engine);
+  if (result.kind == observation_kind::epoch) {
+    result.compatibility.emplace("warmup_iterations",
+                                 std::to_string(input.warmup_iterations));
+  } else {
+    result.compatibility.emplace("min_warmup_seconds",
+                                 std::format("{}", input.warmup_time.count()));
+  }
 
   result.lost_samples = 0;
 
@@ -470,6 +481,9 @@ void merge_process(dataset &summary, const dataset &measurements,
       series.samples.clear();
       series.populations.clear();
       series.process_ids.clear();
+    } else if (series.unit != raw.unit ||
+               series.compatibility != raw.compatibility) {
+      throw std::runtime_error("incompatible measurement process");
     }
 
     if (raw.samples.empty() || !series.unavailable_reason.empty()) {
@@ -489,8 +503,22 @@ void merge_process(dataset &summary, const dataset &measurements,
     series.samples.push_back(
         std::midpoint(observations[(size - 1) / 2], observations[size / 2]));
     series.process_ids.push_back(process_id);
-    series.populations.push_back(std::accumulate(
-        raw.populations.begin(), raw.populations.end(), std::uint64_t{}));
+
+    if (raw.populations.size() != raw.samples.size()) {
+      throw std::runtime_error("missing operation counts");
+    }
+
+    std::uint64_t operations = 0;
+    for (auto count : raw.populations) {
+      if (!count ||
+          count > std::numeric_limits<std::uint64_t>::max() - operations) {
+        throw std::runtime_error("invalid operation count");
+      }
+
+      operations += count;
+    }
+
+    series.populations.push_back(operations);
   }
 }
 

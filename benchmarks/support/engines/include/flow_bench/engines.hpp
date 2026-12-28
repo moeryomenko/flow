@@ -51,6 +51,8 @@ struct case_result {
   int driver_threads{1};
   int flow_workers{1};
   double batch{1};
+  std::uint64_t warmup_iterations{};
+  std::chrono::duration<double> warmup_time{};
   std::vector<sample> samples;
   std::vector<aggregate> aggregates;
 };
@@ -214,6 +216,7 @@ template <class F> struct micro_case final : base_case {
     auto result =
         read_nanobench(id, unit_name, batch_count, bench.results().back());
     result.flow_workers = worker_count;
+    result.warmup_iterations = warmup_count;
 
     return {std::move(result)};
   }
@@ -281,7 +284,7 @@ template <class F> struct parallel_case final : base_case {
         throw std::invalid_argument("invalid or duplicate driver threads");
     }
 
-    return run_google(
+    auto results = run_google(
         id, unit_name,
         {thread_counts, repetition_count, worker_count, warmup_time.count()},
         [](void *ptr, std::string const &name, google_registration config) {
@@ -302,6 +305,10 @@ template <class F> struct parallel_case final : base_case {
             b->MeasureProcessCPUTime();
         },
         &function);
+    for (auto &result : results)
+      result.warmup_time = warmup_time;
+
+    return results;
   }
 };
 } // namespace detail
