@@ -45,6 +45,11 @@ class callback_retirement_service {
   };
 
 public:
+#ifdef FLOW_TEST_RETIREMENT_ACK
+  static inline thread_local void (*before_ack)(void *) noexcept {};
+  static inline thread_local void *ack_context{};
+#endif
+
   struct static_backing {
     slot record{};
   };
@@ -194,6 +199,10 @@ private:
     auto acknowledgement = std::move(*record.acknowledgement);
     record.acknowledgement.reset();
     record.state.store(free, std::memory_order_release);
+#ifdef FLOW_TEST_RETIREMENT_ACK
+    if (before_ack)
+      before_ack(ack_context);
+#endif
     std::move(acknowledgement).complete();
 
     return true;

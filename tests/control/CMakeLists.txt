@@ -51,6 +51,10 @@ set_tests_properties(
 )
 
 add_executable(flow-callback-retirement-test callback_retirement.cpp)
+target_compile_definitions(
+  flow-callback-retirement-test
+  PRIVATE FLOW_TEST_RETIREMENT_ACK
+)
 target_include_directories(
   flow-callback-retirement-test
   SYSTEM

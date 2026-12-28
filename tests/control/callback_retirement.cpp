@@ -259,6 +259,75 @@ void mark_destroyed(void *context) noexcept {
   *static_cast<bool *>(context) = true;
 }
 
+void reuse_before_acknowledgement() {
+  service_type::static_backing backing;
+  service_type service{backing};
+  callback_probe pause;
+  operation next;
+  bool destroyed = false;
+  bool next_destroyed = false;
+
+  struct receiver {
+    service_type &service;
+    std::unique_ptr<operation_control> control{};
+    unsigned wakes{};
+    unsigned deliveries{};
+    bool successor_busy{};
+
+    static void signal(void *context, progress event) noexcept {
+      if (event == progress::finalizer)
+        ++static_cast<receiver *>(context)->wakes;
+    }
+
+    static void deliver(void *context) noexcept {
+      auto &self = *static_cast<receiver *>(context);
+      self.control.reset();
+      ++self.deliveries;
+      self.successor_busy = !self.service.try_reserve();
+    }
+  } first{service};
+  first.control = std::make_unique<operation_control>(
+      operation_control::notification{&first, &receiver::signal},
+      operation_control::completion{&first, &receiver::deliver});
+
+  auto enqueue = [&](operation_control &control, bool &done) {
+    auto slot = service.try_reserve();
+    require(slot).register_external(&done, mark_destroyed);
+    control.seal();
+    auto drain = control.try_take_drain();
+    std::move(require(slot)).retire(std::move(require(drain)));
+  };
+  enqueue(*first.control, destroyed);
+  bool drove = false;
+  std::jthread driver([&] {
+    service_type::ack_context = &pause;
+    service_type::before_ack = &callback_probe::invoke;
+    drove = service.drive_one();
+  });
+
+  pause.entered.wait();
+  check(destroyed && !service.has_queued_destruction());
+  check(!first.control->try_take_finalizer() && first.wakes == 0);
+
+  // The only slot now contains another generation's callback and drain.
+  enqueue(next.control, next_destroyed);
+  check(service.has_queued_destruction() && !service.try_reserve());
+  pause.resume.count_down();
+  driver.join();
+  check(drove && pause.returned && first.wakes == 1);
+  auto terminal = first.control->try_take_finalizer();
+  std::move(require(terminal)).deliver();
+  check(!first.control && first.deliveries == 1 && first.successor_busy);
+  check(!next_destroyed && !next.control.try_take_finalizer() &&
+        next.finalizer_wakes == 0);
+
+  check(service.drive_one() && !service.drive_one());
+  auto successor = next.control.try_take_finalizer();
+  std::move(require(successor)).deliver();
+  check(next_destroyed && next.finalizer_wakes == 1 && next.deliveries == 1);
+  check(service.try_reserve().has_value());
+}
+
 void publication_behind_scan() {
   operation first;
   operation second;
@@ -344,6 +413,7 @@ int main(int argc, const char **argv) {
 
     "control/immediate stop and unused capacity"_test =
         immediate_stop_and_unused_capacity;
+    "control/reuse before acknowledgement"_test = reuse_before_acknowledgement;
     "control/external driver notifications"_test =
         external_driver_notifications;
     "control/publication behind retirement scan"_test = publication_behind_scan;
