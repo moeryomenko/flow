@@ -67,11 +67,25 @@ template <class T> auto original_token(native_poll_token<T> token) noexcept {
   return token.original();
 }
 
+// Carry the native use-child dependency through public forwarding layers.
+// Each nested resource can replace it with its own, shorter-lived hold.
+struct retirement_query : forwarding_query_t {};
+
 template <class E> struct child_environment {
   E environment;
   // A property query may return a reference into a by-value environment.
   [[no_unique_address]] decltype(parent_of(std::declval<const E &>())) parent =
       parent_of(environment);
+
+  native::detail::child_retirement &query(retirement_query) const noexcept
+    requires requires(const E &e) {
+      {
+        e.query(native::detail::child_retirement_query{})
+      } noexcept -> std::same_as<native::detail::child_retirement &>;
+    }
+  {
+    return environment.query(native::detail::child_retirement_query{});
+  }
 
   auto query(get_stop_token_t) const noexcept {
     if constexpr (requires { environment.query(execution::get_stop_token); }) {
@@ -192,6 +206,17 @@ template <class R> struct native_poll_environment {
 
   decltype(auto) query(parent_environment) const noexcept {
     return execution::get_env(*receiver);
+  }
+
+  native::detail::child_retirement &
+  query(native::detail::child_retirement_query) const noexcept
+    requires requires(const R &r) {
+      {
+        execution::get_env(r).query(retirement_query{})
+      } noexcept -> std::same_as<native::detail::child_retirement &>;
+    }
+  {
+    return execution::get_env(*receiver).query(retirement_query{});
   }
 
   // Erased query contracts store values. Never return references to
