@@ -236,8 +236,11 @@ operation captures during connection.
 
 `then`, `upon_error` and `upon_stopped` call a function for one completion
 channel and forward the remaining channels. A void result delivers empty
-success. A potentially throwing invocation can deliver
-`std::exception_ptr`. `let_value`, `let_error` and `let_stopped` retain the
+success. Reference results retain their category. A callback returning a
+cv-qualified class prvalue such as `const T` advertises `set_value_t(const T&&)`.
+This preserves the actual argument category and allows a downstream transfer
+to account for a potentially throwing copy. A potentially throwing invocation
+can deliver `std::exception_ptr`. `let_value`, `let_error` and `let_stopped` retain the
 selected predecessor values, call the factory with lvalue arguments, and
 start the returned sender. The nested sender can use those references until
 its completion. A nested sender can change the completion scheduler and
@@ -588,6 +591,9 @@ alive through completion. Connection may allocate or throw unless the
 operation explicitly requires nonthrowing preparation. Never start the
 same operation twice.
 
+- [`async_semaphore` and `async_acquire`](semaphore.md) provide FIFO grants
+  and move-only `async_semaphore::permit` ownership. Acquisition can complete
+  inline or on another caller. Close stops queued and future requests.
 - `bounded_queue<T>` retains the caller-backed and owned storage choices.
   Use `async_push` and `async_pop` with an environment providing a scheduler.
   A wait supplies one. Stop can withdraw a pending request. A delivery
@@ -605,7 +611,8 @@ same operation twice.
   and requests loser cancellation. `timeout_after(source, scheduler, delay)`
   also waits for losing work to retire. `repeat_n(factory, count)` creates
   a fresh child per iteration. `deliver_on_preserving(source, scheduler)`
-  retains the original packet on delivery failure. Handle its move-only
+  selects the [receiver allocator](handoff.md#storage-at-connect) before
+  receiver capture and retains the original packet on delivery failure. Handle its move-only
   error before passing it to a copying consumer.
 - `any_receiver<Signatures, Queries>` borrows the concrete receiver and
   `any_scheduler<Signatures, Queries>` borrows an lvalue scheduler.

@@ -10,6 +10,17 @@ Connection may allocate or throw unless preparation explicitly requires
 nonthrowing operations. Connect once per consumed sender and retain borrows
 through completion.
 
+## Limit concurrent operations
+
+Construct `async_semaphore slots(4)` for four concurrent owners.
+`async_acquire(slots)` is lazy. A successful receiver gets a move-only
+`async_semaphore::permit`. Hold it for the duration of the work, then call
+`reset()` or let it go out of scope. `try_acquire()` returns an optional
+permit. Pending requests receive grants in FIFO order. Cancellation or
+`close()` can complete them with stopped. Keep the semaphore alive until all
+operations, permits and calls retire. Returning a permit can run another
+receiver synchronously. See the [semaphore contract](https://github.com/moeryomenko/flow/blob/main/docs/api/semaphore.md).
+
 ## Manage delivery
 
 `async_push` and `async_pop` need an environment with a scheduler. A wait
@@ -18,7 +29,9 @@ whether the operation committed. Close the queue and wait for operations to
 retire before destruction. For the synchronous resource API, see
 [the bounded queue example](@/docs/guides/queue.md).
 
-`deliver_on_preserving` retains the original packet on failed delivery.
+`deliver_on_preserving` allocates its control and packet from the receiver
+environment at connection. It retains the original packet on failed delivery.
+A borrowed allocator must remain usable until the last envelope is destroyed.
 Handle the move-only error before passing it to a copying consumer.
 `split` shares one start and replays its saved result. References borrow
 that shared state.

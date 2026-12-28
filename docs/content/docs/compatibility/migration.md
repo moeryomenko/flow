@@ -28,6 +28,14 @@ Replace the old graph component and target with `graph` and `flow::graph`. Inclu
 - Replace old marker types with `sender_tag`, `receiver_tag` and `operation_state_tag`. Update customizations and the declarations they depend on together.
 - Use `flow::io` and `flow::net` for file and socket factories. Pass the resulting sender to a public execution algorithm. See the [runtime reference](@/docs/api/runtime.md).
 
+## Rebuild handoff users
+
+`deliver_on_preserving` now uses the receiver allocator when supplied.
+Allow for two hosted allocations at connection. Keep borrowed allocator
+storage alive across threads until retained errors are destroyed.
+The move-only `delivery_error` layout changed. Rebuild all participants
+including plugins before exchanging envelopes.
+
 ## Rebuild and verify
 
 Rebuild every consumer and plugin against the same [profile](@/docs/compatibility/profiles.md). Install the matching shared registry, run the [first-value example](@/docs/guides/first-value.md) and check [the installed manifests](@/docs/get-started/components.md). The provider manifest keeps its v1 layout and callbacks. Export and look up `flow_task_provider_query_v1` using `FLOW_TASK_PROVIDER_QUERY_V1_SYMBOL`. The registry exports `flow_execution_register_profile`. Recompile code that exchanges C++ objects across binary boundaries.

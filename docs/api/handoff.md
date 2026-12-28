@@ -1,22 +1,41 @@
 # Outcome-preserving delivery
 
-Include `<flow/ext/handoff.hpp>` and link `flow::extensions`. The
-exception-enabled hosted facility implements the strong handoff in
-[revision 1.1 §30.2](../../specs/flow.spec.md). For example:
+For the public execution API include `<flow/execution/extensions.hpp>` and
+link `flow::execution` and `flow::extensions`. The exception-enabled hosted
+facility implements the strong handoff in
+[revision 1.1 §30.2](../../specs/flow.spec.md).
 
 ```cpp
-auto delivery = flow::ext::deliver_on_preserving(
+auto delivery = flow::execution::deliver_on_preserving(
     std::move(source), target_scheduler);
 ```
 
-`deliver_on_preserving` is a sender adaptor object of type
-`flow::ext::deliver_on_preserving_t`. It stores the source and scheduler
-by value. Connecting the resulting sender reserves owned packet and cause
+The public function captures the source and scheduler by value. The
+underlying native adaptor in `<flow/ext/handoff.hpp>` is
+`flow::ext::deliver_on_preserving_t`. Connecting the resulting sender reserves owned packet and cause
 storage and connects the target's `schedule` sender before connecting the
 source. Allocation and child connection can throw from `connect`; the source
-has not started at that point. The hosted adaptor uses ordinary global
-allocation for its control and packet storage and does not query a receiver
-allocator. It acquires no application-side storage at `start`.
+has not started at that point and no completion is delivered. A receiver
+copy can also throw. Prepared state unwinds in reverse construction order.
+
+## Storage at connect
+
+Before capturing the receiver, handoff reads its environment allocator.
+An explicit `with_memory_resource` overlay wins over the underlying
+environment. Sender attributes do not select this storage. An absent query
+selects `std::allocator<std::byte>`. Allocation failure propagates without
+retrying with another allocator.
+
+Two `allocate_shared` calls rebind that allocator for the control and for
+the packet, including their ownership blocks. They must support the payload
+alignment. Handoff reserves no further library storage at start or terminal
+capture. Child operations, allocator code and user callbacks have their own
+allocation contracts. A retained packet can outlive the operation and be
+destroyed on a different thread. Allocator copies must remain usable until
+the corresponding deallocation. A retained resource keeps its owner alive.
+For a borrowed allocator keep its backing state alive and synchronize it
+across those threads. Payload leases retain their original root charge.
+Caller-backed handoff remains unsupported.
 
 The source receives the downstream stop token through its forwarding
 environment. Regardless of which channel the source completes on, the
@@ -24,10 +43,9 @@ adaptor captures the outcome and starts the connected delivery operation. The
 delivery receives a `never_stop_token`; other forwarding environment queries
 remain available. Independent target rejection or stop can still prevent
 delivery. A successful target schedule forwards the original channel and
-the decayed payloads as xvalues on the target resource. The sender advertises
-the target as its value completion scheduler when the scheduler can be
-copied without throwing. It does not advertise an error or stopped
-completion scheduler.
+the decayed payloads as xvalues on the target resource. The native adaptor can report the target for value when the scheduler
+is nothrow copyable. The public extension wrapper makes no completion
+scheduler claim. Error and stopped paths include target rejection.
 
 ## Strong capture and completion signatures
 
@@ -58,14 +76,19 @@ Moving it transfers ownership without moving its stored payloads or cause.
 
 - `source_outcome()` returns the original outcome. Its variant alternatives
   are `std::tuple<Channel, DecayedPayloads...>`, including
-  `std::tuple<execution::set_stopped_t>` if the source can stop. Identical
+  `std::tuple<StoppedTag>` if the source can stop. Identical
   normalized alternatives share one type. The internal `std::monostate`
   alternative is never returned.
 - `cause()` returns a separate variant. A scheduling error is
-  `std::tuple<execution::set_error_t, DecayedError>`, and an independent
-  scheduler stop is `std::tuple<execution::set_stopped_t>`. If constructing
+  `std::tuple<ErrorTag, DecayedError>`, and an independent
+  scheduler stop is `std::tuple<StoppedTag>`. If constructing
   the typed cause throws, the variant instead holds a `std::exception_ptr`
   for that exception. The original source packet is untouched in each case.
+
+The tags in these tuples belong to the native packet representation.
+Use the envelope aliases and visit the variants without assuming public
+CPO type identity. Rebuild all users of the envelope after this layout change.
+Flow does not promise ABI compatibility across header revisions.
 
 Both accessors are nonthrowing and require a live, non-moved-from lvalue
 envelope. Their `const` overloads give read-only access. The non-`const`

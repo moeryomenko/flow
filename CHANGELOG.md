@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- Add `flow::execution::async_semaphore` and lazy `async_acquire` in the
+  extensions header. Move-only permits return capacity on reset or destruction.
+- Use the receiver allocator for hosted `deliver_on_preserving` control and
+  packet storage. Rebuild consumers and plugins together because the private
+  storage in `delivery_error` changed layout.
+- Check completion routes against the signatures of immediate senders,
+  continuations and `continues_on` across execution profiles. A cv-qualified
+  class result such as `const T` now advertises `const T&&` so a throwing
+  copy during transfer has an error channel. Update exact signature checks.
+
 - Add optional Linux Ninja Release presets for GCC and Clang with mold
   or Wild. The existing presets and installed targets keep their defaults.
   Add a separate compatibility workflow for BFD, mold and Wild with

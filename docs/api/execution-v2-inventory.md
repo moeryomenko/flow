@@ -275,6 +275,31 @@ Exposition-only names such as `receiver-of`, `sender-to`, `type-list`,
 `queryable`, and `single-sender` describe internal constraints and behavior.
 
 
+## Terminal routes and extension checks
+
+The private `detail/execution/effects.hpp` machinery groups declared
+signatures by terminal route. Immediate senders complete at start.
+`then`, `upon_error` and `upon_stopped` run on the selected predecessor
+channel, including conversion of callback exceptions to errors. Unselected
+channels retain their source. `continues_on` separates packet replay on
+schedule value from direct schedule error and stop. A capture exception
+travels in the packet. Child discovery and runtime forwarding use the same
+projected environment. Each emission checks its channel and forwarding
+categories. The table cannot infer arbitrary user code or prove an agent's
+identity. Existing query and domain constraints still apply, including
+the conservative N5050 fallback deviations for inline rejection.
+
+`flow.execution.contract.routes` checks the three channels, target and
+predecessor agents, inline rejection, token propagation, references, throwing
+capture and the last child of `when_all`. The installed consumer also checks
+diagnostics and substitution failure independently. The portable profile
+uses type-based discovery in both language modes.
+
+The extension header adds [async semaphore and permits](semaphore.md)
+outside the standard synopsis. `flow.execution.contract.semaphore` checks
+registration, ownership and competing grants. `flow.execution.contract.handoff`
+checks [allocator selection and envelope lifetime](handoff.md).
+
 ## Remaining native dependencies
 
 | Surface | Disposition and reproducer |
