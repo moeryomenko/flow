@@ -2,18 +2,62 @@
 
 #include <boost/ut.hpp>
 
+#include <array>
 #include <atomic>
-#include <chrono>
+#include <cstdio>
 #include <cstdlib>
 #include <exception>
 #include <latch>
 #include <memory>
 #include <optional>
-#include <semaphore>
 #include <stop_token>
 #include <thread>
 #include <type_traits>
 #include <utility>
+
+namespace {
+
+// Only the retiring thread installs a probe. No callback-to-retirer edge
+// is added in the publication case.
+struct wait_probe {
+  std::latch &release;
+  std::latch *next;
+  int visits = 0;
+};
+
+thread_local wait_probe *current_probe = nullptr;
+
+} // namespace
+
+namespace flow::detail {
+
+stop_registration *
+observe_stop_wait(const std::atomic<stop_registration *> &running,
+                  stop_registration *key) noexcept {
+  auto *probe = current_probe;
+
+  if (probe == nullptr || ++probe->visits != 1 || key == nullptr ||
+      running.load(std::memory_order_relaxed) != key) {
+    std::abort();
+  }
+
+  // This is an argument of the actual wait, after unlocking the source.
+  probe->release.count_down();
+
+  if (probe->next != nullptr) {
+    probe->next->wait();
+
+    const auto *other = running.load(std::memory_order_relaxed);
+
+    if (other == nullptr || other == key) {
+      std::abort();
+    }
+  }
+
+  return key;
+}
+
+} // namespace flow::detail
 
 namespace {
 
@@ -47,7 +91,14 @@ struct env {
 static_assert(sf::stoppable_token<sf::inplace_stop_token>);
 static_assert(!sf::unstoppable_token<sf::inplace_stop_token>);
 static_assert(sf::unstoppable_token<sf::never_stop_token>);
-static_assert(!sf::stoppable_token<std::stop_token>);
+
+// C++26 adds callback_type to std::stop_token.
+template <class T>
+concept has_callback_type =
+    requires { typename T::template callback_type<callback>; };
+
+static_assert(sf::stoppable_token<std::stop_token> ==
+              has_callback_type<std::stop_token>);
 static_assert(!sf::stoppable_token<sf::inplace_stop_token &>);
 static_assert(
     std::same_as<sf::stop_callback_for_t<sf::inplace_stop_token, callback>,
@@ -203,86 +254,221 @@ void failed_callable_construction_does_not_register() {
 }
 #endif
 
-void concurrent_retirement() {
+enum class transition : unsigned char { remove_pending, run_next };
+
+struct retirement_state {
+  std::atomic<int> first{-1};
+  std::latch release{1};
+  std::latch next{1};
+  std::latch retired{1};
+  std::array<int, 2> calls{};
+  std::array<int, 2> at_destruction{-1, -1};
+  std::atomic<int> published{0};
+};
+
+struct slot_info {
+  retirement_state &state;
+  int index;
+};
+
+struct tracked_callback {
+  explicit tracked_callback(slot_info init) noexcept : info(init) {}
+  tracked_callback(const tracked_callback &) = delete;
+
+  ~tracked_callback() {
+    info.state.at_destruction[info.index] =
+        info.state.published.load(std::memory_order_relaxed);
+  }
+
+  void operator()() && noexcept {
+    // All subsequent accesses are to the external fixture, even if a
+    // broken deregistration destroys the callable prematurely.
+    auto [state, index] = info;
+
+    ++state.calls[index];
+
+    if (state.first.load(std::memory_order_relaxed) == -1) {
+      state.first.store(index, std::memory_order_release);
+      state.first.notify_one();
+
+      state.release.wait();
+
+      state.published.store(42, std::memory_order_relaxed);
+    } else {
+      state.next.count_down();
+
+      state.retired.wait();
+    }
+  }
+
+  slot_info info;
+};
+
+void concurrent_retirement(transition mode) {
   sf::inplace_stop_source source;
   const auto token = source.get_token();
 
-  std::latch invoked(1);
+  retirement_state state;
+  using registration = sf::inplace_stop_callback<tracked_callback>;
 
-  std::latch release(1);
-
-  int published = 0;
-  auto active = [&] {
-    invoked.count_down();
-
-    release.wait();
-
-    published = 42;
-  };
-  // Whichever callback runs first holds notification while the other one is
-  // removed. This test does not depend on their execution order.
-  std::atomic<int> selected{0};
-  auto first = [&] {
-    selected.store(1, std::memory_order_relaxed);
-
-    active();
-  };
-  auto second = [&] {
-    selected.store(2, std::memory_order_relaxed);
-
-    active();
-  };
-
-  std::optional<sf::inplace_stop_callback<decltype(first)>> first_slot(
-      std::in_place, token, first);
-  std::optional<sf::inplace_stop_callback<decltype(second)>> second_slot(
-      std::in_place, token, second);
+  std::array<std::optional<registration>, 2> slots;
+  slots[0].emplace(token, slot_info{state, 0});
+  slots[1].emplace(token, slot_info{state, 1});
 
   bool requested = false;
   std::thread requester([&] { requested = source.request_stop(); });
 
-  invoked.wait();
+  state.first.wait(-1, std::memory_order_relaxed);
 
-  const int running = selected.load(std::memory_order_relaxed);
+  const int running = state.first.load(std::memory_order_acquire);
+  const int other = 1 - running;
+  const bool stopped = token.stop_requested();
+  const bool repeated = source.request_stop();
 
-  expect(token.stop_requested() && !source.request_stop());
+  // Registration after the request is synchronous even during notification.
+  const auto registering = std::this_thread::get_id();
+  int late_calls = 0;
+  std::thread::id called_on;
+  bool immediate = false;
+  {
+    const sf::inplace_stop_callback late(token, [&] {
+      ++late_calls;
+      called_on = std::this_thread::get_id();
+    });
 
-  if (running == 1) {
-    second_slot.reset();
-  } else {
-    first_slot.reset();
+    immediate = late_calls == 1 && called_on == registering;
   }
 
-  std::latch retiring(1);
+  const bool handoff = mode == transition::run_next;
 
-  std::binary_semaphore retired(0);
-  bool observed_publication = false;
-  std::thread retire([&] {
-    retiring.count_down();
+  if (!handoff) {
+    slots[other].reset();
+  }
 
-    if (running == 1) {
-      first_slot.reset();
-    } else {
-      second_slot.reset();
-    }
+  // In the handoff case, force wait(A) to see B, missing the interim null.
+  // B cannot finish until A has been retired.
+  wait_probe probe{state.release, handoff ? &state.next : nullptr};
+  current_probe = &probe;
 
-    retired.release();
+  slots[running].reset();
 
-    observed_publication = published == 42;
-  });
-  retiring.wait();
+  current_probe = nullptr;
+  const int observed = state.published.load(std::memory_order_relaxed);
 
-  expect(!retired.try_acquire_for(std::chrono::milliseconds(20)));
+  if (probe.visits == 0) {
+    // A missing wait must fail assertions without stranding the requester.
+    state.release.count_down();
+  }
 
-  release.count_down();
-
-  retire.join();
+  state.retired.count_down();
 
   requester.join();
 
-  expect(requested);
-  expect(observed_publication);
-  expect(selected.load(std::memory_order_relaxed) == running);
+  expect(probe.visits == 1);
+  // Only the pending-removal case isolates publication through wait.
+  // In the handoff case, entering B also synchronizes with the probe.
+  expect(state.at_destruction[running] == 42);
+  expect(observed == 42);
+  expect(requested && stopped && !repeated);
+  expect(immediate && late_calls == 1);
+  expect(state.calls[running] == 1);
+  expect(state.calls[other] == (handoff ? 1 : 0));
+
+  slots[other].reset();
+
+  expect(state.at_destruction[other] == (handoff ? 42 : 0));
+}
+
+void self_removal_continues_notification() {
+  sf::inplace_stop_source source;
+
+  struct remove_self;
+  using registration = sf::inplace_stop_callback<remove_self>;
+
+  struct record {
+    std::unique_ptr<registration> slot;
+    int calls = 0;
+    int destroyed = 0;
+    bool resumed = false;
+  };
+
+  struct remove_self {
+    explicit remove_self(record &owner) noexcept : entry(owner) {}
+    remove_self(const remove_self &) = delete;
+    ~remove_self() { ++entry.destroyed; }
+
+    void operator()() && noexcept {
+      auto &outside = entry;
+
+      ++outside.calls;
+      outside.slot.reset();
+
+      outside.resumed = outside.destroyed == 1;
+    }
+
+    record &entry;
+  };
+
+  std::array<record, 2> entries{};
+
+  for (auto &entry : entries) {
+    entry.slot = std::make_unique<registration>(source.get_token(), entry);
+  }
+
+  expect(source.request_stop());
+  expect(!source.request_stop());
+
+  for (const auto &entry : entries) {
+    expect(!entry.slot && entry.calls == 1);
+    expect(entry.resumed && entry.destroyed == 1);
+  }
+}
+
+void stop_during_construction() {
+  sf::inplace_stop_source source;
+  const auto token = source.get_token();
+
+  struct control {
+    std::latch constructing{1};
+    std::latch stopped{1};
+    std::thread::id called_on;
+    int calls = 0;
+  };
+
+  struct delayed {
+    explicit delayed(control &outer) noexcept : state(outer) {
+      state.constructing.count_down();
+
+      state.stopped.wait();
+    }
+
+    void operator()() && noexcept {
+      state.called_on = std::this_thread::get_id();
+      ++state.calls;
+    }
+
+    control &state;
+  };
+
+  control state;
+  bool requested = false;
+  std::thread requester([&] {
+    state.constructing.wait();
+
+    requested = source.request_stop();
+
+    state.stopped.count_down();
+  });
+
+  // The request completes inside callable construction, before try_register.
+  const sf::inplace_stop_callback<delayed> slot(token, state);
+  const bool immediate =
+      state.calls == 1 && state.called_on == std::this_thread::get_id();
+
+  requester.join();
+
+  expect(requested && immediate);
+  expect(!source.request_stop() && state.calls == 1);
 }
 
 void registration_races_stop() {
@@ -395,7 +581,18 @@ int main(int argc, const char **argv) {
     "stop/failed callable construction does not register"_test =
         failed_callable_construction_does_not_register;
 #endif
-    "stop/concurrent retirement"_test = concurrent_retirement;
+    "stop/retire active and unlink pending"_test = [] {
+      concurrent_retirement(transition::remove_pending);
+    };
+
+    "stop/retire active across handoff"_test = [] {
+      concurrent_retirement(transition::run_next);
+    };
+
+    "stop/self removal continues notification"_test =
+        self_removal_continues_notification;
+
+    "stop/request during construction"_test = stop_during_construction;
 
     "stop/registration races stop"_test = registration_races_stop;
 
@@ -405,5 +602,14 @@ int main(int argc, const char **argv) {
         completed_retirement_ignores_next_callback;
   };
 
+#if defined(__cpp_exceptions)
+  try {
+    return cfg<override>.run({.argc = argc, .argv = argv});
+  } catch (const std::exception &error) {
+    std::fprintf(stderr, "Stop test failed: %s\n", error.what());
+    return EXIT_FAILURE;
+  }
+#else
   return cfg<override>.run({.argc = argc, .argv = argv});
+#endif
 }

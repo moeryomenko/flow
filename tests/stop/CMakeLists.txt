@@ -1,5 +1,8 @@
 add_executable(flow-stop-test stop.cpp)
 target_link_libraries(flow-stop-test PRIVATE flow::core)
+# The core is header-only. Keep the instrumented definition local to this
+# executable and consistent across all its translation units.
+target_compile_definitions(flow-stop-test PRIVATE FLOW_TEST_STOP_WAIT)
 set(
   FLOW_UT_INCLUDE ""
   CACHE

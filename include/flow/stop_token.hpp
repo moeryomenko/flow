@@ -20,6 +20,12 @@ struct stop_registration {
   stop_registration **previous_link = nullptr;
 };
 
+#if defined(FLOW_TEST_STOP_WAIT)
+stop_registration *
+observe_stop_wait(const std::atomic<stop_registration *> &running,
+                  stop_registration *key) noexcept;
+#endif
+
 } // namespace detail
 
 template <class Token>
@@ -227,7 +233,13 @@ private:
     // registration.
     lock.unlock();
 
-    running_.wait(&registration, std::memory_order_acquire);
+    running_.wait(
+#if defined(FLOW_TEST_STOP_WAIT)
+        detail::observe_stop_wait(running_, &registration),
+#else
+        &registration,
+#endif
+        std::memory_order_acquire);
   }
 
   static void unlink(detail::stop_registration &registration) noexcept {
