@@ -429,8 +429,15 @@ accepts `nostopstate`.
 `get_scheduler_allocator` (tag `get_scheduler_allocator_t`) is a forwarding,
 nonthrowing query. It calls the const environment's query for this tag,
 falling back to its `get_allocator` query only if the first is absent.
-Both can be absent. The result retains its reference category. Flow checks
-the simple allocator requirements on the unqualified allocator type.
+Both can be absent. A throwing or invalid dedicated query makes the call
+ill-formed even when the ordinary allocator would work.
+
+The result retains its reference category. On either path the allocator
+must support allocation and deallocation with the cv-qualification of the
+query result. For example, a property storing a `std::allocator<T>` returns
+a const reference, which cannot allocate. Return that allocator by value
+from a nonthrowing query, or use `std::ref` to borrow a mutable allocator.
+The separate `get_allocator` query keeps its existing behavior.
 The query adds no allocation, blocking or synchronization of its own.
 Callers must keep referenced storage alive and synchronize shared use.
 

@@ -8,7 +8,10 @@
 
 - Add `flow::execution::get_scheduler_allocator`. Tasks keep an exact
   start scheduler match and consult the receiver environment for an
-  allocator when they need to construct a scheduler.
+  allocator when they need to construct a scheduler. On both query paths,
+  a const result must support allocation through a const object. For
+  allocators with non-const operations, return a value or borrow a
+  mutable allocator with `std::ref`.
 
 - Add `flow::execution::async_semaphore` and lazy `async_acquire` in the
   extensions header. Move-only permits return capacity on reset or destruction.

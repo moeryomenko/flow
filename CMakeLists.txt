@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 4.4)
-project(Flow VERSION 1.3.0 LANGUAGES CXX)
+project(Flow VERSION 1.3.1 LANGUAGES CXX)
 
 option(
   FLOW_ENABLE_TRY_SCHEDULE "Build the audited signal scheduling provider"

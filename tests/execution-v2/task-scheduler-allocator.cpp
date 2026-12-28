@@ -104,7 +104,7 @@ template <class T> struct allocator {
   template <class U>
   allocator(const allocator<U> &other) noexcept : state(other.state) {}
 
-  T *allocate(std::size_t n) {
+  T *allocate(std::size_t n) const {
     const std::lock_guard lock(state->mutex);
     if (++state->attempts == state->fail_at)
       throw std::bad_alloc{};
@@ -124,7 +124,7 @@ template <class T> struct allocator {
     std::abort();
   }
 
-  void deallocate(T *p, std::size_t n) noexcept {
+  void deallocate(T *p, std::size_t n) const noexcept {
     const std::lock_guard lock(state->mutex);
 
     for (auto &entry : state->outstanding) {
@@ -238,6 +238,49 @@ static_assert(!has_scheduler_allocator<invalid_fallback_env>);
 static_assert(!has_scheduler_allocator<throwing_allocator_env>);
 static_assert(!has_scheduler_allocator<mutable_allocator_env &>);
 
+using standard_allocator = std::allocator<int>;
+using borrowed = ex::prop<ex::get_scheduler_allocator_t, standard_allocator &>;
+using read_only = ex::prop<ex::get_scheduler_allocator_t, standard_allocator>;
+using fallback = ex::prop<ex::get_allocator_t, standard_allocator>;
+
+struct value_allocator_env {
+  standard_allocator query(ex::get_scheduler_allocator_t) const noexcept {
+    return {};
+  }
+};
+
+struct movable_allocator_env {
+  standard_allocator &value;
+  standard_allocator &&query(ex::get_allocator_t) const noexcept {
+    return std::move(value);
+  }
+};
+
+struct incomplete_allocator;
+struct incomplete_allocator_env {
+  incomplete_allocator &query(ex::get_scheduler_allocator_t) const noexcept;
+};
+
+struct qualified_allocator_env {
+  const standard_allocator query(ex::get_scheduler_allocator_t) const noexcept;
+  standard_allocator query(ex::get_allocator_t) const noexcept;
+};
+
+static_assert(
+    std::same_as<decltype(ex::get_scheduler_allocator(value_allocator_env{})),
+                 standard_allocator>);
+static_assert(std::same_as<decltype(ex::get_scheduler_allocator(
+                               std::declval<movable_allocator_env>())),
+                           standard_allocator &&>);
+static_assert(std::same_as<
+              decltype(ex::get_scheduler_allocator(std::declval<borrowed>())),
+              standard_allocator &>);
+static_assert(!has_scheduler_allocator<read_only>);
+static_assert(!has_scheduler_allocator<fallback>);
+static_assert(!has_scheduler_allocator<qualified_allocator_env>);
+static_assert(!has_scheduler_allocator<incomplete_allocator_env>);
+static_assert(std::invocable<ex::get_allocator_t, fallback>);
+
 using dedicated = ex::prop<ex::get_scheduler_allocator_t, storage_allocator>;
 using ordinary = ex::prop<ex::get_allocator_t, storage_allocator>;
 static_assert(!std::invocable<ex::get_allocator_t, dedicated>);
@@ -327,6 +370,10 @@ static_assert(!task_connects<decltype(selected_task<choice::both>()),
                              invalid_allocator_env>);
 static_assert(!task_connects<decltype(selected_task<choice::both>()),
                              invalid_fallback_env>);
+static_assert(
+    !task_connects<decltype(selected_task<choice::both>()), read_only>);
+static_assert(
+    !task_connects<decltype(selected_task<choice::both>()), fallback>);
 static_assert(
     task_connects<decltype(selected_task<choice::alloc>()), ordinary>);
 

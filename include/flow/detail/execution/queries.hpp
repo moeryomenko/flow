@@ -91,12 +91,10 @@ concept has_query_for_named_tag = requires(const E &e, Q &q, A &&...args) {
 };
 
 template <class Alloc>
-concept simple_allocator =
-    std::copy_constructible<Alloc> && std::equality_comparable<Alloc> &&
-    requires(Alloc alloc, std::size_t n) {
-      { *alloc.allocate(n) } -> std::same_as<typename Alloc::value_type &>;
-      alloc.deallocate(alloc.allocate(n), n);
-    };
+concept simple_allocator = requires(Alloc alloc, std::size_t n) {
+  { *alloc.allocate(n) } -> std::same_as<typename Alloc::value_type &>;
+  alloc.deallocate(alloc.allocate(n), n);
+} && std::copy_constructible<Alloc> && std::equality_comparable<Alloc>;
 
 template <class E, class Q>
 inline constexpr bool permits_query_without_arguments = true;
@@ -304,9 +302,10 @@ namespace detail {
 
 template <class E, class Q>
 concept allocator_query = requires(const E &environment, const Q &tag) {
-  { environment.query(tag) } noexcept;
+  { std::as_const(environment).query(tag) } noexcept;
+  // [expr.type] drops the reference but retains class cv-qualification.
   requires simple_allocator<
-      std::remove_cvref_t<decltype(environment.query(tag))>>;
+      std::remove_reference_t<decltype(std::as_const(environment).query(tag))>>;
 };
 
 template <class E>
@@ -320,6 +319,13 @@ concept scheduler_allocator_query =
 struct get_scheduler_allocator_t : forwarding_query_t {
   template <detail::scheduler_allocator_query E>
   constexpr decltype(auto) operator()(const E &environment) const noexcept;
+
+  // A malformed selected query violates a mandate. Never try another tag.
+  template <class E>
+    requires(!detail::scheduler_allocator_query<E> &&
+             (detail::has_query<E, get_scheduler_allocator_t> ||
+              detail::has_query<E, get_allocator_t>))
+  void operator()(const E &) const = delete;
 };
 
 inline constexpr get_scheduler_allocator_t get_scheduler_allocator{};
@@ -328,9 +334,9 @@ template <detail::scheduler_allocator_query E>
 constexpr decltype(auto)
 get_scheduler_allocator_t::operator()(const E &environment) const noexcept {
   if constexpr (detail::has_query<E, get_scheduler_allocator_t>) {
-    return environment.query(get_scheduler_allocator);
+    return std::as_const(environment).query(get_scheduler_allocator);
   } else {
-    return environment.query(get_allocator);
+    return std::as_const(environment).query(get_allocator);
   }
 }
 
