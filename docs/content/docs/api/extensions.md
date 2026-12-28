@@ -19,7 +19,8 @@ Construct `async_semaphore slots(4)` for four concurrent owners.
 permit. Pending requests receive grants in FIFO order. Cancellation or
 `close()` can complete them with stopped. Keep the semaphore alive until all
 operations, permits and calls retire. Returning a permit can run another
-receiver synchronously. See the [semaphore contract](https://github.com/moeryomenko/flow/blob/main/docs/api/semaphore.md).
+receiver synchronously. Nested releases and closes can return before their
+queued callbacks run on the same thread. See the [semaphore contract](https://github.com/moeryomenko/flow/blob/main/docs/api/semaphore.md).
 
 ## Manage delivery
 

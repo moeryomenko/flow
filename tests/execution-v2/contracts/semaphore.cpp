@@ -2,6 +2,7 @@
 #include <barrier>
 #include <boost/ut.hpp>
 #include <condition_variable>
+#include <deque>
 #include <flow/execution/extensions.hpp>
 #include <functional>
 #include <memory>
@@ -48,8 +49,13 @@ struct deleting_receiver {
   using receiver_concept = ex::receiver_tag;
   std::function<void()> *destroy;
   stop_env environment;
+  bool *granted = nullptr;
   auto get_env() const noexcept { return environment; }
-  void set_value(permit) && noexcept { (*destroy)(); }
+  void set_value(permit) && noexcept {
+    if (granted)
+      *granted = true;
+    (*destroy)();
+  }
   void set_stopped() && noexcept { (*destroy)(); }
 };
 
@@ -140,6 +146,49 @@ static_assert(
     !std::invocable<decltype(ex::get_completion_scheduler<ex::set_stopped_t>),
                     ex::env_of_t<acquire_sender>>);
 
+struct chain {
+  int calls = 0;
+  int depth = 0;
+  bool ordered = true;
+  std::thread::id thread = std::this_thread::get_id();
+};
+struct chain_receiver {
+  using receiver_concept = ex::receiver_tag;
+  chain *log;
+  int index;
+  permit *next;
+  async_semaphore *closing;
+
+  void set_value(permit p) && noexcept {
+    visit(false);
+    if (next)
+      next->reset();
+    p.reset();
+    --log->depth;
+  }
+  void set_stopped() && noexcept {
+    visit(true);
+    if (closing)
+      closing->close();
+    --log->depth;
+  }
+  void visit(bool stopped) noexcept {
+    ++log->depth;
+    log->ordered &= log->thread == std::this_thread::get_id() &&
+                    log->depth == 1 && log->calls == index &&
+                    stopped == (closing != nullptr);
+    ++log->calls;
+  }
+};
+
+struct chain_request {
+  async_semaphore *semaphore;
+  chain_receiver sink;
+  operator ex::connect_result_t<acquire_sender, chain_receiver>() {
+    return ex::connect(async_acquire(*semaphore), std::move(sink));
+  }
+};
+
 int main() {
   static_assert(!std::copy_constructible<permit>);
   static_assert(std::is_nothrow_move_constructible_v<permit>);
@@ -151,6 +200,80 @@ int main() {
       !std::invocable<decltype(ex::get_completion_scheduler<ex::set_value_t>),
                       ex::env_of_t<acquire_sender>>);
 
+  "long returns and nested close use constant callback depth"_test = [] {
+    constexpr int length = 20000;
+    using operation = ex::connect_result_t<acquire_sender, chain_receiver>;
+    for (bool close : {false, true}) {
+      async_semaphore s(1);
+      auto first = s.try_acquire().value();
+      chain log;
+      std::vector<std::optional<operation>> waiters(length);
+      int i = 0;
+      for (auto &op : waiters) {
+        op.emplace(
+            chain_request{&s, {&log, i++, nullptr, close ? &s : nullptr}});
+        ex::start(*op);
+      }
+      if (close)
+        s.close();
+      first.reset();
+      expect(log.calls == length && log.ordered && log.depth == 0);
+      expect(s.try_acquire().has_value() == !close);
+    }
+  };
+  "a chain across independent semaphores drains on the releasing thread"_test =
+      [] {
+        constexpr int length = 4096;
+        using operation = ex::connect_result_t<acquire_sender, chain_receiver>;
+        std::deque<async_semaphore> semaphores;
+        std::vector<permit> held(length);
+        std::vector<std::optional<operation>> waiters(length);
+        chain log;
+        for (int i = 0; i < length; ++i) {
+          auto &s = semaphores.emplace_back(1);
+          held[i] = s.try_acquire().value();
+          waiters[i].emplace(chain_request{
+              &s, {&log, i, i + 1 < length ? &held[i + 1] : nullptr, nullptr}});
+          ex::start(*waiters[i]);
+        }
+        held.front().reset();
+        expect(log.calls == length && log.ordered && log.depth == 0);
+        for (auto &s : semaphores)
+          expect(s.try_acquire().has_value());
+      };
+  "a deferred grant survives late stop and close and can delete itself"_test =
+      [] {
+        async_semaphore s(1);
+        auto first = s.try_acquire().value();
+        flow::inplace_stop_source source;
+        int calls = 0;
+        bool deferred = false, granted = false;
+        auto trigger = ex::then(async_acquire(s), [&](permit p) noexcept {
+          p.reset();
+          source.request_stop();
+          s.close();
+          deferred = calls == 0;
+        });
+        struct sink {
+          using receiver_concept = ex::receiver_tag;
+          void set_value() && noexcept {}
+          void set_stopped() && noexcept { std::terminate(); }
+        };
+        auto start = ex::connect(std::move(trigger), sink{});
+        using operation =
+            ex::connect_result_t<acquire_sender, deleting_receiver>;
+        std::optional<operation> op;
+        std::function<void()> destroy = [&]() noexcept {
+          ++calls;
+          op.reset();
+        };
+        op.emplace(
+            make_operation{&s, {&destroy, {source.get_token()}, &granted}});
+        ex::start(start);
+        ex::start(*op);
+        first.reset();
+        expect(granted && deferred && calls == 1_i && !op);
+      };
   "positive capacity and immediate acquisition"_test = [] {
     expect(throws<std::invalid_argument>([] { async_semaphore invalid(0); }));
     async_semaphore s(1);

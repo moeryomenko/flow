@@ -593,7 +593,8 @@ same operation twice.
 
 - [`async_semaphore` and `async_acquire`](semaphore.md) provide FIFO grants
   and move-only `async_semaphore::permit` ownership. Acquisition can complete
-  inline or on another caller. Close stops queued and future requests.
+  inline or on another caller. Nested releases and closes defer queued
+  callbacks to a same-thread drain. Close stops queued and future requests.
 - `bounded_queue<T>` retains the caller-backed and owned storage choices.
   Use `async_push` and `async_pop` with an environment providing a scheduler.
   A wait supplies one. Stop can withdraw a pending request. A delivery

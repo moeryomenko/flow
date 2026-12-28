@@ -61,7 +61,7 @@ private:
     waiter(const waiter &) = delete;
     waiter &operator=(const waiter &) = delete;
     ~waiter() {
-      if (state == phase::queued)
+      if (state == phase::queued || pending)
         std::terminate();
     }
 
@@ -72,6 +72,8 @@ private:
     callback complete;
     phase state = phase::initial;
     bool cancelled = false;
+    bool pending = false;
+    async_semaphore *grant = nullptr;
   };
 
 public:
@@ -170,7 +172,7 @@ public:
         unlink(*selected);
       }
 
-      selected->complete(selected, outcome::stopped, permit{});
+      dispatch(*selected, nullptr);
     }
   }
 
@@ -205,7 +207,50 @@ private:
       // Ownership transfers directly; available_ stays unchanged.
     }
 
-    selected->complete(selected, outcome::acquired, permit(this));
+    dispatch(*selected, this);
+  }
+
+  // A detached waiter remains owned by its operation until terminal entry.
+  // Reuse its link on this thread only. Cancellation observes terminal under
+  // the mutex and never touches the detached link. Pop before invoking the
+  // receiver, which may destroy this operation or append further waiters.
+  static void dispatch(waiter &selected, async_semaphore *grant) noexcept {
+    struct drain {
+      waiter *head;
+      waiter *tail;
+      bool active;
+    };
+
+    static thread_local constinit drain ready{};
+
+    selected.pending = true;
+    selected.grant = grant;
+
+    if (ready.tail)
+      ready.tail->next = &selected;
+    else
+      ready.head = &selected;
+
+    ready.tail = &selected;
+
+    if (ready.active)
+      return;
+
+    ready.active = true;
+
+    while (auto *current = ready.head) {
+      ready.head = current->next;
+      if (!ready.head)
+        ready.tail = nullptr;
+
+      current->next = nullptr;
+      current->pending = false;
+      auto *owner = current->grant;
+      current->complete(current, owner ? outcome::acquired : outcome::stopped,
+                        permit(owner));
+    }
+
+    ready.active = false;
   }
   std::mutex mutex_;
   waiter *head_ = nullptr;

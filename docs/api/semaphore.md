@@ -59,9 +59,26 @@ before calling the receiver outside the lock.
 No completion scheduler is advertised. The semaphore creates no threads
 and allocates no heap storage for acquisition or waiting. Token and receiver
 implementations have their own costs. Registration retirement can wait
-for another thread. A synchronous chain of receivers returning permits
-can grow the stack. Bound such chains in the application. Deferring a
-nested release would change when borrowed operations can retire.
+for another thread.
+
+## Reentrant delivery
+
+The outermost return or close drains queued completions on its calling
+thread. If a receiver returns another permit or closes a semaphore while
+this drain is active, the nested call selects and detaches waiters immediately.
+It appends their callbacks to the same thread's drain, including for a
+different semaphore. Delivery resumes after the current receiver returns.
+The drain uses links in the detached operations and constant stack space.
+No helper thread or heap queue is involved. Immediate starts and direct
+stop callbacks still run inline. Arbitrary recursion in user code is outside
+this bound.
+
+Keep the operation, semaphore and all receiver borrows alive through actual
+terminal entry, even when the nested call already returned. Never wait in a
+receiver for a completion queued behind it. A grant already detached for
+delivery still succeeds after a stop request or close.
+
+## Closing and destruction
 
 `close() noexcept` permanently prevents grants and drains queued requests
 with stopped. Future starts stop. Outstanding permits remain valid.
@@ -70,5 +87,5 @@ callbacks. Semaphore methods may run concurrently except destruction.
 The owner must keep the semaphore alive through all senders, operations,
 permits, stop callbacks and in-flight calls. Destruction neither waits nor
 calls receivers. A linked waiter or missing token at destruction, or
-destroying a queued operation, calls `std::terminate`. Other outstanding
+destroying an operation still queued or awaiting drain delivery, calls `std::terminate`. Other outstanding
 borrows cannot all be detected.

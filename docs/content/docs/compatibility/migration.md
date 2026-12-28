@@ -36,6 +36,12 @@ storage alive across threads until retained errors are destroyed.
 The move-only `delivery_error` layout changed. Rebuild all participants
 including plugins before exchanging envelopes.
 
+## Reentrant permit returns
+
+A nested release or close can return before its queued receiver runs.
+Keep borrowed objects alive through completion. Do not block a receiver
+waiting for another callback in the same drain.
+
 ## Rebuild and verify
 
 Rebuild every consumer and plugin against the same [profile](@/docs/compatibility/profiles.md). Install the matching shared registry, run the [first-value example](@/docs/guides/first-value.md) and check [the installed manifests](@/docs/get-started/components.md). The provider manifest keeps its v1 layout and callbacks. Export and look up `flow_task_provider_query_v1` using `FLOW_TASK_PROVIDER_QUERY_V1_SYMBOL`. The registry exports `flow_execution_register_profile`. Recompile code that exchanges C++ objects across binary boundaries.
