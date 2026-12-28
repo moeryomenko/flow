@@ -65,6 +65,7 @@ void check(bool value,
 struct fixture {
   const bool retire;
   const bool kernel_progress{};
+  const bool pre_ready{};
   bool fail_setup{};
   const std::thread::id owner = std::this_thread::get_id();
   std::array<int, requests> gates{};
@@ -82,6 +83,7 @@ struct fixture {
   bool wait_returned_data{};
   bool park_checked{};
   time::time_point enter{}, kernel_enter{}, waited{}, cancel_submitted{};
+  time::time_point ready{};
 };
 // Set before the helper exists and cleared after joining it.
 fixture *active{};
@@ -603,6 +605,24 @@ extern "C" int __wrap_io_uring_wait_cqes_min_timeout(
   // enters the actual wait while all data gates remain closed.
   if (!active->kernel_progress)
     active->enter_kernel.wait();
+  if (active->pre_ready) {
+    // Observe all four data CQEs without consuming them. Releasing the gates
+    // alone does not establish that the reads have completed.
+    const auto limit = time::now() + 2s;
+    for (;;) {
+      fatal(time::now() < limit && io_uring_get_events(ring) >= 0);
+      unsigned head, available = 0;
+      io_uring_cqe *cqe;
+      io_uring_for_each_cqe(ring, head, cqe) {
+        if (cqe->user_data & flow::io::uring::native_id_bit)
+          ++available;
+      }
+      if (available == requests)
+        break;
+      std::this_thread::yield();
+    }
+    active->ready = time::now();
+  }
   active->kernel_enter = time::now();
   const auto rc = __real_io_uring_wait_cqes_min_timeout(ring, entry, count,
                                                         timeout, delay, mask);
@@ -949,8 +969,10 @@ void run_park(std::string_view mode) {
   park = nullptr;
 }
 
-void run(bool retire, bool kernel_progress) {
-  fixture state{.retire = retire, .kernel_progress = kernel_progress};
+void run(bool retire, bool kernel_progress, bool pre_ready = false) {
+  fixture state{.retire = retire,
+                .kernel_progress = kernel_progress,
+                .pre_ready = pre_ready};
   active = &state;
 
   for (auto &gate : state.gates) {
@@ -1020,8 +1042,8 @@ void run(bool retire, bool kernel_progress) {
         if (kernel_progress) {
           after_control = observe_kernel_wait(
               state, "B", std::min(limit, time::now() + 1s));
-          data_open = time::now();
         }
+        data_open = time::now();
 
         for (const int gate : state.gates)
           release_gate(gate);
@@ -1115,6 +1137,12 @@ void run(bool retire, bool kernel_progress) {
             control_offer <= control.delivered &&
             control.delivered <= after_control && after_control <= data_open &&
             data_open <= state.waited);
+    } else if (pre_ready) {
+      check(state.data_cqes == requests && state.enter <= control_offer &&
+            control_offer <= control.delivered &&
+            control.delivered <= data_open && data_open <= state.ready &&
+            state.ready <= state.kernel_enter &&
+            state.kernel_enter <= state.waited);
     } else
       check(state.data_cqes > 1);
 
@@ -1129,9 +1157,11 @@ void run(bool retire, bool kernel_progress) {
                 "wait_ns=%lld boundary_ns=%lld kernel_wait_ns=%lld "
                 "offer_to_control_ns=%lld control_to_wait_return_ns=%lld "
                 "wait_return_to_cancel_ns=%lld kernel_observations=%u "
-                "kernel_witness_span_ns=%lld\n",
+                "kernel_witness_span_ns=%lld offer_from_entry_ns=%lld "
+                "open_from_entry_ns=%lld ready_from_entry_ns=%lld\n",
                 retire            ? "retire"
                 : kernel_progress ? "kernel-progress"
+                : pre_ready       ? "pre-ready"
                                   : "native",
                 state.waits.load(), state.data_cqes.load(),
                 state.wake_cqes.load(), state.cancels.load(),
@@ -1142,7 +1172,10 @@ void run(bool retire, bool kernel_progress) {
                 ns(state.waited - control.delivered),
                 retire ? ns(state.cancel_submitted - state.waited) : -1LL,
                 kernel_progress ? 2u : 0u,
-                kernel_progress ? ns(after_control - before_control) : -1LL);
+                kernel_progress ? ns(after_control - before_control) : -1LL,
+                ns(control_offer - state.enter),
+                retire ? -1LL : ns(data_open - state.enter),
+                pre_ready ? ns(state.ready - state.enter) : -1LL);
   }
   check(state.helper_exited);
   active = nullptr;
@@ -1185,6 +1218,8 @@ int main(int argc, char **argv) try {
     "batch progress"_test = [&] {
       run(mode == "retire", mode == "kernel-progress");
     };
+    if (mode == "native")
+      "data ready before timed wait"_test = [] { run(false, false, true); };
   }
 
   return cfg<override>.run();
