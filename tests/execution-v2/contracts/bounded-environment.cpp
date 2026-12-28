@@ -253,6 +253,31 @@ int main() {
         }
       };
 
+  "external slots leave only the control on the receiver allocator"_test = [] {
+    counts log{.child = {}};
+    observation out;
+    using R = destination<environment>;
+    auto make = [&](ex::consumption_storage *storage) {
+      return ex::bounded_consume<int>(
+          [] { return inline_next<int>{{}}; },
+          [](int &, std::size_t) { return inline_process{}; },
+          ex::consumption_limits{1, 1, 1, 0, storage});
+    };
+    const auto layout = make(nullptr).slot_requirements<R>();
+    std::vector<std::byte> bytes(layout.bytes + layout.alignment);
+    void *base = bytes.data();
+    auto space = bytes.size();
+    std::align(layout.alignment, layout.bytes, base, space);
+    ex::consumption_storage storage(
+        {static_cast<std::byte *>(base), layout.bytes});
+    {
+      auto op = ex::connect(make(&storage), R{{&out, {}}, {&log}});
+      ex::start(op);
+      expect(storage.busy() && log.attempts == 1 && out.terminals == 1);
+    }
+    expect(!storage.busy() && log.freed == 1);
+  };
+
   "storage and next-start arithmetic reject wraparound"_test = [] {
     constexpr auto max = std::numeric_limits<std::size_t>::max();
     expect(!ex::detail::consumption_fits(2, max));

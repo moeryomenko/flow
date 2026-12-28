@@ -1,5 +1,6 @@
 #pragma once
 
+#include <flow/detail/execution/consumption-window.hpp>
 #include <flow/execution.hpp>
 #include <flow/ext/handoff.hpp>
 
@@ -37,6 +38,33 @@ template <class Error> struct consumption_error {
 };
 
 namespace detail {
+
+struct fixed_reservation {};
+struct unordered_delivery {};
+
+template <class Process, class Measure, class Commit> struct window_process {
+  Process process;
+  [[no_unique_address]] Measure measure;
+  [[no_unique_address]] Commit commit;
+
+  template <class Item>
+  decltype(auto) operator()(Item &item, std::size_t index) {
+    return std::invoke(process, item, std::size_t(index));
+  }
+};
+template <class P> inline constexpr bool has_window = false;
+template <class P, class M, class C>
+inline constexpr bool has_window<window_process<P, M, C>> = true;
+
+template <class P> inline constexpr bool ordered_window = false;
+template <class P, class M, class C>
+inline constexpr bool ordered_window<window_process<P, M, C>> =
+    !std::same_as<C, unordered_delivery>;
+
+template <class P> inline constexpr bool measured_window = false;
+template <class P, class M, class C>
+inline constexpr bool measured_window<window_process<P, M, C>> =
+    !std::same_as<M, fixed_reservation>;
 
 template <class T>
 concept consumption_owner =
@@ -209,10 +237,19 @@ class consumption_control final
   using T = consumption_traits<Item, N, P, E>;
   using Entry = consumption_entry<Item, E, typename T::Errors>;
   using Event = consumption_event;
+  struct no_charge {};
+  struct no_order {};
+  struct no_budget {
+    explicit no_budget(consumption_limits) {}
+  };
   struct slot : Entry {
     slot *link{};
     Event event{};
     bool first_error{};
+    [[no_unique_address]] std::conditional_t<has_window<P>, std::size_t,
+                                             no_charge> charge{};
+    [[no_unique_address]] std::conditional_t<ordered_window<P>, slot *,
+                                             no_order> pending{};
     std::optional<native::detail::child_retirement> retirement;
     std::optional<connect_result_t<typename T::Source, typename T::Read>> read;
     std::optional<connect_result_t<typename T::Processor, typename T::Work>>
@@ -226,7 +263,35 @@ class consumption_control final
   P process_;
   inplace_stop_source stop_;
   std::optional<consumption_registration<E>> registration_;
-  std::vector<slot, Storage> slots_;
+  using Slots =
+      std::conditional_t<has_window<P>, consumption_slots<slot, Storage>,
+                         std::vector<slot, Storage>>;
+  Slots slots_;
+  [[no_unique_address]] std::conditional_t<has_window<P>, consumption_budget,
+                                           no_budget> budget_;
+  [[no_unique_address]] std::conditional_t<
+      ordered_window<P>, consumption_order<slot>, no_order> pending_;
+
+  static Slots make_slots(consumption_limits limits, const Storage &allocator) {
+    if constexpr (has_window<P>)
+      return Slots(limits, allocator);
+    else
+      return Slots(limits.max_inflight, allocator);
+  }
+
+  bool available() const noexcept {
+    if constexpr (has_window<P>)
+      return budget_.available(occupied_, ordered_window<P>);
+
+    return true;
+  }
+
+  slot *take_commit() noexcept {
+    if constexpr (ordered_window<P>)
+      return pending_.take(slots_);
+
+    return nullptr;
+  }
   std::mutex mutex_;
   slot *free_{};
   slot *ready_{};
@@ -293,6 +358,10 @@ class consumption_control final
           return execution::connect(std::invoke(next_), typename T::Read{&s});
         }});
       } else {
+        if constexpr (measured_window<P>)
+          budget_.shrink(s.charge,
+                         std::invoke(process_.measure, std::as_const(*s.item)));
+
         s.work.emplace(emplace_operation{[&] {
           return execution::connect(
               std::invoke(process_, *s.item, std::size_t(*s.index)),
@@ -359,8 +428,20 @@ class consumption_control final
           return;
         }
       }
+    } else if constexpr (ordered_window<P>) {
+      if (!cancelling_) {
+        pending_.insert(slots_, s);
+        return;
+      }
     }
+
+    recycle(s);
+  }
+
+  void recycle(slot &s) noexcept {
     s.item.reset();
+    if constexpr (has_window<P>)
+      budget_.release(s.charge);
     s.index.reset();
     s.link = free_;
     free_ = &s;
@@ -374,19 +455,28 @@ class consumption_control final
       bool pull = false;
 
       bool cancel = false;
+
+      bool commit = false;
       {
         std::lock_guard lock(mutex_);
         if (stopping_ && !cancelling_) {
           cancelling_ = cancel = true;
+        } else if (ordered_window<P> && !stopping_ &&
+                   (s = take_commit()) != nullptr) {
+          commit = true;
         } else if (ready_) {
           s = ready_;
 
           ready_ = s->link;
           if (!ready_)
             tail_ = nullptr;
-        } else if (!stopping_ && !eof_ && !reading_ && free_) {
+        } else if (!stopping_ && !eof_ && !reading_ && free_ && available()) {
           s = free_;
+
           free_ = s->link;
+          if constexpr (has_window<P>)
+            s->charge = budget_.reserve();
+
           reading_ = pull = true;
           report_.peak_occupied = std::max(report_.peak_occupied, ++occupied_);
         } else if ((stopping_ || eof_) && !occupied_) {
@@ -397,9 +487,18 @@ class consumption_control final
         }
       }
 
-      if (cancel)
+      if (cancel) {
         stop_.request_stop();
-      else if (pull)
+        if constexpr (ordered_window<P>)
+          for (std::size_t i = 0; i != slots_.size(); ++i)
+            if (auto *discard = std::exchange(slots_[i].pending, nullptr))
+              recycle(*discard);
+      } else if (commit) {
+        if constexpr (ordered_window<P>)
+          std::invoke(process_.commit, *s->item, std::size_t(*s->index));
+
+        recycle(*s);
+      } else if (pull)
         launch<true>(*s);
       else if (s) {
         if (s->event == Event::retired)
@@ -425,6 +524,10 @@ class consumption_control final
   }
 
 public:
+  static consumption_layout layout(std::size_t count) {
+    return consumption_slots<slot, Storage>::layout(count);
+  }
+
   static void check(std::size_t count) {
     if (!consumption_fits(count, sizeof(slot)))
       throw std::length_error("bounded_consume storage");
@@ -432,11 +535,13 @@ public:
 
   template <class Receiver>
   consumption_control(Receiver &&receiver, N &&next, P &&process,
-                      std::size_t count, const Alloc &allocator)
+                      consumption_limits limits, const Alloc &allocator)
       : receiver_(std::forward<Receiver>(receiver)), next_(std::move(next)),
-        process_(std::move(process)), slots_(count, Storage(allocator)) {
+        process_(std::move(process)),
+        slots_(make_slots(limits, Storage(allocator))), budget_(limits) {
     this->register_retirement(native_poll_environment<R>{&receiver_});
-    for (auto &s : slots_) {
+    for (std::size_t i = 0; i != limits.max_inflight; ++i) {
+      auto &s = slots_[i];
       s.owner = this;
       s.environment = [](Entry &e) noexcept -> consumption_env<E> {
         auto &self = owner(e);
@@ -482,11 +587,35 @@ template <class Control> struct consumption_operation {
   }
 };
 
+inline auto consumption_allocator(const auto &receiver) {
+  if constexpr (requires {
+                  execution::get_allocator(execution::get_env(receiver));
+                })
+    return execution::get_allocator(execution::get_env(receiver));
+  else
+    return std::allocator<std::byte>{};
+}
+
 template <class Item, class N, class P> struct consumption_sender {
   using sender_concept = sender_tag;
   N next;
   P process;
-  std::size_t count;
+  std::conditional_t<has_window<P>, consumption_limits, std::size_t> count;
+
+  consumption_limits options() const noexcept {
+    if constexpr (has_window<P>)
+      return count;
+    else
+      return consumption_limits{count};
+  }
+
+  template <receiver R> consumption_layout slot_requirements() const {
+    using Alloc = decltype(consumption_allocator(
+        std::declval<const std::decay_t<R> &>()));
+
+    return consumption_control<Item, N, P, std::decay_t<R>, Alloc>::layout(
+        options().max_inflight);
+  }
 
   template <class Self, class E>
   static consteval auto get_completion_signatures() {
@@ -503,21 +632,18 @@ template <class Item, class N, class P> struct consumption_sender {
              receiver_of<
                  R, completion_signatures_of_t<consumption_sender, env_of_t<R>>>
   auto connect(R &&receiver) && {
-    auto allocator = [&] {
-      if constexpr (std::invocable<get_allocator_t, env_of_t<R>>)
-        return execution::get_allocator(execution::get_env(receiver));
-      else
-        return std::allocator<std::byte>{};
-    }();
+    auto allocator = consumption_allocator(receiver);
 
     using Control =
         consumption_control<Item, N, P, std::decay_t<R>, decltype(allocator)>;
 
-    Control::check(count);
+    const auto limits = options();
+    validate_consumption(limits);
+    Control::check(limits.max_inflight);
 
     return consumption_operation<Control>{std::allocate_shared<Control>(
         allocator, std::forward<R>(receiver), std::move(next),
-        std::move(process), count, allocator)};
+        std::move(process), limits, allocator)};
   }
 };
 
@@ -535,6 +661,36 @@ auto bounded_consume(Next next, Process process, std::size_t max_inflight) {
 
   return detail::consumption_sender<Item, Next, Process>{
       std::move(next), std::move(process), max_inflight};
+}
+
+template <detail::consumption_owner Item, class Next, class Process,
+          class Measure = detail::fixed_reservation,
+          class Commit = detail::unordered_delivery>
+  requires std::move_constructible<Next> && std::move_constructible<Process> &&
+           std::move_constructible<Measure> &&
+           std::move_constructible<Commit> && std::invocable<Next &> &&
+           std::invocable<Process &, Item &, std::size_t> &&
+           sender<std::invoke_result_t<Next &>> &&
+           sender<std::invoke_result_t<Process &, Item &, std::size_t>> &&
+           (std::same_as<Measure, detail::fixed_reservation> ||
+            std::is_nothrow_invocable_r_v<std::size_t, Measure &,
+                                          const Item &>) &&
+           (std::same_as<Commit, detail::unordered_delivery> ||
+            (std::is_nothrow_invocable_v<Commit &, Item &, std::size_t> &&
+             std::same_as<std::invoke_result_t<Commit &, Item &, std::size_t>,
+                          void>))
+auto bounded_consume(Next next, Process process, consumption_limits limits,
+                     Measure measure = {}, Commit commit = {}) {
+  detail::validate_consumption(limits);
+  if constexpr (!std::same_as<Measure, detail::fixed_reservation>)
+    if (!limits.reserve_per_pull)
+      throw std::invalid_argument("measured items require a reservation");
+
+  using Work = detail::window_process<Process, Measure, Commit>;
+
+  return detail::consumption_sender<Item, Next, Work>{
+      std::move(next),
+      Work{std::move(process), std::move(measure), std::move(commit)}, limits};
 }
 
 } // namespace flow::execution

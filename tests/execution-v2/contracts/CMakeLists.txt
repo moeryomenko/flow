@@ -23,7 +23,8 @@ if(CMAKE_CURRENT_SOURCE_DIR STREQUAL CMAKE_SOURCE_DIR)
     message(FATAL_ERROR "Unexpected installed handoff storage contract")
   endif()
   string(JSON facilities GET "${manifest}" execution facilities)
-  foreach(name IN ITEMS promise_without_await_transform
+  foreach(name IN ITEMS consumption_limits consumption_layout consumption_storage
+      promise_without_await_transform
       bounded_consume async_semaphore async_acquire async_semaphore::permit deliver_on_preserving)
     string(FIND "${facilities}" "\"${name}\"" index)
     if(index EQUAL -1)
@@ -84,7 +85,7 @@ check_literal(4 "convert|conversion|cannot initialize")
 check_literal(5 "constraint|no matching|no viable")
 
 foreach(case IN ITEMS routes semaphore handoff bounded bounded-retirement bounded-environment
-    await-discovery)
+    await-discovery consumption-limits window)
   set(target "flow-contract-${case}")
   add_executable("${target}" "${case}.cpp")
   target_link_libraries("${target}" PRIVATE flow::execution flow::extensions flow::memory)

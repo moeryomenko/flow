@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Add weighted reservations, ordered commit and caller-backed slots
+  to bounded consumption. The count-only overload remains available.
 - Correct [promise lookup](docs/api/execution-v2-inventory.md#awaitable-discovery)
   for invalid `await_transform` calls. Final classes, unions and promises
   with virtual destructors that lack this name need the explicit

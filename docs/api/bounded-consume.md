@@ -114,12 +114,12 @@ The report and error are ordinary values. Synchronize concurrent mutation.
 
 Connect checks the slot size product and can throw `std::length_error`.
 It selects the receiver allocator, defaulting to `std::allocator<std::byte>`
-only for an absent query. One shared control and one fixed array of typed
+only for an absent query. By default one shared control and one fixed array of typed
 slots use this allocator. A failed allocation propagates from connect
 before start. The engine uses intrusive free and ready lists and allocates
 no per-item control. Children, factories and user callbacks have their own
 storage costs. The window bounds reservations, independently of input length.
-It imposes no byte limit on variable payloads, source prefetch, retained
+The count-only overload imposes no byte limit on variable payloads, source prefetch, retained
 outputs or scheduler queues.
 
 Any notifying thread may drive progress. Mutex acquisition and callback
@@ -127,6 +127,68 @@ retirement can block. No user operation runs under the engine mutex.
 Inline repetition uses constant driver stack and can occupy a thread
 indefinitely. No time, fairness or preemption guarantee applies.
 
-Weighted byte reservations, ordered output with a reordering budget,
-managed runtime admission and checked caller storage remain separate
-work. This extension has no graph frontier or managed credit contract.
+## Window policies
+
+The Flow overload `bounded_consume<Item>(next, process, limits, measure, commit)`
+accepts `consumption_limits{max_inflight, max_bytes, reserve_per_pull,
+max_reorder, storage}`. The following example permits at most two occupied
+slots even when all items finish out of order.
+
+```cpp
+auto work = ex::bounded_consume<int>(
+    next,
+    [](int &x, std::size_t) { x *= 2; return ex::just(); },
+    ex::consumption_limits{4, 16, 4, 1},
+    [](const int &) noexcept { return std::size_t{4}; },
+    [](int &x, std::size_t i) noexcept { store(i, x); });
+```
+
+Here the application supplies a nonthrowing `store`. The count-only
+overload keeps its original signatures and omits the policy state.
+
+| Field | Default and contract |
+| --- | --- |
+| `max_inflight` | Required, 1 through 65536 |
+| `max_bytes` | `SIZE_MAX`, sum of outstanding logical charges |
+| `reserve_per_pull` | Zero disables charging only with the default budget and no measure. Otherwise choose a positive value at most `max_bytes`. |
+| `max_reorder` | 65535, in the range 0 through 65535. Applies with a commit callback. |
+| `storage` | Null selects allocator-backed slots. A non-null pointer borrows one exclusive slot buffer. |
+
+Invalid combinations throw `std::invalid_argument` at construction. The
+driver reserves before calling the factory. After pull retirement it may reduce the charge once using a
+nonthrowing `measure(const Item&)` convertible without throwing to
+`std::size_t`. Zero weight is valid. An excess produces an indexed
+`process_setup` error with a `std::length_error` exception. Omitting
+measurement keeps the full charge. Processing, retention and commit must
+respect the measured upper bound. Flow never silently increases a charge
+or inspects subsequent payload mutations. This bounds declared weight only.
+RSS, source prefetch, scheduler queues and separate owners are outside it.
+EOF, failure and cancellation return reservations on retirement.
+
+The optional nonthrowing `void commit(Item&, std::size_t)` runs on the
+driver after successful process retirement in input order. The window is
+capped at `max_reorder + 1` including the missing head. Zero serializes
+work. Slots embed a ring of pointers. Each entry checks the full index
+before use. Insertion and selection take constant time. Cancellation scans
+the ring once to discard pending items. An already selected commit may
+finish. Commit runs outside the mutex and may request stop. The item and
+charge remain reserved through commit and item destruction.
+
+### Caller storage
+
+Call `sender.slot_requirements<Receiver>()` for the `bytes` and
+`alignment` of the exact slot array in a `consumption_layout`. Use the
+same sender and receiver types and count at connect. The layout depends
+on compiler, profile and child operations. Do not persist it across builds.
+An unrepresentable size throws `std::length_error`.
+
+Construct a noncopyable `consumption_storage` from an aligned writable
+`std::span<std::byte>`. Give each range a single handle. It must not
+overlap any other active object or leased buffer. Keep both handle and
+backing alive until control destruction, including retained tails.
+`busy() const noexcept` is a thread-safe observation. Connect atomically
+claims the handle. A short or misaligned span throws `std::length_error`.
+Concurrent use throws `std::logic_error`. Partial construction rolls back
+the lease. The shared control still uses the receiver allocator. There is
+no heap fallback for slots. As with the report, synchronize mutation of
+options and layouts.
