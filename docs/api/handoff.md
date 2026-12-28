@@ -40,7 +40,50 @@ destroyed on a different thread. Allocator copies must remain usable until
 the corresponding deallocation. A retained resource keeps its owner alive.
 For a borrowed allocator keep its backing state alive and synchronize it
 across those threads. Payload leases retain their original root charge.
-Caller-backed handoff remains unsupported.
+
+## Checked caller storage
+
+With the public `flow::execution` binding, pass a direct
+`deliver_on_preserving` sender to the existing [checked connection](static.md#checked-core-connection)
+API. Use the same sender and receiver categories for both calls.
+
+```cpp
+namespace ex = flow::execution;
+auto sender = ex::deliver_on_preserving(ex::just(42), ex::inline_scheduler{});
+constexpr auto req =
+    ex::static_connection_requirements<decltype(sender), receiver>().value();
+alignas(req.alignment) std::byte bytes[req.bytes];
+ex::static_operation_storage storage(bytes);
+auto op = ex::try_prepare_static_connection(storage, std::move(sender), receiver{});
+if (op)
+  ex::start(*op);
+```
+
+Here `receiver` accepts the value and the typed delivery error. The example
+uses an inline target. For asynchronous work retain the operation through
+terminal entry. The requirements query is nonthrowing and evaluates no user
+queries. It includes the root, receiver, both connected children, separately
+retirable packet and conservative alignment padding. Overflow reports
+`size_overflow`. Preparation checks the descriptor and input addresses
+before capture. A short, misaligned, overlapping or occupied span reports
+`short_backing`, `misaligned_backing`, `overlaps_storage` or `busy` without
+consuming inputs, starting work or sending completion.
+
+Preparation requires nonthrowing receiver and allocator capture, target
+scheduling and both connections. Potentially throwing preparation makes
+the checked overload unavailable. Forwarding, signature discovery, stop
+masking and the error envelope use the same contract as hosted delivery.
+The handoff uses only the supplied bytes with no allocator fallback. User
+queries, child senders, callbacks and payloads keep their own allocation
+contracts. This public extension requires exceptions enabled.
+
+The descriptor and bytes must remain stationary and live until
+`storage.idle()` is true. Release the operation owner with `reset()` or
+destruction before start or at or after terminal entry. A retained
+`delivery_error` keeps the descriptor busy even after the control retires.
+Its final destruction can occur on another thread. The reservation becomes
+available after both packet and control retire. A successful observation
+of `idle()` does not reserve the storage for the observing thread.
 
 The source receives the downstream stop token through its forwarding
 environment. Regardless of which channel the source completes on, the
@@ -121,7 +164,6 @@ When nested in a [scope](scope.md), the handoff keeps the scope associated
 until its child operations and terminal callback tails retire, including
 when the delivery scheduler rejects the outcome.
 
-The hosted adaptor is unavailable with exceptions disabled or through
-`try_prepare_static_connection`, even with a STATIC-capable source and
-target. It does not reserve managed queue capacity or participate in
-coordinated drain admission.
+The underlying native adaptor remains hosted. Neither public storage
+choice reserves managed queue capacity or participates in coordinated
+drain admission.

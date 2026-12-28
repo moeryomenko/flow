@@ -8,10 +8,12 @@
 #include <type_traits>
 #include <utility>
 
+#include <array>
 #include <atomic>
 #include <cstddef>
 #include <memory>
 #include <new>
+#include <span>
 #include <thread>
 #include <tuple>
 #include <variant>
@@ -223,7 +225,266 @@ template <class Environment, class Expected> struct exact_receiver {
   }
 };
 
+// A manually resumed target whose connection stores everything inline.
+struct resume_slot {
+  void *state = nullptr;
+  void (*complete)(void *) noexcept = nullptr;
+  bool masked = false;
+};
+struct local_target {
+  using scheduler_concept = ex::scheduler_tag;
+  resume_slot *slot;
+  delivery result;
+  auto query(ex::get_forward_progress_guarantee_t) const noexcept {
+    return ex::forward_progress_guarantee::weakly_parallel;
+  }
+  bool operator==(const local_target &) const = default;
+  struct sender;
+  sender schedule() const noexcept;
+};
+struct local_target::sender {
+  using sender_concept = ex::sender_tag;
+  local_target scheduler;
+  template <class Self, class... E>
+  static consteval auto get_completion_signatures() {
+    return ex::completion_signatures<ex::set_value_t(), ex::set_error_t(int),
+                                     ex::set_stopped_t()>{};
+  }
+  struct attrs {
+    local_target scheduler;
+    template <class... E>
+    auto query(ex::get_completion_scheduler_t<ex::set_value_t>,
+               const E &...) const noexcept {
+      return scheduler;
+    }
+  };
+  attrs get_env() const noexcept { return {scheduler}; }
+  template <class R> struct operation {
+    using operation_state_concept = ex::operation_state_tag;
+    local_target target;
+    R sink;
+    void start() & noexcept {
+      *target.slot = {this,
+                      [](void *ptr) noexcept {
+                        auto &op = *static_cast<operation *>(ptr);
+                        switch (op.target.result) {
+                        case delivery::value:
+                          ex::set_value(std::move(op.sink));
+                          return;
+                        case delivery::error:
+                          ex::set_error(std::move(op.sink), 17);
+                          return;
+                        case delivery::stopped:
+                          ex::set_stopped(std::move(op.sink));
+                          return;
+                        }
+                      },
+                      !ex::get_stop_token(ex::get_env(sink)).stop_possible()};
+    }
+  };
+  template <class R> auto connect(R r) const noexcept {
+    return operation<R>{scheduler, std::move(r)};
+  }
+};
+inline local_target::sender local_target::schedule() const noexcept {
+  return {*this};
+}
+
+using backed_sender = decltype(ex::deliver_on_preserving(
+    ex::just(aligned_payload{}), local_target{}));
+using backed_error = std::variant_alternative_t<
+    0, ex::error_types_of_t<backed_sender, allocator_env>>;
+struct backed_sink {
+  using receiver_concept = ex::receiver_tag;
+  allocator_env environment;
+  std::optional<backed_error> *failure;
+  int *result;
+  ex::static_operation **owner;
+  auto get_env() const noexcept { return environment; }
+  void set_value(aligned_payload &&value) && noexcept {
+    *result = value.value;
+    (*owner)->reset();
+  }
+  void set_error(backed_error e) && noexcept {
+    failure->emplace(std::move(e));
+    ++*result;
+    (*owner)->reset();
+  }
+};
+
+template <class S, class R>
+concept checked = requires { ex::static_connection_requirements<S, R>(); };
+static_assert(checked<backed_sender, backed_sink>);
+static_assert(
+    !checked<decltype(handoff(ex::just(42), target_scheduler{})), receiver>);
+static_assert(!checked<decltype(ex::deliver_on_preserving(
+                           failing_source{}, ex::inline_scheduler{})),
+                       receiver>);
+static_assert(!checked<backed_sender, capture_receiver &>);
+
+struct allocated_callback {
+  using allocator_type = tracked_allocator<std::byte>;
+  inline static thread_local bool captured = false;
+
+  allocated_callback() noexcept { captured = false; }
+  allocated_callback(std::allocator_arg_t, const allocator_type &,
+                     allocated_callback &&) noexcept {
+    captured = true;
+  }
+  allocated_callback(allocated_callback &&) {
+    if (captured)
+      throw failure{};
+  }
+  int operator()() const noexcept { return 42; }
+};
+
+using callback_handoff = decltype(ex::deliver_on_preserving(
+    ex::then(ex::just(), allocated_callback{}), ex::inline_scheduler{}));
+static_assert(!checked<callback_handoff, receiver>);
+
+struct stop_sink {
+  using receiver_concept = ex::receiver_tag;
+  std::stop_token token;
+  int *result;
+  auto get_env() const noexcept {
+    return ex::env{ex::prop{ex::get_stop_token, token}};
+  }
+  void set_value(int n) && noexcept { *result = n; }
+  template <class E> void set_error(E &&) && noexcept { std::terminate(); }
+};
+
 int main() {
+  "hosted capture propagates a throwing move after allocator construction"_test =
+      [] {
+        auto count = std::make_shared<counters>();
+        outcome output;
+        auto source = ex::deliver_on_preserving(
+            ex::then(ex::just(), allocated_callback{}), ex::inline_scheduler{});
+        try {
+          auto op = ex::connect(std::move(source), receiver{{count}, &output});
+          ex::start(op);
+          // Implementations may elide the move into the callback member.
+          expect(output.calls == 1 && output.value == 42);
+        } catch (const failure &) {
+          expect(output.calls == 0);
+        }
+        expect(count->allocated == 1 && count->freed == 1);
+      };
+
+  "checked handoff rejects invalid regions and retains errors until reuse"_test =
+      [] {
+        constexpr auto layout =
+            ex::static_connection_requirements<backed_sender, backed_sink>()
+                .value();
+        static_assert(layout.alignment >= alignof(aligned_payload));
+        using error = ex::static_storage_error;
+        alignas(layout.alignment) std::array<std::byte, layout.bytes + 1> bytes;
+        auto span = std::span{bytes};
+        auto count = std::make_shared<counters>();
+        count->fail_on = 1;
+        int result = 0;
+        std::optional<backed_error> retained;
+        ex::static_operation *owner = nullptr;
+        resume_slot slot;
+        auto bind = [&](ex::static_operation_storage &storage,
+                        delivery channel) {
+          auto source = ex::deliver_on_preserving(ex::just(aligned_payload{}),
+                                                  local_target{&slot, channel});
+          return ex::try_prepare_static_connection(
+              storage, std::move(source),
+              backed_sink{{count}, &retained, &result, &owner});
+        };
+        {
+          ex::static_operation_storage short_buffer(
+              span.first(layout.bytes - 1));
+          expect(bind(short_buffer, delivery::value) ==
+                 std::unexpected(error::short_backing));
+          ex::static_operation_storage unaligned(span.subspan(1));
+          expect(bind(unaligned, delivery::value) ==
+                 std::unexpected(error::misaligned_backing));
+          ex::static_operation_storage overlap(span);
+          auto *sink = std::construct_at(
+              reinterpret_cast<backed_sink *>(bytes.data()),
+              backed_sink{{count}, &retained, &result, &owner});
+          auto source =
+              ex::deliver_on_preserving(ex::just(aligned_payload{}),
+                                        local_target{&slot, delivery::value});
+          auto rejected = ex::try_prepare_static_connection(
+              overlap, std::move(source), std::move(*sink));
+          expect(!rejected && rejected.error() == error::overlaps_storage &&
+                 sink->environment.count == count);
+          std::destroy_at(sink);
+          expect(short_buffer.idle() && unaligned.idle() && overlap.idle() &&
+                 !slot.complete);
+        }
+        ex::static_operation_storage storage(span.first(layout.bytes));
+        {
+          auto unstarted = bind(storage, delivery::value);
+          expect(unstarted && !storage.idle());
+        }
+        expect(storage.idle() && !slot.complete);
+        for (auto channel :
+             {delivery::error, delivery::stopped, delivery::value}) {
+          result = 0;
+          slot = {};
+          auto op = bind(storage, channel);
+          expect(fatal(op.has_value()));
+          owner = &*op;
+          ex::start(*op);
+          expect(slot.masked && !storage.idle() && result == 0_i);
+          expect(bind(storage, channel) == std::unexpected(error::busy));
+          expect(fatal(slot.complete != nullptr));
+          slot.complete(slot.state);
+          if (channel == delivery::value) {
+            expect(result == 42_i && storage.idle());
+          } else {
+            expect(fatal(retained.has_value()));
+            expect(result == 1_i && !storage.idle());
+            expect(bind(storage, channel) == std::unexpected(error::busy));
+            expect(std::get<1>(std::get<1>(retained->source_outcome())).value ==
+                   42_i);
+            expect(retained->cause().index() ==
+                   (channel == delivery::error ? 1u : 2u));
+            std::jthread retire([e = std::move(*retained)]() mutable {
+              auto local = std::move(e);
+              (void)local;
+            });
+            retire.join();
+            retained.reset();
+            expect(storage.idle());
+          }
+        }
+        expect(count->attempt.load() == 0_i);
+      };
+  "checked handoff forwards source stop and masks target stop"_test = [] {
+    resume_slot slot;
+    std::stop_source stop;
+    bool seen = false;
+    auto source =
+        ex::then(ex::read_env(ex::get_stop_token), [&](auto token) noexcept {
+          seen = token == stop.get_token() && token.stop_requested();
+          return 42;
+        });
+    auto sender = ex::deliver_on_preserving(
+        std::move(source), local_target{&slot, delivery::value});
+    constexpr auto layout =
+        ex::static_connection_requirements<decltype(sender), stop_sink>()
+            .value();
+    alignas(layout.alignment) std::byte bytes[layout.bytes];
+    ex::static_operation_storage storage(bytes);
+    int result = 0;
+    auto op = ex::try_prepare_static_connection(
+        storage, std::move(sender), stop_sink{stop.get_token(), &result});
+    expect(fatal(op.has_value()));
+    stop.request_stop();
+    ex::start(*op);
+    expect(seen && slot.masked && result == 0_i);
+    expect(fatal(slot.complete != nullptr));
+    slot.complete(slot.state);
+    expect(result == 42_i);
+    op->reset();
+    expect(storage.idle());
+  };
   "read_env sees exactly the environment used for discovery"_test = [] {
     auto check = [](auto env) {
       auto source = ex::read_env(
@@ -239,6 +500,21 @@ int main() {
                       exact_receiver<decltype(env), Expected>{env, &calls});
       ex::start(op);
       expect(calls == 1_i);
+      auto second = ex::deliver_on_preserving(
+          ex::read_env([]<class E>(const E &) noexcept {
+            return std::type_identity<E>{};
+          }),
+          ex::inline_scheduler{});
+      using Sink = exact_receiver<decltype(env), Expected>;
+      constexpr auto layout =
+          ex::static_connection_requirements<decltype(second), Sink>().value();
+      alignas(layout.alignment) std::byte bytes[layout.bytes];
+      ex::static_operation_storage storage(bytes);
+      auto prepared = ex::try_prepare_static_connection(
+          storage, std::move(second), Sink{env, &calls});
+      expect(fatal(prepared.has_value()));
+      ex::start(*prepared);
+      expect(calls == 2_i);
     };
     check(allocator_env{std::make_shared<counters>()});
     check(ex::env<>{});

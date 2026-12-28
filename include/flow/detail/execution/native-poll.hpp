@@ -1,11 +1,11 @@
 #pragma once
 
-#include <flow/detail/execution/wait-assist.hpp>
 #include <flow/detail/execution/protocol.hpp>
+#include <flow/detail/execution/wait-assist.hpp>
 #include <flow/detail/native-execution.hpp>
 
-#include <optional>
 #include <memory>
+#include <optional>
 
 #include <concepts>
 #include <type_traits>
@@ -539,7 +539,14 @@ template <class E> struct environment_probe {
 // read the live receiver, including when its environment is borrowed.
 template <class E> struct handoff_context {
   struct absent {};
-  static auto select(const E &env) {
+  static consteval bool nothrow_selection() {
+    if constexpr (std::invocable<get_allocator_t, const E &>)
+      return noexcept(
+          auto(execution::get_allocator(std::declval<const E &>())));
+
+    return true;
+  }
+  static auto select(const E &env) noexcept(nothrow_selection()) {
     if constexpr (std::invocable<get_allocator_t, const E &>) {
       return execution::get_allocator(env);
     } else {
@@ -576,30 +583,40 @@ template <class R> struct handoff_receiver : native_poll_receiver<R, false> {
   }
 };
 
-template <class S, class R> struct handoff_operation {
-  using operation_state_concept = operation_state_tag;
+template <class R> struct handoff_destination {
   using Proxy = handoff_receiver<R>;
   using Context = handoff_context<env_of_t<R>>;
-
   Context context;
   R receiver;
-  native::connect_result_t<S, Proxy> child;
 
   template <class Receiver>
-  handoff_operation(S &&source, Receiver &&destination)
+  explicit handoff_destination(Receiver &&destination) noexcept(
+      Context::nothrow_selection() &&
+      std::is_nothrow_constructible_v<R, Receiver>)
       : context{Context::select(execution::get_env(destination)),
                 std::addressof(receiver),
                 [](const void *ptr) noexcept -> env_of_t<R> {
                   return execution::get_env(*static_cast<const R *>(ptr));
                 }},
-        receiver(std::forward<Receiver>(destination)),
-        child(native::connect(std::forward<S>(source),
-                              Proxy{{std::addressof(receiver)}, &context})) {}
+        receiver(std::forward<Receiver>(destination)) {}
+  Proxy proxy() noexcept { return {{std::addressof(receiver)}, &context}; }
+};
 
+template <class S, class R> struct handoff_operation : handoff_destination<R> {
+  using operation_state_concept = operation_state_tag;
+  native::connect_result_t<S, handoff_receiver<R>> child;
+
+  template <class Receiver>
+  handoff_operation(S &&source, Receiver &&destination)
+      : handoff_destination<R>(std::forward<Receiver>(destination)),
+        child(native::connect(std::forward<S>(source), this->proxy())) {}
   void start() & noexcept { native::start(child); }
 };
 
+template <class S, class R> struct static_handoff_root;
+
 template <class S, bool Handoff = false> class extension_sender {
+  template <class, class> friend struct static_handoff_root;
   S source;
 
 public:

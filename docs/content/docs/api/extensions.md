@@ -31,7 +31,9 @@ retire before destruction. For the synchronous resource API, see
 [the bounded queue example](@/docs/guides/queue.md).
 
 `deliver_on_preserving` uses one allocation from the receiver environment
-at hosted connection. It retains the original packet on failed delivery.
+at hosted connection. For a nonthrowing connection use
+`static_connection_requirements` and `try_prepare_static_connection` to
+supply caller storage. A retained delivery error keeps the storage busy.
 A borrowed allocator must remain usable until the last envelope is destroyed.
 Handle the move-only error before passing it to a copying consumer.
 `split` shares one start and replays its saved result. References borrow

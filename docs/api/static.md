@@ -51,8 +51,11 @@ are outside the baseline STATIC inventory; a provider may only advertise
 such a combination under a separately documented and verified contract.
 There is no coroutine or implicit interoperability fallback.
 
-The [outcome-preserving handoff](handoff.md) currently requires hosted
-connection with exceptions and independently allocated packet storage.
+The public [outcome-preserving handoff](handoff.md#checked-caller-storage)
+supports checked caller storage for nonthrowing connections in
+exception-enabled builds. Its independent packet can keep a descriptor
+busy after the operation is gone. The underlying native adaptor remains
+outside the exceptions-disabled STATIC inventory.
 
 The optional [ERASED checked connection](erased.md) is available in
 exceptions-disabled consumers without advertising ERASED as a baseline

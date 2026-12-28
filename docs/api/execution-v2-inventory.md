@@ -302,7 +302,7 @@ The extension header adds [async semaphore and permits](semaphore.md)
 outside the standard synopsis. `flow.execution.contract.semaphore` checks
 registration, ownership, competing grants and bounded callback depth within
 and across semaphores. `flow.execution.contract.handoff` checks [single
-allocation and envelope lifetime](handoff.md).
+allocation, caller storage and envelope lifetime](handoff.md).
 
 ## Remaining native dependencies
 

@@ -7,6 +7,7 @@
 #include <flow/ext/handoff.hpp>
 #include <flow/ext/queue.hpp>
 #include <flow/ext/time.hpp>
+#include <flow/static-connect.hpp>
 
 #include <concepts>
 #include <cstddef>
@@ -165,12 +166,55 @@ public:
   }
 };
 
+template <class S> inline constexpr bool is_handoff = false;
+template <class S>
+inline constexpr bool is_handoff<extension_sender<S, true>> = true;
+
+// Keep the exact discovery environment for both children. Only this root
+// sees the reservation. Public children retain their own storage contracts.
+template <class S, class R>
+struct static_handoff_root : native::detail::static_anchor,
+                             handoff_destination<std::decay_t<R>> {
+  using Destination = handoff_destination<std::decay_t<R>>;
+  using Child = decltype((std::declval<S>().source));
+  using Control =
+      ::flow::ext::handoff_detail::control<Child, typename Destination::Proxy,
+                                           true>;
+  static constexpr auto layout() noexcept {
+    return native::detail::add_storage(
+        native::detail::own_storage<static_handoff_root>(),
+        Control::packet_storage);
+  }
+  Control operation;
+
+  static_handoff_root(
+      native::detail::static_reservation &storage, S &&sender,
+      R &&receiver) noexcept(std::is_nothrow_constructible_v<Destination, R> &&
+                             std::is_nothrow_constructible_v<
+                                 Control, native::detail::static_anchor &,
+                                 Child, typename Destination::Proxy,
+                                 native::detail::static_reservation *>)
+      : Destination(std::forward<R>(receiver)),
+        operation(*this, std::forward<S>(sender).source, this->proxy(),
+                  &storage) {}
+};
+
+template <class S, class R>
+concept static_handoff_pair =
+    is_handoff<std::remove_cvref_t<S>> &&
+    sender_in<S, env_of_t<std::decay_t<R>>> &&
+    receiver_of<R, completion_signatures_of_t<S, env_of_t<std::decay_t<R>>>> &&
+    std::is_nothrow_constructible_v<static_handoff_root<S, R>,
+                                    native::detail::static_reservation &, S, R>;
+
 template <class S, class R>
 concept static_pair =
     sender<S> && receiver<R> &&
     std::is_nothrow_constructible_v<std::decay_t<R>, R> &&
-    native::detail::static_preparable<native_child<S &&>,
-                                      owned_destination<std::decay_t<R>>>;
+    (static_handoff_pair<S, R> ||
+     (!is_handoff<std::remove_cvref_t<S>> &&
+      native::detail::static_preparable<native_child<S &&>,
+                                        owned_destination<std::decay_t<R>>>));
 
 } // namespace detail
 
@@ -182,8 +226,19 @@ using erased_operation =
 template <class S, class R>
   requires detail::static_pair<S, R>
 [[nodiscard]] constexpr auto static_connection_requirements() noexcept {
-  return detail::native::static_connection_requirements<
-      detail::native_child<S &&>, detail::owned_destination<std::decay_t<R>>>();
+  if constexpr (detail::static_handoff_pair<S, R>) {
+    constexpr auto layout = detail::static_handoff_root<S, R>::layout();
+
+    using Result =
+        std::expected<static_storage_requirements, static_storage_error>;
+    if constexpr (layout.alignment == 0)
+      return Result(std::unexpected(static_storage_error::size_overflow));
+
+    return Result(layout);
+  } else
+    return detail::native::static_connection_requirements<
+        detail::native_child<S &&>,
+        detail::owned_destination<std::decay_t<R>>>();
 }
 
 template <class S, class R>
@@ -192,16 +247,24 @@ template <class S, class R>
 try_prepare_static_connection(static_operation_storage &storage, S &&source,
                               R &&destination) noexcept
     -> std::expected<static_operation, static_storage_error> {
-  using Source = detail::native_child<S &&>;
+  if constexpr (detail::static_handoff_pair<S, R>) {
+    return detail::native::detail::static_preparation::bind_root<
+               detail::static_handoff_root<S, R>>(
+               storage, std::forward<S>(source), std::forward<R>(destination))
+        .transform(
+            [](auto &&op) noexcept { return static_operation{std::move(op)}; });
+  } else {
+    using Source = detail::native_child<S &&>;
 
-  using Target = detail::owned_destination<std::decay_t<R>>;
+    using Target = detail::owned_destination<std::decay_t<R>>;
 
-  return detail::native::detail::static_preparation::bind_as<Source, Target>(
-             storage, source, destination,
-             [&]() noexcept { return Source{std::forward<S>(source), {}}; },
-             [&]() noexcept { return Target{std::forward<R>(destination)}; })
-      .transform(
-          [](auto &&op) noexcept { return static_operation{std::move(op)}; });
+    return detail::native::detail::static_preparation::bind_as<Source, Target>(
+               storage, source, destination,
+               [&]() noexcept { return Source{std::forward<S>(source), {}}; },
+               [&]() noexcept { return Target{std::forward<R>(destination)}; })
+        .transform(
+            [](auto &&op) noexcept { return static_operation{std::move(op)}; });
+  }
 }
 
 template <class Signatures, class Queries = erased_queries<>> class any_sender {

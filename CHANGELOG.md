@@ -7,8 +7,11 @@
   Nested permit returns and closes drain queued completions on the same thread
   with bounded stack depth. A nested call can return before its callback runs.
 - Use one receiver allocation for hosted `deliver_on_preserving` control and
-  packet storage. Rebuild consumers and plugins together because the private
-  storage in `delivery_error` changed layout.
+  packet storage. Support checked caller storage for nonthrowing connections.
+  Retained delivery errors keep the reservation busy. Rebuild consumers and
+  plugins together because the private storage in `delivery_error` changed layout.
+- Recognize nonthrowing allocator-aware captures when checking whether a
+  continuation or immediate sender can connect in caller storage.
 - Check completion routes against the signatures of immediate senders,
   continuations and `continues_on` across execution profiles. A cv-qualified
   class result such as `const T` now advertises `const T&&` so a throwing

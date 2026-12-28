@@ -171,6 +171,11 @@ if(TARGET flow-execution)
     "enabled": true,
     "namespace": "flow::execution",
     "profile_basis": "WG21 N5050",
+    "handoff_storage": {
+      "hosted_allocations": 1,
+      "checked_connection": true,
+      "retained_packet_blocks_reuse": true
+    },
     "profile_registry": "shared",
     "status": "partial",
     "components": ["execution", "execution_hosted"],

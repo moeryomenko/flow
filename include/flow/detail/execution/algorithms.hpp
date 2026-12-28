@@ -111,9 +111,26 @@ struct captures<std::index_sequence<I...>, T...> : capture<T, I>... {
 template <class... T>
 using capture_pack = captures<std::index_sequence_for<T...>, T...>;
 
+// make_obj_using_allocator is not itself declared noexcept. Check the
+// actual constructor chosen by uses_allocator_construction_args so plain
+// payloads can still be connected in caller storage with an allocator query.
+template <class T, class Source, class Alloc>
+consteval bool nothrow_allocated_capture() {
+  using Args = decltype(std::uses_allocator_construction_args<T>(
+      std::declval<const Alloc &>(), std::declval<Source>()));
+
+  // A [[no_unique_address]] member may require a separate ordinary move
+  // even when its allocator-extended constructor cannot throw.
+  return []<class... A>(std::tuple<A...> *) {
+    return std::is_nothrow_constructible_v<T, A...> &&
+           std::is_nothrow_move_constructible_v<T>;
+  }(static_cast<Args *>(nullptr));
+}
+
 template <class T> struct allocated_capture {
   template <class Source, class Alloc>
-  static constexpr T make(Source &&source, const Alloc &allocator) {
+  static constexpr T make(Source &&source, const Alloc &allocator) noexcept(
+      nothrow_allocated_capture<T, Source, Alloc>()) {
     return std::make_obj_using_allocator<T>(allocator,
                                             std::forward<Source>(source));
   }
@@ -121,8 +138,12 @@ template <class T> struct allocated_capture {
 
 template <class... T> struct allocated_capture<capture_pack<T...>> {
   template <class Source, class Alloc>
-  static constexpr capture_pack<T...> make(Source &&source,
-                                           const Alloc &allocator) {
+  static constexpr capture_pack<T...>
+  make(Source &&source, const Alloc &allocator) noexcept(
+      (nothrow_allocated_capture<
+           T, decltype(std::forward_like<Source>(std::declval<T &>())),
+           Alloc>() &&
+       ...)) {
     return std::forward<Source>(source).apply([&]<class... A>(A &&...args) {
       return capture_pack<T...>{{std::make_obj_using_allocator<T>(
           allocator, std::forward<A>(args))}...};
@@ -131,9 +152,15 @@ template <class... T> struct allocated_capture<capture_pack<T...>> {
 };
 
 template <class T, class R>
-constexpr decltype(auto) receiver_capture(
-    T &&value,
-    const R &receiver) noexcept(!std::invocable<get_allocator_t, env_of_t<R>>) {
+constexpr decltype(auto) receiver_capture(T &&value,
+                                          const R &receiver) noexcept([] {
+  if constexpr (std::invocable<get_allocator_t, env_of_t<R>>) {
+    return noexcept(allocated_capture<std::remove_cvref_t<T>>::make(
+        std::declval<T>(), get_allocator(get_env(std::declval<const R &>()))));
+  }
+
+  return true;
+}()) {
   if constexpr (std::invocable<get_allocator_t, env_of_t<R>>) {
     return allocated_capture<std::remove_cvref_t<T>>::make(
         std::forward<T>(value), get_allocator(get_env(receiver)));

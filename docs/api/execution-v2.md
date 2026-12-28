@@ -613,7 +613,8 @@ same operation twice.
   also waits for losing work to retire. `repeat_n(factory, count)` creates
   a fresh child per iteration. `deliver_on_preserving(source, scheduler)`
   uses one [receiver allocation](handoff.md#storage-at-connect) at hosted
-  connect and preserves the original packet on failed delivery.
+  connect. Its [checked connection](handoff.md#checked-caller-storage)
+  takes caller storage. Both preserve the original packet on failed delivery.
   Handle the move-only error before passing it to a copying consumer.
 - `any_receiver<Signatures, Queries>` borrows the concrete receiver and
   `any_scheduler<Signatures, Queries>` borrows an lvalue scheduler.

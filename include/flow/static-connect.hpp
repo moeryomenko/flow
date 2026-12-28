@@ -189,6 +189,23 @@ struct static_preparation {
         [&]() noexcept -> R && { return std::forward<R>(receiver); });
   }
 
+  // Extension roots can include independently retained records in the
+  // same reservation. Check all inputs before moving either one.
+  template <class State, class S, class R>
+    requires std::is_nothrow_constructible_v<State, static_reservation &, S, R>
+  static std::expected<static_operation, static_storage_error>
+  bind_root(static_operation_storage &storage, S &&source,
+            R &&receiver) noexcept {
+    if (auto reserved = claim(storage, State::layout(), source, receiver);
+        !reserved)
+      return std::unexpected(reserved.error());
+
+    auto &reservation = storage.reservation_;
+
+    return static_operation(reservation.construct<State>(
+        true, reservation, std::forward<S>(source), std::forward<R>(receiver)));
+  }
+
   // Check the original addresses and reserve the slot before taking ownership.
   template <class S, class R, class Input, class Target, class MakeSource,
             class MakeReceiver>
