@@ -137,6 +137,8 @@ private:
   // Slots with indices equal to an owner number hold that owner's metadata.
   std::array<index, static_cast<std::size_t>(queue::claimed)> heads{};
   std::array<index, 2> first_free{absent, absent};
+  // Storage owner, independent of placement and the executing lane.
+  index home{absent};
 };
 
 struct drive_result {
@@ -340,7 +342,7 @@ private:
   [[nodiscard]] std::size_t identity_probe(void const *identity) noexcept;
   void erase_identity(void const *identity) noexcept;
   [[nodiscard]] auto choose_free(work const &item) const noexcept -> index;
-  void take_free(index item, bool reserved) noexcept;
+  void take_free(index item, std::size_t home, bool reserved) noexcept;
   void return_free(index item, bool reserved) noexcept;
   void set_queue(slot &item, queue destination) noexcept;
   void mark_stopped(record &entry) noexcept;

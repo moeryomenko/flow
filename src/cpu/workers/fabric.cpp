@@ -197,7 +197,11 @@ fabric::fabric(checked, std::span<slot> slots,
     }
   }
 
+  // Rebind every slot before return_free builds the owner lists.
+  std::size_t home = 0;
   for (std::size_t i = 0; i != slots_.size(); ++i) {
+    slots_[i].home = static_cast<index>(home);
+    home = advance_cursor(home, lanes_.size());
     slots_[i].heads.fill(absent);
     slots_[i].first_free.fill(absent);
   }
@@ -334,7 +338,7 @@ auto fabric::index_of(slot const &item) const noexcept -> index {
 }
 
 auto fabric::owner_of(index item) const noexcept -> std::size_t {
-  return item % lanes_.size();
+  return slots_[item].home;
 }
 
 auto fabric::find_identity(void const *identity) noexcept -> record * {
@@ -406,12 +410,13 @@ auto fabric::choose_free(work const &item) const noexcept -> index {
   return fallback;
 }
 
-void fabric::take_free(index item, bool reserved) noexcept {
+void fabric::take_free(index item, std::size_t home, bool reserved) noexcept {
   auto &available = free_[reserved];
 
   available.erase(item);
 
-  auto &first = slots_[owner_of(item)].first_free[reserved];
+  auto &first = slots_[home].first_free[reserved];
+
   if (first != item)
     return;
 
@@ -593,7 +598,8 @@ void fabric::set_queue(slot &item, queue destination) noexcept {
       update_oldest(i, entry.order, destination < queue::control);
   }
 
-  auto &owner = slots_[owner_of(i)];
+  auto &owner = slots_[item.home];
+
   if (previous == queue::none || destination == queue::none)
     index_placement(i, entry, previous == queue::none);
 
@@ -770,9 +776,10 @@ publication fabric::reserve_publication(work const &item, bool realtime,
     return publication::full;
   }
 
-  publication_lane_ = advance_cursor(owner_of(available), lanes_.size());
+  const auto home = owner_of(available);
+  publication_lane_ = advance_cursor(home, lanes_.size());
   auto &storage = slots_[available];
-  take_free(available, item.reserved);
+  take_free(available, home, item.reserved);
   const auto order = publication_order_ + ingress_count_;
 #if defined(FLOW_PERF_OBS_02)
   auto observed = item;
@@ -1599,6 +1606,8 @@ auto fabric::select(std::size_t worker, readiness const &current) noexcept
     return choose(current.turn);
 
   std::array<slot *, admission::class_count> fitting{};
+  // Once a local slot wins, only a strictly better rank can replace it.
+  std::array<bool, admission::class_count> local{};
 
   const bool vector = lanes_[worker].vector_allowed;
 
@@ -1625,12 +1634,18 @@ auto fabric::select(std::size_t worker, readiness const &current) noexcept
           !payload_ready(entry, current))
         continue;
 
-      auto *&best = fitting[class_index(entry.item)];
+      const auto cls = class_index(entry.item);
+      auto *&best = fitting[cls];
 
-      if (best == nullptr || ranks_before(entry, best->occupied()) ||
-          (!aged(entry) && !ranks_before(best->occupied(), entry) &&
-           owner_of(i) == worker && owner_of(index_of(*best)) != worker))
+      if (best == nullptr || ranks_before(entry, best->occupied())) {
         best = &candidate;
+        local[cls] = candidate.home == worker;
+      } else if (!local[cls] && !aged(entry) &&
+                 !ranks_before(best->occupied(), entry) &&
+                 candidate.home == worker) {
+        best = &candidate;
+        local[cls] = true;
+      }
     }
   }
 
