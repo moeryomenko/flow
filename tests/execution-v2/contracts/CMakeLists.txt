@@ -23,7 +23,8 @@ if(CMAKE_CURRENT_SOURCE_DIR STREQUAL CMAKE_SOURCE_DIR)
     message(FATAL_ERROR "Unexpected installed handoff storage contract")
   endif()
   string(JSON facilities GET "${manifest}" execution facilities)
-  foreach(name IN ITEMS bounded_consume async_semaphore async_acquire async_semaphore::permit deliver_on_preserving)
+  foreach(name IN ITEMS promise_without_await_transform
+      bounded_consume async_semaphore async_acquire async_semaphore::permit deliver_on_preserving)
     string(FIND "${facilities}" "\"${name}\"" index)
     if(index EQUAL -1)
       message(FATAL_ERROR "Missing installed facility: ${name}")
@@ -57,7 +58,33 @@ if(CMAKE_CURRENT_SOURCE_DIR STREQUAL CMAKE_SOURCE_DIR)
   check_contract(RETURN_MISMATCH "completion_signatures_of_t")
 endif()
 
-foreach(case IN ITEMS routes semaphore handoff bounded bounded-retirement bounded-environment)
+function(check_literal variant diagnostic)
+  set(CMAKE_TRY_COMPILE_TARGET_TYPE STATIC_LIBRARY)
+  try_compile(accepted
+    SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/await-literal.cpp"
+    COMPILE_DEFINITIONS "-DCASE=${variant}"
+    CXX_STANDARD ${execution_test_standard} CXX_STANDARD_REQUIRED ON
+    CXX_EXTENSIONS OFF NO_CACHE OUTPUT_VARIABLE report)
+  if(diagnostic STREQUAL "")
+    if(NOT accepted)
+      message(FATAL_ERROR "Coroutine control ${variant} failed\n${report}")
+    endif()
+  elseif(accepted OR NOT report MATCHES "await-literal[.]cpp[^\n]*[Ee]rror"
+      OR NOT report MATCHES "await_transform" OR NOT report MATCHES "${diagnostic}"
+      OR report MATCHES "internal compiler error|PLEASE submit|Stack dump|fatal error:")
+    message(FATAL_ERROR "Unexpected co_await diagnostic for ${variant}\n${report}")
+  endif()
+endfunction()
+
+check_literal(0 "")
+check_literal(1 "")
+check_literal(2 "[Dd]eleted")
+check_literal(3 "[Pp]rivate|inaccessible")
+check_literal(4 "convert|conversion|cannot initialize")
+check_literal(5 "constraint|no matching|no viable")
+
+foreach(case IN ITEMS routes semaphore handoff bounded bounded-retirement bounded-environment
+    await-discovery)
   set(target "flow-contract-${case}")
   add_executable("${target}" "${case}.cpp")
   target_link_libraries("${target}" PRIVATE flow::execution flow::extensions flow::memory)

@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Correct [promise lookup](docs/api/execution-v2-inventory.md#awaitable-discovery)
+  for invalid `await_transform` calls. Final classes, unions and promises
+  with virtual destructors that lack this name need the explicit
+  `flow::execution::promise_without_await_transform` opt-in for identity
+  discovery. Flow 1.5 includes this new customization.
+
 - Add [`flow::execution::bounded_consume`](docs/api/bounded-consume.md)
   with a fixed window, typed errors and drain on cancellation. Retained
   extension controls now forward child retirement across the public and

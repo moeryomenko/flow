@@ -1,5 +1,6 @@
 #pragma once
 
+#include <flow/detail/execution/await-transform-discovery.hpp>
 #include <flow/detail/execution/queries.hpp>
 
 #include <concepts>
@@ -86,17 +87,6 @@ template <class E> struct env_promise : member_await_transform<env_promise<E>> {
   const E &get_env() const noexcept;
   std::coroutine_handle<> unhandled_stopped() noexcept;
 };
-
-template <class T, class P>
-decltype(auto) await_transform_operand(P &promise, T &&operand) {
-  if constexpr (requires {
-                  promise.await_transform(std::forward<T>(operand));
-                }) {
-    return promise.await_transform(std::forward<T>(operand));
-  } else {
-    return std::forward<T>(operand);
-  }
-}
 
 template <class T> decltype(auto) await_transform_operand(T &&operand) {
   return std::forward<T>(operand);

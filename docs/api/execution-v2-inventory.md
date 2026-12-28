@@ -262,6 +262,42 @@ by this run.
 `co_await` in context. C++26 supplies no demonstrated general portable
 expression-level query for that operation.
 
+For explicit awaits, [expr.await](https://timsong-cpp.github.io/cppwp/n5050/expr.await)
+requires [member lookup](https://timsong-cpp.github.io/cppwp/n5050/class.member.lookup)
+before falling back to the operand. Flow first tests the call on an
+lvalue promise and preserves the operand category and call result.
+If that fails, an unambiguous fallback member in a derived probe proves
+absence of the name. An inaccessible, deleted, hidden or ambiguous
+declaration blocks fallback. The resulting awaiter still has to satisfy
+[exec.awaitable](https://timsong-cpp.github.io/cppwp/n5050/exec.awaitable).
+The separate member and ADL operator probes below remain unchanged.
+A callable data member satisfies the call probe. In native coroutine
+controls GCC 16.2.1 rejected that form as a call to a non-function in both
+C++23 and C++26. Clang 23.1.7 accepted it. Use a member function when
+targeting both compilers.
+
+For a final class, union or class with a virtual destructor an inheritance
+probe is unsafe. A valid call still works. Otherwise all profiles reject
+the unknown case, including a plain final promise accepted by native
+`co_await`. Incomplete promises cannot establish absence. The qualified
+modes supply no complete reflection lookup. Enumerating direct members
+would miss inherited declarations. Only the owner of a complete promise
+with no such name anywhere in its hierarchy may opt into identity fallback.
+Specialize the constant before first use in every translation unit.
+
+```cpp
+#include <flow/execution.hpp>
+struct plain_promise final {};
+template<> inline constexpr bool
+    flow::execution::promise_without_await_transform<plain_promise> = true;
+```
+
+This compile-time customization allocates nothing and has no runtime
+lifetime or synchronization requirements. Flow's own discovery and
+connection promises provide a callable transform. Code that relied on
+identity after a failed transform call must supply a valid transform or
+remove the conflicting declaration.
+
 | Domain | Result |
 | --- | --- |
 | Qualified direct awaiters and explicit member `as_awaitable` returning a direct awaiter | Discovery and native connection cover exact value, void and reference results, error and stopped completion, and suspension and frame lifetime. An environment-specific customization must work with both the discovery and concrete promises. |
