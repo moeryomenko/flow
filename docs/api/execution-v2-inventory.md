@@ -289,9 +289,12 @@ categories. The table cannot infer arbitrary user code or prove an agent's
 identity. Existing query and domain constraints still apply, including
 the conservative N5050 fallback deviations for inline rejection.
 
-`flow.execution.contract.routes` checks the three channels, target and
-predecessor agents, inline rejection, token propagation, references, throwing
-capture and the last child of `when_all`. The installed consumer also checks
+`flow.execution.contract.routes` checks 216 combinations across `then`,
+`upon_error` and `upon_stopped`. Each runs three channels, four paths
+(direct, queued, target error and target stop), three receiver tokens and
+two callback exception specifications. Checks cover token identity, callback
+selection, terminal count, result and thread. Separate cases cover references,
+throwing capture and the last child of `when_all`. The installed consumer also checks
 diagnostics and substitution failure independently. The portable profile
 uses type-based discovery in both language modes.
 

@@ -23,7 +23,11 @@ jobs:
         sanitizer: [none, 'address,undefined', thread]
         include:
           - {compiler: gcc, profile: strict, standard: 26, sanitizer: none}
+          - {compiler: gcc, profile: strict, standard: 26, sanitizer: 'address,undefined'}
+          - {compiler: gcc, profile: strict, standard: 26, sanitizer: thread}
           - {compiler: clang, profile: clang-compat, standard: 26, sanitizer: none}
+          - {compiler: clang, profile: clang-compat, standard: 26, sanitizer: 'address,undefined'}
+          - {compiler: clang, profile: clang-compat, standard: 26, sanitizer: thread}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:

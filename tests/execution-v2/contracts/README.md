@@ -20,8 +20,10 @@ for compiler in gcc clang; do
     done
   done
 done
-bash .github/ci/execution-contracts.sh gcc strict 26 none
-bash .github/ci/execution-contracts.sh clang clang-compat 26 none
+for sanitizer in none address,undefined thread; do
+  bash .github/ci/execution-contracts.sh gcc strict 26 "$sanitizer"
+  bash .github/ci/execution-contracts.sh clang clang-compat 26 "$sanitizer"
+done
 ```
 
 The manual workflow uses a qualified Linux runner with those tools and

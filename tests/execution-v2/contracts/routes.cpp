@@ -148,29 +148,55 @@ template <class Token> struct predecessor {
 
 enum class route { direct, queued, rejected, cancelled };
 
-template <bool Throws, class Token> void exercise(Token token) {
+template <delivery Selected, bool Throws, class Token>
+void exercise(Token token) {
   for (auto channel : {delivery::value, delivery::error, delivery::stopped}) {
     for (auto path :
          {route::direct, route::queued, route::rejected, route::cancelled}) {
       log_entry log;
-      auto mapped = ex::then(predecessor<Token>{token, &log, channel},
-                             [](int n) noexcept(!Throws) {
-                               if constexpr (Throws)
-                                 throw 17;
-                               return n;
-                             });
+      int calls = 0;
+      auto mapped = [&] {
+        predecessor<Token> source{token, &log, channel};
+        auto recover = [&](int n = 0) noexcept(!Throws) -> int {
+          ++calls;
+          if constexpr (Throws)
+            throw 17;
+          return n + 1;
+        };
+        if constexpr (Selected == delivery::value)
+          return ex::then(source, recover);
+        else if constexpr (Selected == delivery::error)
+          return ex::upon_error(source, recover);
+        else
+          return ex::upon_stopped(source, recover);
+      }();
       using E = ex::env_of_t<observer<Token>>;
-      using expected =
+      // The selected channel becomes value(int). Recovery merges that
+      // value with the one already supplied by the predecessor.
+      using expected = std::conditional_t<
+          Selected == delivery::value,
           std::conditional_t<Throws,
                              signatures<value(int), error(std::exception_ptr),
                                         error(int), stopped()>,
-                             signatures<value(int), error(int), stopped()>>;
+                             signatures<value(int), error(int), stopped()>>,
+          std::conditional_t<
+              Selected == delivery::error,
+              std::conditional_t<
+                  Throws,
+                  signatures<value(int), error(std::exception_ptr), stopped()>,
+                  signatures<value(int), stopped()>>,
+              std::conditional_t<
+                  Throws,
+                  signatures<value(int), error(int), error(std::exception_ptr)>,
+                  signatures<value(int), error(int)>>>>;
       static_assert(
           std::same_as<ex::completion_signatures_of_t<decltype(mapped), E>,
                        expected>);
-      int code = channel == delivery::value
-                     ? (Throws ? -3 : 42)
-                     : (channel == delivery::error ? -42 : -4);
+      int code = channel == delivery::value   ? 42
+                 : channel == delivery::error ? -42
+                                              : -4;
+      if (channel == Selected)
+        code = Throws ? -3 : channel == delivery::stopped ? 1 : 43;
       auto agent = std::this_thread::get_id();
       if (path == route::direct) {
         auto op = ex::connect(std::move(mapped), observer<Token>{token, &log});
@@ -187,11 +213,13 @@ template <bool Throws, class Token> void exercise(Token token) {
             target_scheduler{target, &started, false,
                              path == route::queued ? &resume : nullptr, false,
                              &masked});
-        using transferred_signatures = std::conditional_t<
-            Throws,
-            signatures<value(int), error(std::exception_ptr), error(int),
-                       stopped(), error(failure)>,
-            signatures<value(int), error(int), stopped(), error(failure)>>;
+        using transferred_signatures =
+            decltype([]<class... S>(signatures<S...>) {
+              if constexpr (Selected == delivery::stopped)
+                return signatures<S..., error(failure), stopped()>{};
+              else
+                return signatures<S..., error(failure)>{};
+            }(expected{}));
         static_assert(
             std::same_as<ex::completion_signatures_of_t<decltype(sender), E>,
                          transferred_signatures>);
@@ -205,6 +233,7 @@ template <bool Throws, class Token> void exercise(Token token) {
         } else
           code = path == route::rejected ? -2 : -4;
       }
+      expect(calls == int(channel == Selected));
       expect(log.token_seen && log.calls == 1_i && log.agent == agent &&
              log.code == code);
     }
@@ -212,8 +241,12 @@ template <bool Throws, class Token> void exercise(Token token) {
 }
 
 template <class Token> void routes(Token token) {
-  exercise<false>(token);
-  exercise<true>(token);
+  exercise<delivery::value, false>(token);
+  exercise<delivery::value, true>(token);
+  exercise<delivery::error, false>(token);
+  exercise<delivery::error, true>(token);
+  exercise<delivery::stopped, false>(token);
+  exercise<delivery::stopped, true>(token);
 }
 
 } // namespace
