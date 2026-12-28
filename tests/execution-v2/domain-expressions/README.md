@@ -66,3 +66,24 @@ before the last fixed point. Both counts must agree with the public call,
 and all guards must be gone after each expression. Run
 `ctest --test-dir <consumer> -R public-long-chain-calls35 -V` to see
 both comparisons. This test remains red on the segmented evaluator.
+
+## Portable literal comparisons
+
+The separate `flow-domain-oracles.yml` workflow runs the
+[shared Boost.UT cases](shared-oracles/) against the installed package.
+Its 16 configurations cover GCC and Clang, C++23 and C++26, and the same
+four sanitizer settings. To run a cell, use the command above with
+`--oracles`, the portable profile and fresh build and results directories.
+
+Each of the 13 cases runs once as a literal control and once against the
+public API. The actual probe also evaluates the literal expression with
+the same toolchain. It records both traces in a JSON report. CTest fails
+on differences in event order, move count, copy count, result type,
+exception specification or cleanup. The 36 and 67 call cases still expose
+extra moves. The driver checks the revision 3 literal digest and retains
+the reports and JUnit output even when these comparisons fail.
+
+The three standalone programs in [repro](shared-oracles/repro/) check the
+returned move count, the number of live default arguments at start and
+the exception specification. Each has a literal control. The actual
+exception specification must also match at compile time.

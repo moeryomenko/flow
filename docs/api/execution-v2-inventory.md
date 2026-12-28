@@ -230,6 +230,9 @@ The [35-call case](../../tests/execution-v2/domain-expressions/tests/public-call
 exposes both differences. A nonthrowing move adds one transfer. With a
 potentially throwing move, only one of 33 default arguments remains alive
 when the consumer observes the chain.
+The [portable literal comparisons](../../tests/execution-v2/domain-expressions/#portable-literal-comparisons)
+also check the returned move count, the lifetime of a default argument
+at start and the exception specification independently.
 
 [Internal N5050 wording draft](n5050-domain-transform-wording.md)
 

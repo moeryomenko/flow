@@ -28,6 +28,15 @@ class EvidenceGate(unittest.TestCase):
         self.cons_file.write_text(json.dumps(self.cons))
         return ci.audit_commands(self.prod_file, self.cons_file, self.prefix,
                                  self.source, self.kit, self.producer, 'thread', 26)
+    def test_incomplete_oracle_inventory_is_rejected(self):
+        for missing in ('flow_actual_calls67', 'flow_repro_literal_lifetime'):
+            names = {'shared-literals-current'}
+            for mode in ('actual', 'literal'):
+                names.update(f'flow_{mode}_{case}' for case in ci.ORACLE_CASES)
+                names.update(f'flow_repro_{mode}_{case}' for case in ci.REDUCTIONS)
+            names.remove(missing)
+            with self.assertRaisesRegex(ValueError, missing):
+                ci.audit_oracles(names, self.root)
     def test_instrumented_installed_consumer_is_accepted(self):
         self.assertEqual(self.audit()['public_translation_units'], 2)
     def test_missing_counterexample_is_rejected(self):

@@ -13,6 +13,13 @@ import subprocess
 import sys
 
 BASE = '3f84ecd0460e8e01f2c964262f6215706f34420f'
+LITERAL_SHA256 = '6a1d67085383f635e2c7f940c9caf9f48816e86c7cf4722705a91d0de2a8336c'
+ORACLE_CASES = (
+    'identity', 'short', 'moves', 'calls33', 'calls36', 'calls67', 'immovable',
+    'const_prvalue', 'noexcept_move', 'borrow', 'default_guards', 'call_unwind',
+    'argument_unwind',
+)
+REDUCTIONS = ('move', 'lifetime', 'noexcept')
 TOOLCHAINS = (
     ('gcc', 'portable', 23), ('gcc', 'portable', 26), ('gcc', 'strict', 26),
     ('clang', 'portable', 23), ('clang', 'portable', 26), ('clang', 'clang-compat', 26),
@@ -58,13 +65,17 @@ def include_paths(args, directory):
         i += 1
     return paths
 
-def audit_commands(producer_file, consumer_file, prefix, source, kit, producer, mode, standard):
+def audit_commands(producer_file, consumer_file, prefix, source, kit, producer, mode, standard, oracles=False):
     producer_records = json.loads(producer_file.read_text())
     consumer_records = json.loads(consumer_file.read_text())
     required_sources = {'public-domains.cpp', 'public-calls35.cpp'}
+    if oracles:
+        required_sources = {'probe.cpp', *(f'{name}.cpp' for name in REDUCTIONS)}
     public_records = [r for r in consumer_records if Path(r['file']).name in required_sources]
     if not producer_records or {Path(r['file']).name for r in public_records} != required_sources:
         raise ValueError('empty producer or missing real public consumer compilation')
+    if oracles and len(public_records) != 2 * (len(ORACLE_CASES) + len(REDUCTIONS)):
+        raise ValueError('incomplete oracle compilation database')
     expected = selected_sanitizers(mode)
     for record in [*producer_records, *public_records]:
         args = arguments(record)
@@ -89,6 +100,17 @@ def audit_commands(producer_file, consumer_file, prefix, source, kit, producer, 
     return {'producer_translation_units': len(producer_records), 'public_translation_units': len(public_records),
             'sanitizers': sorted(expected), 'installed_include': str(expected_include)}
 
+def audit_oracles(names, consumer):
+    required = {'shared-literals-current'}
+    for mode in ('literal', 'actual'):
+        required.update(f'flow_{mode}_{name}' for name in ORACLE_CASES)
+        required.update(f'flow_repro_{mode}_{name}' for name in REDUCTIONS)
+    if not required.issubset(names):
+        raise ValueError('missing oracle tests: ' + ', '.join(sorted(required - names)))
+    literal = consumer / 'generated/oracles/literal.inc'
+    if hashlib.sha256(literal.read_bytes()).hexdigest() != LITERAL_SHA256:
+        raise ValueError('literal expressions differ from revision 3')
+
 class StageFailure(Exception):
     pass
 
@@ -99,6 +121,7 @@ def main():
     parser.add_argument('--results', type=Path, required=True)
     parser.add_argument('--family', choices=('gcc', 'clang'), required=True)
     parser.add_argument('--compiler', required=True)
+    parser.add_argument('--oracles', action='store_true', help='run the portable literal comparisons')
     parser.add_argument('--profile', choices=('portable', 'strict', 'clang-compat'), required=True)
     parser.add_argument('--standard', type=int, choices=(23, 26), required=True)
     parser.add_argument('--sanitizer', choices=(*SANITIZERS, 'address-undefined'), default='none')
@@ -106,7 +129,7 @@ def main():
     source, build, results = args.source.resolve(), args.build.resolve(), args.results.resolve()
     kit = Path(__file__).resolve().parents[1]
     results.mkdir(parents=True, exist_ok=True)
-    metadata = {'baseline': BASE, 'family': args.family, 'profile': args.profile,
+    metadata = {'baseline': BASE, 'oracles': args.oracles, 'family': args.family, 'profile': args.profile,
                 'standard': args.standard, 'sanitizer': args.sanitizer, 'status': 'failed',
                 'started_at': datetime.datetime.now(datetime.timezone.utc).isoformat(), 'stages': []}
     environment = dict(os.environ)
@@ -147,6 +170,8 @@ def main():
             raise StageFailure(f'{stage} failed with exit {result.returncode}')
         return log.read_text()
     try:
+        if args.oracles and args.profile != 'portable':
+            raise StageFailure('literal comparisons require portable Flow')
         if (args.family, args.profile, args.standard) not in TOOLCHAINS:
             raise StageFailure('unsupported compiler/profile/standard combination')
         if build.exists():
@@ -192,13 +217,14 @@ def main():
         if (relocated / relative).read_bytes() != (source / relative).read_bytes():
             raise StageFailure('installed evaluator differs from the candidate')
         consumer = build / 'consumer'
-        run('consumer-configure', ['cmake', '-S', kit, '-B', consumer, '-G', 'Ninja', *common,
+        project = kit / 'shared-oracles' if args.oracles else kit
+        run('consumer-configure', ['cmake', '-S', project, '-B', consumer, '-G', 'Ninja', *common,
                                   f'-DFLOW_EXECUTION_PROFILE={args.profile}', f'-DCMAKE_PREFIX_PATH={relocated}'])
         run('consumer-build', ['cmake', '--build', consumer, '--parallel', '2'])
         run('consumer-rebuild', ['cmake', '--build', consumer, '--parallel', '2'])
         current = 'compile-command-audit'
         audit = audit_commands(producer / 'compile_commands.json', consumer / 'compile_commands.json',
-                               relocated, source, kit, producer, args.sanitizer, args.standard)
+                               relocated, source, kit, producer, args.sanitizer, args.standard, args.oracles)
         (results / 'compile-command-audit.json').write_text(json.dumps(audit, indent=2) + '\n')
         inventory_log = run('test-inventory', ['ctest', '--test-dir', consumer, '--show-only=json-v1'])
         inventory = json.loads(inventory_log.split('\n', 1)[1])
@@ -206,11 +232,16 @@ def main():
         for test in inventory['tests']:
             if any(p['name'] in ('DISABLED', 'WILL_FAIL') and p['value'] for p in test['properties']):
                 raise StageFailure('disabled or inverted test')
-        if not {'public-domain-expression', 'helper-expression', 'literal-capacity',
+        if args.oracles:
+            audit_oracles(names, consumer)
+        elif not {'public-domain-expression', 'helper-expression', 'literal-capacity',
                 'generated-helper-is-current', 'literal-oracle-is-current', *LONG_TESTS}.issubset(names):
             raise StageFailure('required public/long-chain tests are missing')
         run('public-tests', ['ctest', '--test-dir', consumer, '--no-tests=error', '--output-on-failure',
                              '--verbose', '--output-junit', results / 'ctest-junit.xml'])
+        if args.oracles:
+            metadata['status'] = 'passed'
+            return 0
         current = 'trace-audit'
         for case in ('33-normal', '36-normal', '67-normal', '36-unwind'):
             def trace(which):
@@ -240,6 +271,9 @@ def main():
                         target = results / 'build-logs' / phase / name
                         target.parent.mkdir(parents=True, exist_ok=True)
                         shutil.copy2(path, target)
+            if args.oracles:
+                for path in (build / 'consumer').glob('flow_*.json'):
+                    shutil.copy2(path, results / path.name)
             temporary = build / 'consumer/Testing/Temporary'
             if temporary.exists():
                 shutil.copytree(temporary, results / 'ctest-temporary', dirs_exist_ok=True)

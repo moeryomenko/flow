@@ -1,0 +1,57 @@
+cmake_minimum_required(VERSION 4.4)
+project(FlowDomainOracles LANGUAGES CXX)
+enable_testing()
+
+find_package(flow CONFIG REQUIRED COMPONENTS execution
+  PATHS "${CMAKE_PREFIX_PATH}" NO_DEFAULT_PATH)
+find_package(Python3 REQUIRED COMPONENTS Interpreter)
+find_path(BOOST_UT_INCLUDE_DIR boost/ut.hpp HINTS "$ENV{FLOW_UT_INCLUDE}" REQUIRED)
+file(READ "${flow_FEATURE_MANIFEST}" manifest)
+string(JSON profile GET "${manifest}" execution language_profile)
+if(NOT profile STREQUAL "portable" OR NOT profile STREQUAL FLOW_EXECUTION_PROFILE)
+  message(FATAL_ERROR "The literal oracle matrix requires portable Flow")
+endif()
+
+set(generated "${CMAKE_CURRENT_BINARY_DIR}/generated/oracles/literal.inc")
+set(generator "${CMAKE_CURRENT_SOURCE_DIR}/tools/generate_literals.py")
+add_custom_command(OUTPUT "${generated}"
+  COMMAND Python3::Interpreter "${generator}" "${generated}"
+  DEPENDS "${generator}" VERBATIM)
+add_test(NAME shared-literals-current COMMAND Python3::Interpreter
+  "${generator}" "${generated}" --check)
+
+function(add_oracle target source)
+  add_executable("${target}" "${source}")
+  set_target_properties("${target}" PROPERTIES CXX_EXTENSIONS OFF CXX_SCAN_FOR_MODULES OFF)
+  target_link_libraries("${target}" PRIVATE flow::execution)
+  target_compile_options("${target}" PRIVATE
+    "$<$<CXX_COMPILER_ID:Clang,GNU>:-Wall;-Wextra;-Wpedantic>")
+  add_test(NAME "${target}" COMMAND "${target}" ${ARGN})
+  set_tests_properties("${target}" PROPERTIES TIMEOUT 60)
+endfunction()
+
+file(READ "${CMAKE_CURRENT_SOURCE_DIR}/cases.json" catalog)
+string(JSON case_count LENGTH "${catalog}")
+math(EXPR last_case "${case_count} - 1")
+foreach(index RANGE 0 ${last_case})
+  string(JSON name GET "${catalog}" ${index} name)
+  string(JSON id GET "${catalog}" ${index} id)
+  foreach(mode IN ITEMS literal actual)
+    set(target "flow_${mode}_${name}")
+    add_oracle("${target}" tests/probe.cpp "${CMAKE_CURRENT_BINARY_DIR}/${target}.json")
+    target_sources("${target}" PRIVATE "${generated}")
+    target_compile_definitions("${target}" PRIVATE "ORACLE_CASE=${id}")
+    if(mode STREQUAL "literal")
+      target_compile_definitions("${target}" PRIVATE ORACLE_LITERAL_ONLY=1)
+    endif()
+    target_include_directories("${target}" PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated" include)
+    target_include_directories("${target}" SYSTEM PRIVATE "${BOOST_UT_INCLUDE_DIR}")
+  endforeach()
+endforeach()
+
+foreach(name IN ITEMS move lifetime noexcept)
+  add_oracle("flow_repro_literal_${name}" "repro/${name}.cpp")
+  target_compile_definitions("flow_repro_literal_${name}" PRIVATE REPRO_LITERAL_ONLY=1)
+  add_oracle("flow_repro_actual_${name}" "repro/${name}.cpp")
+endforeach()
+target_compile_definitions(flow_repro_actual_noexcept PRIVATE REPRO_REQUIRE_CONFORMANCE=1)
