@@ -169,21 +169,57 @@ environment throughout. A repeated domain, source type, and source category
 within one phase makes the chain unavailable. Terminating chains have no
 library step limit.
 
-Completion invokes the start continuation while completion temporaries
-are still alive. The evaluator distinguishes a prvalue from an xvalue
-when selecting customizations. The following limits apply to P14/P15.
+Evaluation uses the discovered calls from both phases, including both
+fixed points. One block nests up to 32 real calls in a single expression.
+It constructs the first block's domains directly in their postfix
+expressions, outermost first. This also keeps temporaries created by
+default arguments of domain constructors alive. Within the block a class
+prvalue directly initializes a by-value parameter, including a const or
+immovable intermediate. A reference keeps its category. Exception
+specifications include destruction and construction as well as invocation.
 
-| Input to the next step | Evaluation and limits |
-| --- | --- |
-| Lvalue or xvalue | Forward the reference. A by-value parameter can copy or move from the original object. |
-| Class prvalue | Directly initialize a by-value parameter when forwarding would reject the call or change a nonthrowing call to a potentially throwing one. This includes immovable non-sender intermediates. |
-| Single ordinary by-value member or static function taking the tag by value and environment by const reference | Direct initialization also elides observable nonthrowing moves, even when the member can throw. |
-| Other overloads and templates | The final pair of customizations before a forwarding step or the end of the chain share one full-expression. Earlier steps can retain a forwarding reference to protect borrows through start. Three consecutive templated by-value consumers can still introduce one move. |
-| Domain and parameter lifetimes | Stored domains are constructed outermost first and destroyed in reverse order. An explicit object parameter requiring a domain prvalue can defer construction until the call. Overloaded explicit object parameters can still move a stored domain. A by-value parameter at an earlier step can be destroyed before the final pair runs. |
+For longer chains the evaluator repeats the same operation. It prefers a
+reference boundary, then the last usable forwarding boundary. The outer
+call runs before the forwarding argument is destroyed. Nontrivial outer
+domains are stored in advance where possible. An explicit object parameter
+that needs a prvalue can defer its domain construction. Overloaded explicit
+object calls can still move a stored domain. A constructor default
+argument of a stored domain can expire before its transformation.
 
-`flow.execution.domains` compares the nested expression, exception
-specification, reference categories, connection, and lifetime across
-phases. `flow.execution.domain-transform` exercises chains up to 64 steps.
+**Open differences from the literal expression**
+
+* Forwarding a class prvalue as an xvalue can add a move. In the installed
+  consumer, 36 and 67 calls each introduce one move on GCC and Clang.
+* If forwarding would reject every possible split or make a nonthrowing
+  call potentially throwing, the inner block returns a prvalue. This keeps
+  direct initialization but ends a full-expression. Parameters or hidden
+  default arguments in that block can expire before the next block.
+  A view into one of them can dangle. Do not rely on such a borrow.
+
+For example, consider an immovable `stage<I>` and the following two
+expressions. Each call to `make` takes a defaulted `const guard& = {}`.
+The guard counts live instances. The consumer reads the counter.
+
+```cpp
+observe(make());                   // The guard is alive during observe.
+observe([] { return make(); }()); // The guard has already been destroyed.
+```
+
+A forwarding reference instead materializes the stage and requires a
+deleted move when passed by value. Neither an ordinary function return
+nor a forwarding frame can reproduce both properties here. A C++23 fold
+expands operators, whereas these customizations are arbitrary named
+member calls. This counterexample rules out the tested decompositions.
+It does not establish impossibility for every portable implementation.
+
+`flow.execution.domains` checks domain-owned borrows, const immovable
+results, constructor and function default arguments, exception behavior
+and receiver teardown. `flow.execution.domain-transform` covers discovery,
+diagnostics and chain lengths up to 64 steps. The separate
+[installed expression suite](../../tests/execution-v2/domain-expressions/)
+compares full event traces against literal calls compiled with the same
+compiler and flags. The two open move differences fail that suite.
+
 [Internal N5050 wording draft](n5050-domain-transform-wording.md)
 
 The following table and counts record the diagnostic repair through

@@ -13,8 +13,9 @@ Flow supplies its own sender and receiver types.
 ## Open boundaries
 
 - P14/P15 check domain transformation viability and direct initialization.
-  Three consecutive templated by-value calls can still introduce a move.
-  Destruction of an earlier parameter can precede the last two calls.
+  Chains continue past 32 calls. Across expression boundaries a prvalue
+  can incur a move and a parameter or default argument can expire early.
+  A borrow into an expired object is unsafe.
   See [the diagnostic boundary](https://github.com/moeryomenko/flow/blob/main/docs/api/execution-v2-inventory.md#domain-transformation-diagnostic-boundary).
 - Automatic awaiter discovery can disagree with native overload resolution.
   With mixed overloads, expose a direct awaiter through an explicit

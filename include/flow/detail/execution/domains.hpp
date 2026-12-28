@@ -3,6 +3,7 @@
 #include <flow/detail/execution/scheduler.hpp>
 
 #include <concepts>
+#include <cstddef>
 #include <type_traits>
 #include <utility>
 
@@ -145,10 +146,11 @@ using start_domain_t =
 
 template <class Result> struct transform_terminal {
   using type = Result;
-  static constexpr bool direct_input = false;
-  static constexpr bool ends_expression = true;
-  struct domains {};
+  static constexpr std::size_t count = 0;
+  static constexpr bool is_nothrow() { return true; }
 };
+
+template <class Step> struct transform_expression;
 
 // Completion and start share a continuation so a temporary from a completion
 // step remains alive while the start phase consumes its result.
@@ -210,147 +212,233 @@ struct transformation<Tag, Domain, S, E, History> {
   using type = typename continuation::type;
   static constexpr bool valid = true;
 
-private:
-  using selected_domain = selected_transform_domain_t<Tag, Domain, S, E>;
-  static constexpr bool terminal =
-      std::same_as<Tag, start_t> && transform_fixed_point<S, next>;
+  using input = S;
+  using tag = Tag;
+  using domain = selected_transform_domain_t<Tag, Domain, S, E>;
+  static constexpr std::size_t count = 1 + continuation::count;
 
-  static constexpr bool step_nothrow =
-      noexcept(selected_domain().transform_sender(Tag(), transform_input<S>(),
-                                                  std::declval<const E &>()));
+  static constexpr bool step_nothrow = noexcept(domain().transform_sender(
+      Tag(), transform_input<S>(), std::declval<const E &>()));
 
-  template <class D, class Arg> static consteval bool preserves_step() {
+  static consteval bool is_nothrow() {
+    return step_nothrow && continuation::is_nothrow();
+  }
+
+  template <class D, class Arg> static consteval bool preserves_call() {
     return requires(const E &env) {
-      transform_input<D>().transform_sender(Tag(), transform_input<Arg>(), env);
+      {
+        transform_input<D>().transform_sender(Tag(), transform_input<Arg>(),
+                                              env)
+      } -> std::same_as<next>;
       requires(!step_nothrow || noexcept(transform_input<D>().transform_sender(
                                     Tag(), transform_input<Arg>(), env)));
     };
   }
 
-  // The last two calls before a forwarding frame share a full-expression.
-  // It lasts through every use of a borrow from either input. Otherwise keep
-  // the input alive in its own frame unless elision is required or the
-  // consumer is known to take the input by value.
-  static consteval bool use_direct_input() {
-    if constexpr (std::is_reference_v<S> ||
-                  uses_default_transform<selected_domain>) {
-      return false;
-    } else if constexpr (nested || !preserves_step<selected_domain, S &&>()) {
-      return true;
-    } else if constexpr (requires { &selected_domain::transform_sender; }) {
-      using fn = decltype(&selected_domain::transform_sender);
-
-      using value = std::remove_cv_t<S>;
-
-      return std::is_convertible_v<fn, next (selected_domain::*)(
-                                           Tag, value, const E &) const> ||
-             std::is_convertible_v<fn, next (selected_domain::*)(Tag, value,
-                                                                 const E &)> ||
-             std::is_convertible_v<fn, next (*)(Tag, value, const E &)>;
-    }
-
-    return false;
-  }
-
-  // Calling a member with a stored domain normally just binds an
-  // implicit object reference. An explicit object parameter passed by
-  // value may require the original prvalue instead.
-  template <class R, class... Args>
-  static void by_value_object(R (*)(selected_domain, Args...));
-
-  static constexpr bool nested =
-      !continuation::direct_input || continuation::ends_expression;
-
-  // With no construction or destruction effects the nested expression
-  // can also keep a domain prvalue for overloaded explicit object calls.
-  static constexpr bool direct_domain =
-      (nested && std::is_trivially_default_constructible_v<selected_domain> &&
-       std::is_trivially_destructible_v<selected_domain>) ||
-      !preserves_step<selected_domain &&, S>() || requires {
-        &selected_domain::transform_sender;
-        by_value_object(&selected_domain::transform_sender);
-      };
-
-public:
-  struct domains {
-    // The outermost postfix expression is sequenced first. Keeping its
-    // domain first also delays its destruction until after inner domains.
-    typename continuation::domains outer;
-    using storage = std::conditional_t<direct_domain, std::type_identity<void>,
-                                       selected_domain>;
-    storage current = storage();
-
-    constexpr decltype(auto) get() noexcept(step_nothrow) {
-      if constexpr (direct_domain) {
-        return selected_domain();
-      } else {
-        return std::move(current);
-      }
-    }
-  };
-
-  using tag = Tag;
-  static constexpr bool ends_expression = !continuation::direct_input;
-  static constexpr bool direct_input = use_direct_input();
-
-  static consteval bool is_nothrow() {
-    if constexpr (terminal) {
-      return step_nothrow;
-    } else {
-      return step_nothrow && continuation::is_nothrow();
-    }
-  }
-
-  template <class Produce>
-  static constexpr auto evaluate(Produce produce, const E &environment,
-                                 domains &stack) noexcept(noexcept(produce()) &&
-                                                          is_nothrow())
-      -> type {
-    if constexpr (terminal) {
-      return stack.get().transform_sender(Tag(), produce(), environment);
-    } else if constexpr (!continuation::direct_input) {
-      return continuation::forward(
-          stack.get().transform_sender(Tag(), produce(), environment),
-          environment, stack.outer);
-    } else if constexpr (continuation::ends_expression) {
-      // Nest adjacent consumers so the first parameter survives the
-      // second call, including during unwinding.
-      using tail = typename continuation::continuation;
-
-      using outer_tag = typename continuation::tag;
-      if constexpr (std::same_as<tail, transform_terminal<type>>) {
-        return stack.outer.get().transform_sender(
-            outer_tag(),
-            stack.get().transform_sender(Tag(), produce(), environment),
-            environment);
-      } else {
-        return tail::forward(
-            stack.outer.get().transform_sender(
-                outer_tag(),
-                stack.get().transform_sender(Tag(), produce(), environment),
-                environment),
-            environment, stack.outer.outer);
-      }
-    } else {
-      return continuation::evaluate(
-          [&]() noexcept(step_nothrow && noexcept(produce())) -> next {
-            return stack.get().transform_sender(Tag(), produce(), environment);
-          },
-          environment, stack.outer);
-    }
-  }
-
-  static constexpr auto forward(S &&source, const E &environment,
-                                domains &stack) noexcept(is_nothrow()) -> type {
-    return evaluate([&]() noexcept -> S && { return std::forward<S>(source); },
-                    environment, stack);
-  }
-
   static constexpr auto call(S &&source,
                              const E &environment) noexcept(is_nothrow())
       -> type {
-    domains stack;
-    return transformation::forward(std::forward<S>(source), environment, stack);
+    return transform_expression<transformation>::call(std::forward<S>(source),
+                                                      environment);
+  }
+};
+
+// Split only when a chain needs another expression. Prefer a reference
+// edge: a forwarding frame then preserves both category and lifetime.
+// A prvalue edge is usable only if forwarding preserves viability and
+// the exception specification. Never infer the overload from its address.
+template <class Step, std::size_t Remaining>
+consteval std::size_t transform_boundary() {
+  using outer = typename Step::continuation;
+
+  using value = typename Step::next;
+  if constexpr (std::is_reference_v<value>) {
+    return 1;
+  } else {
+    if constexpr (Remaining > 1) {
+      constexpr auto later = transform_boundary<outer, Remaining - 1>();
+      if constexpr (later != 0)
+        return 1 + later;
+    }
+    if constexpr (outer::template preserves_call<typename outer::domain,
+                                                 value &&>())
+      return 1;
+
+    return 0;
+  }
+}
+
+template <class Step, std::size_t Direct> struct transform_stack {
+  using step = Step;
+  using domain = typename Step::domain;
+  using tag = typename Step::tag;
+  using input = typename Step::input;
+
+  // Domains outside the first expression must already exist when its
+  // innermost call runs. Keep them in reverse evaluation order.
+  // Only test an unambiguous member. Converting an overload set to a
+  // function pointer would say nothing about the actual selected overload.
+  template <class R, class... Args>
+  static void by_value_object(R (*)(domain, Args...));
+
+  static constexpr bool first = Direct != 0;
+  static constexpr bool direct =
+      first ||
+      (std::is_trivially_default_constructible_v<domain> &&
+       std::is_trivially_destructible_v<domain>) ||
+      !Step::template preserves_call<domain &&, input>() || requires {
+        &domain::transform_sender;
+        by_value_object(&domain::transform_sender);
+      };
+
+  transform_stack<typename Step::continuation, Direct == 0 ? 0 : Direct - 1>
+      outer;
+  using storage = std::conditional_t<direct, std::type_identity<void>, domain>;
+  storage current = storage();
+
+  constexpr decltype(auto) get() noexcept(Step::step_nothrow) {
+    if constexpr (direct)
+      return domain();
+    else
+      return std::move(current);
+  }
+
+  static constexpr tag phase() noexcept { return tag(); }
+};
+
+template <class Result, std::size_t Direct>
+struct transform_stack<transform_terminal<Result>, Direct> {};
+
+template <std::size_t I, class Stack>
+constexpr auto &transform_at(Stack &stack) noexcept {
+  if constexpr (I == 0)
+    return stack;
+  else
+    return transform_at<I - 1>(stack.outer);
+}
+
+template <class Step> struct transform_expression {
+  using result = typename Step::type;
+  static constexpr std::size_t size = [] {
+    if constexpr (Step::count <= 32) {
+      return Step::count;
+    } else {
+      constexpr auto boundary = transform_boundary<Step, 32>();
+      return boundary == 0 ? std::size_t{32} : boundary;
+    }
+  }();
+
+  template <class S, class E>
+  static constexpr auto call(S &&source,
+                             const E &env) noexcept(Step::is_nothrow())
+      -> result {
+    transform_stack<Step, size> stack;
+
+    return evaluate([&]() noexcept -> S && { return std::forward<S>(source); },
+                    env, stack);
+  }
+
+  // Pad on the source side with the producer itself, never a materialized
+  // result. Only the innermost real call consumes the producer's prvalue.
+  template <bool Last> struct prefix {
+    using domain = prefix;
+    constexpr prefix get() const noexcept { return {}; }
+    static constexpr int phase() noexcept { return 0; }
+
+    template <class Produce, class E>
+    constexpr decltype(auto) transform_sender(int, Produce &produce,
+                                              const E &) const {
+      if constexpr (Last)
+        return produce();
+      else
+        return (produce);
+    }
+  };
+
+  template <std::size_t I, class Stack>
+  static constexpr decltype(auto) slot(Stack &stack) noexcept {
+    if constexpr (I >= size)
+      return prefix<I == size>{};
+    else
+      return transform_at<size - 1 - I>(stack);
+  }
+
+  template <class Produce, class E, class Stack>
+  static constexpr auto evaluate(Produce produce, const E &env, Stack &stack)
+      -> result {
+    // Each expansion is a single nested expression. A function around
+    // even one of these calls would retire its own argument temporaries.
+#define FLOW_DETAIL_CALL(I, X)                                                 \
+  FLOW_DETAIL_DOMAIN(I).transform_sender(slot<I>(stack).phase(), X, env)
+#define FLOW_DETAIL_PAIR(I, X) FLOW_DETAIL_CALL(I, FLOW_DETAIL_CALL(I + 1, X))
+#define FLOW_DETAIL_FOUR(I, X) FLOW_DETAIL_PAIR(I, FLOW_DETAIL_PAIR(I + 2, X))
+#define FLOW_DETAIL_EIGHT(I, X) FLOW_DETAIL_FOUR(I, FLOW_DETAIL_FOUR(I + 4, X))
+#define FLOW_DETAIL_SIXTEEN(I, X)                                              \
+  FLOW_DETAIL_EIGHT(I, FLOW_DETAIL_EIGHT(I + 8, X))
+#define FLOW_DETAIL_BLOCK                                                      \
+  FLOW_DETAIL_SIXTEEN(0, FLOW_DETAIL_SIXTEEN(16, FLOW_DETAIL_CALL(32, produce)))
+
+    // A producer is needed only when there is no viable forwarding edge.
+    // It preserves direct initialization but ends its own full-expression.
+#define FLOW_DETAIL_CONTINUE                                                   \
+  auto &rest = transform_at<size>(stack);                                       \
+  using outer = typename std::remove_reference_t<decltype(rest)>::step;         \
+  using tail = transform_expression<outer>;                                    \
+  using value = typename outer::input;                                         \
+  if constexpr (outer::template preserves_call<typename outer::domain,         \
+                                                value &&>()) {                 \
+    return tail::forward(FLOW_DETAIL_BLOCK, env, rest);                         \
+  } else {                                                                     \
+    return tail::evaluate([&]() -> value { return FLOW_DETAIL_BLOCK; },         \
+                          env, rest);                                          \
+  }
+
+    if constexpr (Stack::first) {
+      // Construct in the postfix expression itself. A helper returning
+      // domain() ends the lifetime of constructor default arguments.
+#define FLOW_DETAIL_DOMAIN(I)                                                  \
+  typename std::remove_cvref_t<decltype(slot<I>(stack))>::domain()
+      if constexpr (Step::count != size) {
+        FLOW_DETAIL_CONTINUE
+      } else if constexpr (size == 1)
+        return FLOW_DETAIL_CALL(0, produce());
+      else if constexpr (size == 2)
+        return FLOW_DETAIL_PAIR(0, produce());
+      else if constexpr (size <= 4)
+        return FLOW_DETAIL_FOUR(0, FLOW_DETAIL_CALL(4, produce));
+      else if constexpr (size <= 8)
+        return FLOW_DETAIL_EIGHT(0, FLOW_DETAIL_CALL(8, produce));
+      else if constexpr (size <= 16)
+        return FLOW_DETAIL_SIXTEEN(0, FLOW_DETAIL_CALL(16, produce));
+      else
+        return FLOW_DETAIL_BLOCK;
+#undef FLOW_DETAIL_DOMAIN
+    } else {
+#define FLOW_DETAIL_DOMAIN(I) slot<I>(stack).get()
+      if constexpr (Step::count == size)
+        return FLOW_DETAIL_BLOCK;
+      else {
+        FLOW_DETAIL_CONTINUE
+      }
+#undef FLOW_DETAIL_DOMAIN
+    }
+#undef FLOW_DETAIL_CONTINUE
+#undef FLOW_DETAIL_BLOCK
+#undef FLOW_DETAIL_SIXTEEN
+#undef FLOW_DETAIL_EIGHT
+#undef FLOW_DETAIL_FOUR
+#undef FLOW_DETAIL_PAIR
+#undef FLOW_DETAIL_CALL
+  }
+
+  template <class E, class Stack>
+  static constexpr auto forward(typename Step::input &&source, const E &env,
+                                Stack &stack) -> result {
+    return evaluate(
+        [&]() noexcept -> typename Step::input && {
+          return std::forward<typename Step::input>(source);
+        },
+        env, stack);
   }
 };
 

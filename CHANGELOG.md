@@ -2,11 +2,11 @@
 
 ## Unreleased
 
-- Preserve direct initialization of intermediate prvalues in domain
-  transformations, including adjacent overloaded and templated consumers.
-  Construct stored domains in the order of the nested calls, starting
-  with the outermost domain. Longer chains can still differ in parameter
-  lifetime and move count.
+- Evaluate groups of domain transformations as nested calls. This preserves
+  direct initialization and temporary lifetimes for overloaded and templated
+  consumers within one expression. Longer chains still run, but a boundary
+  between expressions can introduce a move or shorten an argument lifetime.
+  See the [remaining differences](docs/api/execution-v2-inventory.md#domain-transformation-diagnostic-boundary).
 
 - Add `flow::execution::get_scheduler_allocator`. Tasks keep an exact
   start scheduler match and consult the receiver environment for an

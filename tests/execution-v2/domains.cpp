@@ -552,6 +552,88 @@ auto lifetime_events(bool literal, int fail) {
   return lifetime_trace::events;
 }
 
+// A constructor default argument is part of the caller's full-expression.
+// Observe its lifetime independently of the borrowed object.
+struct argument_guard {
+  static inline thread_local int live = 0;
+  argument_guard() noexcept { ++live; }
+  ~argument_guard() { --live; }
+};
+
+struct guarded_domain;
+
+template <int I> struct guarded_item {
+  guarded_item() = default;
+  guarded_item(guarded_item &&) = delete;
+  domain_attributes<guarded_domain> get_env() const noexcept { return {}; }
+};
+
+using guarded_source = domain_transform_test::source<guarded_domain>;
+
+struct guarded_domain {
+  guarded_domain(const argument_guard & = {}) noexcept {}
+  guarded_domain(guarded_domain &&) = delete;
+
+  guarded_item<0> owned;
+
+  static const guarded_item<3> transform_sender(ex::set_value_t,
+                                                const guarded_source &,
+                                                const auto &) noexcept {
+    return {};
+  }
+
+  template <int I>
+    requires(I > 0)
+  const guarded_item<I - 1>
+  transform_sender(ex::set_value_t, guarded_item<I>, const auto &,
+                   const argument_guard & = {}) const noexcept {
+    return {};
+  }
+
+  const guarded_item<0> &transform_sender(ex::set_value_t, guarded_item<0> &&,
+                                          const auto &) const = delete;
+
+  const guarded_item<0> &transform_sender(ex::set_value_t,
+                                          const guarded_item<0> &&,
+                                          const auto &) const noexcept {
+    return owned;
+  }
+
+  int transform_sender(ex::start_t, const guarded_item<0> &,
+                       const auto &) const noexcept {
+    return argument_guard::live;
+  }
+
+  int transform_sender(ex::start_t, int result, const auto &) const noexcept {
+    return result;
+  }
+};
+
+using guarded_env = domain_transform_test::start_env<guarded_domain>;
+
+int literal_guards(const guarded_env &env) noexcept {
+  return guarded_domain().transform_sender(
+      ex::start_t{},
+      guarded_domain().transform_sender(
+          ex::start_t{},
+          guarded_domain().transform_sender(
+              ex::set_value_t{},
+              guarded_domain().transform_sender(
+                  ex::set_value_t{},
+                  guarded_domain().transform_sender(
+                      ex::set_value_t{},
+                      guarded_domain().transform_sender(
+                          ex::set_value_t{},
+                          guarded_domain().transform_sender(
+                              ex::set_value_t{}, guarded_source{}, env),
+                          env),
+                      env),
+                  env),
+              env),
+          env),
+      env);
+}
+
 struct owner_domain;
 struct owner {
   explicit owner(int &live) noexcept : live(live) { ++live; }
@@ -931,6 +1013,35 @@ int main() {
     expect(eq(value, 42));
   };
 
+  "connected receiver is released with the operation"_test = [] {
+    struct counted_receiver : observer {
+      int *owners;
+      counted_receiver(observer destination, int &live) noexcept
+          : observer(destination), owners(&live) {
+        ++*owners;
+      }
+      counted_receiver(counted_receiver &&other) noexcept
+          : observer(other), owners(std::exchange(other.owners, nullptr)) {}
+      ~counted_receiver() {
+        if (owners)
+          --*owners;
+      }
+    };
+    trace events;
+    tracked item(&events);
+    int value = 0;
+    int live = 0;
+    {
+      auto operation =
+          ex::connect(by_value{item}, counted_receiver({events, value}, live));
+      expect(eq(live, 1));
+      ex::start(operation);
+      expect(eq(value, 42));
+    }
+    expect(eq(live, 0));
+    expect(events.observed == std::array{3, 4, 5, 0, 0});
+  };
+
   "a potentially throwing consumer elides a nonthrowing move"_test = [] {
     trace events;
     argument<false> item(&events);
@@ -947,6 +1058,17 @@ int main() {
       expect(eq(expected[0], 1));
       expect(actual == expected);
     }
+  };
+
+  "constructor and call arguments survive a domain-owned borrow"_test = [] {
+    guarded_env env;
+    static_assert(noexcept(ex::transform_sender(guarded_source{}, env)));
+    const auto expected = literal_guards(env);
+    expect(eq(expected, 10));
+    expect(eq(argument_guard::live, 0));
+    const auto observed = ex::transform_sender(guarded_source{}, env);
+    expect(eq(observed, expected));
+    expect(eq(argument_guard::live, 0));
   };
 
   "an explicit object argument is initialized directly"_test = [] {
