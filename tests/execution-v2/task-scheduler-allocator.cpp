@@ -207,6 +207,187 @@ void arm(std::unique_ptr<Operation> &op, result &out) {
   };
 }
 
+using storage_allocator = allocator<std::byte>;
+
+struct invalid_allocator_env {
+  int query(ex::get_scheduler_allocator_t) const noexcept;
+  storage_allocator query(ex::get_allocator_t) const noexcept;
+};
+
+struct throwing_allocator_env {
+  storage_allocator query(ex::get_scheduler_allocator_t) const;
+  storage_allocator query(ex::get_allocator_t) const noexcept;
+};
+
+struct invalid_fallback_env {
+  int query(ex::get_allocator_t) const noexcept;
+};
+
+struct mutable_allocator_env {
+  storage_allocator query(ex::get_scheduler_allocator_t) & noexcept;
+};
+
+template <class E>
+concept has_scheduler_allocator =
+    requires(E &&ev) { ex::get_scheduler_allocator(std::forward<E>(ev)); };
+
+static_assert(ex::forwarding_query(ex::get_scheduler_allocator));
+static_assert(!has_scheduler_allocator<ex::env<>>);
+static_assert(!has_scheduler_allocator<invalid_allocator_env>);
+static_assert(!has_scheduler_allocator<invalid_fallback_env>);
+static_assert(!has_scheduler_allocator<throwing_allocator_env>);
+static_assert(!has_scheduler_allocator<mutable_allocator_env &>);
+
+using dedicated = ex::prop<ex::get_scheduler_allocator_t, storage_allocator>;
+using ordinary = ex::prop<ex::get_allocator_t, storage_allocator>;
+static_assert(!std::invocable<ex::get_allocator_t, dedicated>);
+static_assert(std::is_nothrow_invocable_v<ex::get_scheduler_allocator_t,
+                                          const dedicated &>);
+static_assert(std::same_as<
+              decltype(ex::get_scheduler_allocator(std::declval<dedicated>())),
+              const storage_allocator &>);
+static_assert(std::same_as<
+              decltype(ex::get_scheduler_allocator(std::declval<ordinary &>())),
+              const storage_allocator &>);
+
+template <class E> struct task_receiver {
+  using receiver_concept = ex::receiver_tag;
+  receiver<ex::never_stop_token> target;
+  E environment;
+
+  const E &get_env() const noexcept { return environment; }
+  void set_value() && noexcept { std::move(target).set_value(); }
+  void set_stopped() && noexcept { std::move(target).set_stopped(); }
+  void set_error(std::exception_ptr error) && noexcept {
+    std::move(target).set_error(std::move(error));
+  }
+};
+
+template <class Task, class E>
+void run_task(Task work, E environment, disposition expected) {
+  result out;
+  using Operation = ex::connect_result_t<Task, task_receiver<E>>;
+  auto op = std::make_unique<Operation>(ex::detail::emplace_operation{[&] {
+    return ex::connect(std::move(work),
+                       task_receiver<E>{{&out, {}}, std::move(environment)});
+  }});
+
+  arm(op, out);
+  ex::start(*op);
+  require(!op && out.calls == 1 && out.channel == expected,
+          "task failed to retire synchronously");
+}
+
+enum class choice : unsigned char { both, scheduler, alloc, empty, none };
+
+template <choice First> struct selectable : ex::inline_scheduler {
+  static inline std::array<unsigned, 4> calls{};
+
+  selectable(ex::inline_scheduler, storage_allocator)
+    requires(First == choice::both)
+  {
+    ++calls[0];
+  }
+
+  explicit selectable(ex::inline_scheduler)
+    requires(First <= choice::scheduler)
+  {
+    ++calls[1];
+  }
+
+  explicit selectable(storage_allocator)
+    requires(First <= choice::alloc)
+  {
+    ++calls[2];
+  }
+
+  selectable()
+    requires(First <= choice::empty)
+  {
+    ++calls[3];
+  }
+};
+
+template <choice First> struct task_options {
+  using start_scheduler_type = selectable<First>;
+};
+
+template <choice First> ex::task<void, task_options<First>> selected_task() {
+  co_return;
+}
+
+template <class Task, class E>
+concept task_connects = requires(Task &&t, task_receiver<E> r) {
+  ex::connect(std::move(t), std::move(r));
+};
+
+static_assert(
+    !task_connects<decltype(selected_task<choice::none>()), ex::env<>>);
+static_assert(!task_connects<decltype(selected_task<choice::both>()),
+                             invalid_allocator_env>);
+static_assert(!task_connects<decltype(selected_task<choice::both>()),
+                             invalid_fallback_env>);
+static_assert(
+    task_connects<decltype(selected_task<choice::alloc>()), ordinary>);
+
+template <choice First> void check_constructor() {
+  arena a;
+  auto &calls = selectable<First>::calls;
+  calls = {};
+
+  run_task(
+      selected_task<First>(),
+      ex::env{ex::prop{ex::get_start_scheduler, ex::inline_scheduler{}},
+              dedicated{ex::get_scheduler_allocator, storage_allocator{a}}},
+      disposition::value);
+
+  std::array<unsigned, 4> expected{};
+  expected[static_cast<std::size_t>(First)] = 1;
+  require(calls == expected, "wrong task scheduler constructor");
+}
+
+struct exact_environment {
+  selectable<choice::both> scheduler;
+  const auto &query(ex::get_start_scheduler_t) const noexcept {
+    return scheduler;
+  }
+
+  template <class T = void>
+  auto query(ex::get_scheduler_allocator_t) const noexcept {
+    static_assert(!std::same_as<T, void>, "unreachable allocator query");
+  }
+};
+
+ex::task<> erased_task() {
+  const auto stop = co_await ex::read_env(ex::get_stop_token);
+  if (stop.stop_requested())
+    co_await ex::just_stopped();
+}
+
+void receiver_allocator(bool cancelled) {
+  arena general, special;
+  ex::inplace_stop_source source;
+  if (cancelled)
+    source.request_stop();
+
+  auto ev = ex::env{ex::prop{ex::get_start_scheduler, ex::inline_scheduler{}},
+                    ex::prop{ex::get_stop_token, source.get_token()},
+                    ordinary{ex::get_allocator, storage_allocator{general}}};
+
+  run_task(erased_task(),
+           ex::env{ev, dedicated{ex::get_scheduler_allocator,
+                                 storage_allocator{special}}},
+           cancelled ? disposition::stopped : disposition::value);
+  require(general.attempts == 0 && special.allocations > 0 &&
+              special.allocations == special.frees,
+          "scheduler allocator selection or lifetime");
+
+  run_task(erased_task(), ev,
+           cancelled ? disposition::stopped : disposition::value);
+  require(general.allocations > 0 && general.allocations == general.frees,
+          "ordinary allocator fallback or lifetime");
+}
+
 template <class Token>
 void inline_case(const ex::task_scheduler &s, arena &a, const Token &token,
                  unsigned allocations, disposition expected) {
@@ -727,6 +908,31 @@ void bulk_failures() {
 
 int main() {
   using namespace boost::ut;
+
+  "task_scheduler_construction"_test = [] {
+    check_constructor<choice::both>();
+    check_constructor<choice::scheduler>();
+    check_constructor<choice::alloc>();
+    check_constructor<choice::empty>();
+
+    arena a;
+    selectable<choice::alloc>::calls = {};
+    run_task(selected_task<choice::alloc>(),
+             ordinary{ex::get_allocator, storage_allocator{a}},
+             disposition::value);
+    expect(selectable<choice::alloc>::calls == std::array{0u, 0u, 1u, 0u});
+
+    exact_environment ev{};
+    auto &calls = selectable<choice::both>::calls;
+    calls = {};
+    run_task(selected_task<choice::both>(), ev, disposition::value);
+    expect(calls == std::array<unsigned, 4>{});
+  };
+
+  "task_receiver_allocator"_test = [] {
+    receiver_allocator(false);
+    receiver_allocator(true);
+  };
 
   "allocation_and_failure"_test = [] { allocation_and_failure(); };
 

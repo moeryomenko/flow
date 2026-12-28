@@ -361,6 +361,36 @@ public:
 private:
   using Handle = std::coroutine_handle<promise_type>;
 
+  // [task.state] gives an exact scheduler match priority over conversion.
+  // A void result makes connect unavailable when no initializer is valid.
+  template <class E>
+  static decltype(auto)
+  init_scheduler(std::optional<start_scheduler_type> &slot, const E &ev) {
+    using S = start_scheduler_type;
+    if constexpr (requires {
+                    requires std::same_as<
+                        S,
+                        std::remove_cvref_t<decltype(get_start_scheduler(ev))>>;
+                  }) {
+      return slot.emplace(get_start_scheduler(ev));
+    } else if constexpr (detail::scheduler_allocator_query<E> ||
+                         (!detail::has_query<E, get_scheduler_allocator_t> &&
+                          !detail::has_query<E, get_allocator_t>)) {
+      if constexpr (requires {
+                      S(get_start_scheduler(ev), get_scheduler_allocator(ev));
+                    }) {
+        return slot.emplace(get_start_scheduler(ev),
+                            get_scheduler_allocator(ev));
+      } else if constexpr (requires { S(get_start_scheduler(ev)); }) {
+        return slot.emplace(get_start_scheduler(ev));
+      } else if constexpr (requires { S(get_scheduler_allocator(ev)); }) {
+        return slot.emplace(get_scheduler_allocator(ev));
+      } else if constexpr (requires { S(); }) {
+        return slot.emplace();
+      }
+    }
+  }
+
   template <class R> class operation : private state_base {
     using ReceiverEnvironment = env_of_t<R>;
     using Own = typename detail::task_own_environment<Environment, R>::type;
@@ -468,16 +498,7 @@ private:
     }
 
     void start() & noexcept {
-      if constexpr (requires {
-                      start_scheduler_type(
-                          get_start_scheduler(execution::get_env(receiver_)));
-                    }) {
-        this->scheduler.emplace(
-            get_start_scheduler(execution::get_env(receiver_)));
-      } else {
-        this->scheduler.emplace();
-      }
-
+      init_scheduler(this->scheduler, execution::get_env(receiver_));
       handle_.promise().state_ = this;
       handle_.resume();
     }
@@ -517,7 +538,12 @@ public:
   }
 
   template <receiver R>
-    requires detail::task_stop_environment<stop_source_type, env_of_t<R>>
+    requires detail::task_stop_environment<stop_source_type, env_of_t<R>> &&
+             requires(std::optional<start_scheduler_type> &slot, const R &r) {
+               {
+                 init_scheduler(slot, execution::get_env(r))
+               } -> std::same_as<start_scheduler_type &>;
+             }
   auto connect(R &&receiver) && {
     return operation<std::remove_cvref_t<R>>(handle_,
                                              std::forward<R>(receiver));

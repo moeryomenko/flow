@@ -38,6 +38,7 @@ int main() {
   auto scheduler_env = ex::prop{ex::get_scheduler, scheduler};
   if (ex::get_memory_resource(attributes) != selected ||
       ex::get_allocator(attributes).handle() != selected ||
+      ex::get_scheduler_allocator(attributes).handle() != selected ||
       ex::get_completion_scheduler<ex::set_value_t>(
           attributes, scheduler_env) != scheduler) {
     return 2;

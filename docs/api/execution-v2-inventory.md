@@ -7,6 +7,11 @@ DIS. The source pin is `8ab1a9b574d97fea3809a2885c7f41f5d60b93f6`
 the original clause checks. Test names and open requirements below describe
 the migration evidence. [Pinned source](https://github.com/cplusplus/draft/blob/8ab1a9b574d97fea3809a2885c7f41f5d60b93f6/source/exec.tex) · [Editors’ report](https://www.open-std.org/jtc1/sc22/wg21/docs/papers/2026/n5051.html)
 
+For scheduler allocator selection, the additional baseline is
+[P4453R1 §2](https://www.open-std.org/jtc1/sc22/wg21/docs/papers/2026/p4453r1.html),
+adopted for the second C++26 DIS by
+[N5071 LWG Poll 1](https://www.open-std.org/jtc1/sc22/wg21/docs/papers/2026/n5071.html).
+
 - Standard execution, environment and stop vocabulary uses `flow::execution`.
 - Both `std::this_thread` wait CPOs map to `flow::execution`.
 - Standard execution policies and policy traits are imported by identity.
@@ -20,6 +25,7 @@ the migration evidence. [Pinned source](https://github.com/cplusplus/draft/blob/
 | execpol.seq / par / parunseq / unseq / objects | `std::execution::{sequenced_policy, parallel_policy, parallel_unsequenced_policy, unsequenced_policy, seq, par, par_unseq, unseq}` | `<execution>` | P16-M6 all policies and invalid policy | P16-M6 policy execution | Standard library | — |
 | exec.fwd.env | `forwarding_query_t`, `forwarding_query` | detail/execution/queries.hpp | P02 query type and fallback | P02 forwarding barrier | Implemented | — |
 | exec.get.allocator | `get_allocator_t`, `get_allocator` | detail/execution/queries.hpp | P02 allocator and missing query | P02 property precedence | Implemented | — |
+| exec.get.scheduler.allocator / task.state ¶4 | `get_scheduler_allocator_t`, `get_scheduler_allocator` | detail/execution/queries.hpp, detail/execution/task.hpp | `task-scheduler-allocator` checks forwarding, invalid queries and constructor viability | Exact match, constructor priority, allocator identity, cancellation and retirement | Partial | Flow accepts borrowed allocator properties by checking the unqualified type. Invalid customizations are rejected by constraints. |
 | exec.get.stop.token | `get_stop_token_t`, `get_stop_token`, `stop_token_of_t` | detail/execution/queries.hpp | P02 default and P03 invalid token | P11 stop sampling | Implemented | — |
 | exec.get.env | `get_env_t`, `get_env`, `env_of_t` | detail/execution/queries.hpp | P02 borrowed and empty environment | P02 noncopyable environment | Implemented | — |
 | exec.get.domain | `get_domain_t`, `get_domain` | detail/execution/queries.hpp | P14 domain and missing query | P14 transformation trace | Implemented | — |

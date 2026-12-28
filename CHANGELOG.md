@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Add `flow::execution::get_scheduler_allocator`. Tasks keep an exact
+  start scheduler match and consult the receiver environment for an
+  allocator when they need to construct a scheduler.
+
 - Add `flow::execution::async_semaphore` and lazy `async_acquire` in the
   extensions header. Move-only permits return capacity on reset or destruction.
   Nested permit returns and closes drain queued completions on the same thread

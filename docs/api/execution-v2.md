@@ -426,6 +426,23 @@ that retire the coroutine synchronously. A custom token with no default
 constructor can supply its disengaged state via a source constructor that
 accepts `nostopstate`.
 
+`get_scheduler_allocator` (tag `get_scheduler_allocator_t`) is a forwarding,
+nonthrowing query. It calls the const environment's query for this tag,
+falling back to its `get_allocator` query only if the first is absent.
+Both can be absent. The result retains its reference category. Flow checks
+the simple allocator requirements on the unqualified allocator type.
+The query adds no allocation, blocking or synchronization of its own.
+Callers must keep referenced storage alive and synchronize shared use.
+
+At start, a task takes a matching `start_scheduler_type` directly from
+the receiver's `get_start_scheduler` query. Otherwise it tries construction
+with the start scheduler and scheduler allocator, the scheduler alone,
+the allocator alone, then neither. Both queries use the same receiver
+environment. Their results must stay valid for the operation's lifetime.
+If no constructor works, connection is unavailable. Scheduler construction
+can allocate or block. An exception escaping it terminates the process
+because start is `noexcept`. The coroutine's frame allocator is separate.
+
 `task_scheduler` holds a shared scheduler handle and a typed schedule
 implementation behind its interface. Connection prepares the operation
 using the selected allocator. Starting it uses that prepared operation.
