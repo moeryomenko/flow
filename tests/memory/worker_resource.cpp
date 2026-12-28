@@ -37,8 +37,11 @@ void check_adaptive_resources() {
 
   memory::scheduler_resource shared{65536};
 
-  auto const worker_id =
-      detail::adaptive_resource_access::enable(worker, domain, 0).value();
+  auto const enabled = detail::adaptive_resource_access::enable(
+      worker, domain, 0, memory::adaptive_statistics::detailed);
+  if (!enabled)
+    std::abort();
+  auto const worker_id = *enabled;
   auto const shared_id =
       detail::adaptive_resource_access::enable(shared, domain, 1).value();
   check(domain->grow(worker_id, 64) && domain->grow(shared_id, 64));
@@ -142,7 +145,25 @@ void check_adaptive_resources() {
 
   check(domain->snapshot(worker_id)->cached == 0);
 
+  // Leave one last remote return for retire's bounded collection.
+  auto *tail = worker.try_allocate(32, 16);
+  check(tail);
+  std::thread last([&] { worker.deallocate(tail, 32, 16); });
+  last.join();
+  check(detail::adaptive_resource_access::pending(worker).pending_bytes == 32);
   worker.retire();
+
+  const auto retired = detail::adaptive_resource_access::pending(worker);
+  check(!retired.pending_bytes && retired.withheld_bytes == 32);
+  check(detail::adaptive_resource_access::maintain(worker, 8, 256) == 0);
+  const auto drained = detail::adaptive_resource_access::pending(worker);
+  check(!drained.pending_bytes && !drained.withheld_bytes);
+  const auto metrics = detail::adaptive_resource_access::metrics(worker);
+  check(metrics.allocations == blocks.size() + local.size() + 4 &&
+        metrics.deallocations == metrics.allocations &&
+        !metrics.requested_live && !metrics.usable_live);
+  const auto credit = domain->snapshot(worker_id);
+  check(!domain->debt() && credit && !credit->committed);
 }
 #endif
 
