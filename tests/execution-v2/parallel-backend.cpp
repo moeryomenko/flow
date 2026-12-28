@@ -560,15 +560,13 @@ void nested_events(const ex::parallel_scheduler &sch) {
 
     ex::inplace_stop_source stop;
 
-    assist_probe probe(mode == event_case::publish ||
-                           mode == event_case::local_post ||
-                           mode == event_case::error,
-                       mode == event_case::close ? 2 : 1);
+    const bool delayed =
+        mode == event_case::delayed || mode == event_case::stopped;
+    assist_probe probe(!delayed, mode == event_case::close ? 2 : 1);
     auto external = [&] {
       require(probe.wait_for_arm(), "assist never armed");
       // Exercise an already-parked driver too; timing is not an assertion.
-      if (mode == event_case::delayed || mode == event_case::stopped ||
-          mode == event_case::close)
+      if (delayed)
         std::this_thread::sleep_for(2ms);
     };
     auto answer = th::sync_wait(
@@ -1269,6 +1267,9 @@ int main(int argc, char **argv) {
     boost::ut::test("nested events") = [&] { nested_events(sch); };
   } else if (mode == "nested-two") {
     boost::ut::test("nested two") = [&] { nested_two(sch); };
+    boost::ut::test("both workers armed before publication") = [&] {
+      nested_delayed_workers(sch, std::make_index_sequence<2>{});
+    };
   } else if (mode == "nested-eight") {
     boost::ut::test("nested eight workers") = [&] {
       nested_workers(sch, std::make_index_sequence<8>{});
