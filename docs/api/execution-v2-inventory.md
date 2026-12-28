@@ -180,11 +180,18 @@ specifications include destruction and construction as well as invocation.
 
 For longer chains the evaluator repeats the same operation. It prefers a
 reference boundary, then the last usable forwarding boundary. The outer
-call runs before the forwarding argument is destroyed. Nontrivial outer
-domains are stored in advance where possible. An explicit object parameter
-that needs a prvalue can defer its domain construction. Overloaded explicit
-object calls can still move a stored domain. A constructor default
-argument of a stored domain can expire before its transformation.
+call runs before the forwarding argument is destroyed. For an outer
+domain that can be stored, a comma fold constructs the temporary and
+binds it to the corresponding step before evaluating the inner calls.
+The fold and evaluation share a full-expression. This keeps temporaries
+bound to constructor default arguments alive through the final call,
+including cleanup on exceptions. A 36-call installed regression counts
+these guards independently of parameter destruction.
+
+An explicit object parameter that needs a prvalue can defer its domain
+construction. Overloaded explicit object calls can still move a stored
+domain. The guarantee for stored domains does not extend to an object
+returned by a separate producer or to defaults of calls inside it.
 
 **Open differences from the literal expression**
 

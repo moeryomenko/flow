@@ -78,6 +78,12 @@ struct expected_failure : std::exception {};
 // templated by-value consumers. Every intermediate has a distinct type.
 template <int N, bool Throwing = false, bool Immovable = false>
 struct scenario {
+#if defined(FLOW_DOMAIN_PUBLIC)
+  static constexpr bool throwing_domain = false;
+#else
+  static constexpr bool throwing_domain = Throwing;
+#endif
+
   struct environment;
   template <int I> struct domain;
   struct start_domain;
@@ -124,9 +130,9 @@ struct scenario {
 #endif
   };
   template <int I> struct domain {
-    domain() noexcept(!Throwing) {
+    domain() noexcept(!throwing_domain) {
       active->record(kind::domain_construct, I);
-      if constexpr (Throwing)
+      if constexpr (throwing_domain)
         if (active->fail_domain == I)
           throw expected_failure{};
     }
@@ -172,15 +178,9 @@ struct scenario {
     }
   };
   struct start_domain {
-    // get_domain(env) requires nonthrowing default construction.
-#if defined(FLOW_DOMAIN_PUBLIC)
-    static constexpr bool throwing_start = false;
-#else
-    static constexpr bool throwing_start = Throwing;
-#endif
-    start_domain() noexcept(!throwing_start) {
+    start_domain() noexcept(!throwing_domain) {
       active->record(kind::domain_construct, N + 1);
-      if constexpr (throwing_start)
+      if constexpr (throwing_domain)
         if (active->fail_domain == N + 1)
           throw expected_failure{};
     }

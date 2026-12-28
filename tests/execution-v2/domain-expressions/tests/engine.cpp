@@ -148,6 +148,8 @@ int main() {
   "domain constructor exceptions match literal unwinding"_test = [] {
     for (int i = 0; i <= 5; ++i)
       compare<4, true>(-1, i);
+    for (int i = 0; i <= 9; ++i)
+      compare<8, true>(-1, i);
   };
   "control detects producer boundary move and early destruction"_test = [] {
     using S = cases::scenario<4>;

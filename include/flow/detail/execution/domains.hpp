@@ -4,6 +4,7 @@
 
 #include <concepts>
 #include <cstddef>
+#include <memory>
 #include <type_traits>
 #include <utility>
 
@@ -294,13 +295,18 @@ template <class Step, std::size_t Direct> struct transform_stack {
   transform_stack<typename Step::continuation, Direct == 0 ? 0 : Direct - 1>
       outer;
   using storage = std::conditional_t<direct, std::type_identity<void>, domain>;
-  storage current = storage();
+  std::conditional_t<direct, std::type_identity<void>, domain *> current{};
+
+  constexpr void bind(storage &&object = storage()) noexcept {
+    if constexpr (!direct)
+      current = std::addressof(object);
+  }
 
   constexpr decltype(auto) get() noexcept(Step::step_nothrow) {
     if constexpr (direct)
       return domain();
     else
-      return std::move(current);
+      return std::move(*current);
   }
 
   static constexpr tag phase() noexcept { return tag(); }
@@ -334,8 +340,15 @@ template <class Step> struct transform_expression {
       -> result {
     transform_stack<Step, size> stack;
 
-    return evaluate([&]() noexcept -> S && { return std::forward<S>(source); },
-                    env, stack);
+    // Construct the outer domains in reverse step order. Keep both the
+    // domains and any temporaries bound to constructor default arguments
+    // alive until evaluation finishes, including during unwinding.
+    return [&]<std::size_t... I>(std::index_sequence<I...>) -> result {
+      return (
+          transform_at<Step::count - 1 - I>(stack).bind(), ...,
+          evaluate([&]() noexcept -> S && { return std::forward<S>(source); },
+                   env, stack));
+    }(std::make_index_sequence<Step::count - size>{});
   }
 
   // Pad on the source side with the producer itself, never a materialized
@@ -381,16 +394,16 @@ template <class Step> struct transform_expression {
     // A producer is needed only when there is no viable forwarding edge.
     // It preserves direct initialization but ends its own full-expression.
 #define FLOW_DETAIL_CONTINUE                                                   \
-  auto &rest = transform_at<size>(stack);                                       \
-  using outer = typename std::remove_reference_t<decltype(rest)>::step;         \
+  auto &rest = transform_at<size>(stack);                                      \
+  using outer = typename std::remove_reference_t<decltype(rest)>::step;        \
   using tail = transform_expression<outer>;                                    \
   using value = typename outer::input;                                         \
   if constexpr (outer::template preserves_call<typename outer::domain,         \
-                                                value &&>()) {                 \
-    return tail::forward(FLOW_DETAIL_BLOCK, env, rest);                         \
+                                               value &&>()) {                  \
+    return tail::forward(FLOW_DETAIL_BLOCK, env, rest);                        \
   } else {                                                                     \
-    return tail::evaluate([&]() -> value { return FLOW_DETAIL_BLOCK; },         \
-                          env, rest);                                          \
+    return tail::evaluate([&]() -> value { return FLOW_DETAIL_BLOCK; }, env,   \
+                          rest);                                               \
   }
 
     if constexpr (Stack::first) {

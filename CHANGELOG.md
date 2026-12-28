@@ -4,7 +4,9 @@
 
 - Evaluate groups of domain transformations as nested calls. This preserves
   direct initialization and temporary lifetimes for overloaded and templated
-  consumers within one expression. Longer chains still run, but a boundary
+  consumers within one expression. Temporaries bound to constructor default
+  arguments of stored outer domains now survive through the final call.
+  Longer chains still run, but a boundary
   between expressions can introduce a move or shorten an argument lifetime.
   See the [remaining differences](docs/api/execution-v2-inventory.md#domain-transformation-diagnostic-boundary).
 

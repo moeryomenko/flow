@@ -17,7 +17,7 @@ namespace cases = domain_cases;
 namespace ex = flow::execution;
 
 template <int N, bool Throwing = false, bool Immovable = false>
-void compare_public(int fail_call = -1, int fail_domain = -1) {
+void compare_public(int fail_call = -1) {
   using S = cases::scenario<N, Throwing, Immovable>;
   static_assert(
       std::same_as<decltype(ex::transform_sender(
@@ -33,17 +33,17 @@ void compare_public(int fail_call = -1, int fail_domain = -1) {
         (void)cases::literal_expression<N>::template call<S>(
             typename S::seed{&t}, typename S::environment{&t});
       },
-      fail_call, fail_domain);
+      fail_call);
   auto actual = cases::run(
       [](cases::trace &t) {
         (void)ex::transform_sender(typename S::seed{&t},
                                    typename S::environment{&t});
       },
-      fail_call, fail_domain);
+      fail_call);
   expect(eq(actual.moves, literal.moves));
   expect(actual.same_events(literal));
   expect(eq(actual.threw, literal.threw));
-  expect(eq(actual.threw, fail_call >= 0 || fail_domain >= 0));
+  expect(eq(actual.threw, fail_call >= 0));
   for (auto live : actual.live)
     expect(eq(live, 0));
 }
@@ -105,6 +105,52 @@ template <int N, bool Throwing = false> int report_long(int fail_call = -1) {
              : EXIT_FAILURE;
 }
 
+// Record constructor argument lifetimes separately from by-value parameters.
+// All intermediates bind to references. No move can mask an expired guard.
+struct guarded_chain {
+  static inline int live = 0;
+  struct guard {
+    guard() noexcept { ++live; }
+    ~guard() { --live; }
+  };
+  struct start_domain;
+  struct environment {
+    start_domain query(ex::get_domain_t) const noexcept;
+  };
+  template <int I> struct domain;
+  template <int I> struct node {
+    using sender_concept = ex::sender_tag;
+    auto get_env() const noexcept { return cases::attributes<domain<I>>{}; }
+  };
+  using seed = node<0>;
+  template <int I> struct domain {
+    domain(const guard & = {}) noexcept {}
+    domain(domain &&) = delete;
+    node<(I < 33 ? I + 1 : I)>
+    transform_sender(ex::set_value_t, const node<I> &,
+                     const environment &) const noexcept {
+      return {};
+    }
+  };
+  struct start_domain {
+    start_domain(const guard & = {}) noexcept {}
+    start_domain(start_domain &&) = delete;
+    int transform_sender(ex::start_t, const node<33> &,
+                         const environment &) const noexcept {
+      return live;
+    }
+    int transform_sender(ex::start_t, int result,
+                         const environment &) const noexcept {
+      return result;
+    }
+  };
+};
+
+inline guarded_chain::start_domain
+guarded_chain::environment::query(ex::get_domain_t) const noexcept {
+  return {};
+}
+
 int main(int argc, char **argv) {
   // Residuals are real failures, never WILL_FAIL or ignored exit codes.
   if (argc == 2) {
@@ -138,10 +184,14 @@ int main(int argc, char **argv) {
     for (int i = 0; i <= 6; ++i)
       compare_public<4, true>(i);
   };
-  "public CPO domain constructor exceptions"_test = [] {
-    for (int i = 0; i <= 4; ++i)
-      compare_public<4, true>(-1, i);
-    for (int i = 0; i <= 8; ++i)
-      compare_public<8, true>(-1, i);
+  "constructor arguments survive across expression boundaries"_test = [] {
+    using S = guarded_chain;
+    const S::environment env{};
+    const auto literal = cases::literal_expression<33>::call<S>(S::seed{}, env);
+    expect(eq(S::live, 0));
+    const auto actual = ex::transform_sender(S::seed{}, env);
+    expect(eq(S::live, 0));
+    expect(eq(literal, 36));
+    expect(eq(actual, literal));
   };
 }

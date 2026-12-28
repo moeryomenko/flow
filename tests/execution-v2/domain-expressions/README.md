@@ -46,9 +46,10 @@ The two Python generators write independent literal oracles and a
 historical bounded control into the consumer's binary directory.
 Only `expression-helper` sees the control include directory. It exercises
 throwing start constructors as well as throwing completion constructors.
-The public start query requires nothrow default construction. The public
-tests inject exceptions into completion constructors and every call of
-the short chain, including both start calls.
+The public scenarios use nonthrowing domain constructors. They inject
+exceptions into every call of the short chain, including both start
+calls. A separate 36-call scenario checks the lifetime of constructor
+default arguments without relying on by-value parameter destruction.
 
 Read `result.json` first. The command logs and JUnit show the first failed
 phase and all executed cases. The trace pairs in `traces/` use integer
