@@ -1,5 +1,6 @@
 #pragma once
 
+#include <flow/detail/execution/semaphore.hpp>
 #include <flow/execution.hpp>
 #include <flow/ext/cleanup.hpp>
 #include <flow/ext/erased.hpp>
