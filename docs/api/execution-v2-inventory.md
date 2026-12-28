@@ -178,8 +178,8 @@ when selecting customizations. The following limits apply to P14/P15.
 | Lvalue or xvalue | Forward the reference. A by-value parameter can copy or move from the original object. |
 | Class prvalue | Directly initialize a by-value parameter when forwarding would reject the call or change a nonthrowing call to a potentially throwing one. This includes immovable non-sender intermediates. |
 | Single ordinary by-value member or static function taking the tag by value and environment by const reference | Direct initialization also elides observable nonthrowing moves, even when the member can throw. |
-| Other overloads and templates | If forwarding preserves viability and exception behavior, it can still introduce a move. Keeping the forwarding frame protects borrows through start. |
-| Domain and parameter lifetimes | Domain construction order and by-value parameter destruction timing can still differ from the literal nested expression. |
+| Other overloads and templates | The final pair of customizations before a forwarding step or the end of the chain share one full-expression. Earlier steps can retain a forwarding reference to protect borrows through start. Three consecutive templated by-value consumers can still introduce one move. |
+| Domain and parameter lifetimes | Stored domains are constructed outermost first and destroyed in reverse order. An explicit object parameter requiring a domain prvalue can defer construction until the call. Overloaded explicit object parameters can still move a stored domain. A by-value parameter at an earlier step can be destroyed before the final pair runs. |
 
 `flow.execution.domains` compares the nested expression, exception
 specification, reference categories, connection, and lifetime across

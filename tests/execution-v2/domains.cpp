@@ -5,6 +5,8 @@
 
 #include <array>
 #include <concepts>
+#include <cstdlib>
+#include <exception>
 #include <memory>
 #include <tuple>
 #include <type_traits>
@@ -362,7 +364,8 @@ struct observer {
 
 template <bool Throws> struct consume_argument;
 
-template <bool Throws> struct argument {
+template <bool Throws, class Domain = consume_argument<Throws>>
+struct argument {
   using sender_concept = ex::sender_tag;
   trace *events;
 
@@ -377,14 +380,30 @@ template <bool Throws> struct argument {
     }
   }
 
-  domain_attributes<consume_argument<Throws>> get_env() const noexcept {
-    return {};
-  }
+  domain_attributes<Domain> get_env() const noexcept { return {}; }
 };
 
 template <bool Throws> struct consume_argument {
   normalized transform_sender(ex::set_value_t, argument<Throws> item,
                               const trace &) const noexcept(Throws) {
+    item.events->record(3);
+    return {item.events};
+  }
+};
+
+struct overloaded {
+  normalized transform_sender(ex::set_value_t, int,
+                              const trace &) const = delete;
+  normalized transform_sender(ex::set_value_t, argument<false, overloaded> item,
+                              const trace &) const noexcept {
+    item.events->record(3);
+    return {item.events};
+  }
+};
+
+struct generic {
+  normalized transform_sender(ex::set_value_t, auto item,
+                              const trace &) const noexcept {
     item.events->record(3);
     return {item.events};
   }
@@ -444,6 +463,95 @@ normalized literal(by_value source, const trace &env) noexcept(
       env);
 }
 
+struct lifetime_trace {
+  static inline thread_local std::array<int, 16> events{};
+  static inline thread_local unsigned count{};
+  static inline thread_local int fail{};
+
+  static void record(int event) noexcept { events.at(count++) = event; }
+};
+
+struct outer_domain;
+struct inner_domain;
+struct timed_sender {
+  using sender_concept = ex::sender_tag;
+  int id;
+  ~timed_sender() { lifetime_trace::record(-id); }
+
+  domain_attributes<inner_domain> get_env() const noexcept { return {}; }
+};
+
+using timed_env = domain_transform_test::start_env<outer_domain>;
+
+struct timed_producer {
+  timed_sender transform_sender(ex::set_value_t, const auto &,
+                                const timed_env &) const noexcept {
+    lifetime_trace::record(3);
+    return {3};
+  }
+};
+
+struct timed_source {
+  using sender_concept = ex::sender_tag;
+  domain_attributes<timed_producer> get_env() const noexcept { return {}; }
+};
+
+struct inner_domain {
+  inner_domain() noexcept { lifetime_trace::record(2); }
+  inner_domain(inner_domain &&) = delete;
+  ~inner_domain() { lifetime_trace::record(-2); }
+
+  timed_sender transform_sender(ex::set_value_t, auto item,
+                                const timed_env &) const {
+    lifetime_trace::record(item.id);
+    if (lifetime_trace::fail == 3)
+      throw std::exception{};
+    return {4};
+  }
+};
+
+struct outer_domain {
+  outer_domain() noexcept { lifetime_trace::record(1); }
+  outer_domain(outer_domain &&) = delete;
+  ~outer_domain() { lifetime_trace::record(-1); }
+
+  timed_sender transform_sender(ex::start_t, auto item,
+                                const timed_env &) const {
+    lifetime_trace::record(item.id);
+    if (lifetime_trace::fail == 4)
+      throw std::exception{};
+    return {5};
+  }
+};
+
+timed_sender literal_lifetime(const timed_env &env) {
+  return outer_domain().transform_sender(
+      ex::start_t{},
+      inner_domain().transform_sender(
+          ex::set_value_t{},
+          timed_producer().transform_sender(ex::set_value_t{}, timed_source{},
+                                            env),
+          env),
+      env);
+}
+
+auto lifetime_events(bool literal, int fail) {
+  lifetime_trace::count = 0;
+  lifetime_trace::events = {};
+  lifetime_trace::fail = fail;
+  timed_env env;
+  static_assert(!noexcept(ex::transform_sender(timed_source{}, env)));
+  try {
+    if (literal)
+      (void)literal_lifetime(env);
+    else
+      (void)ex::transform_sender(timed_source{}, env);
+  } catch (const std::exception &) {
+    lifetime_trace::record(10 + fail);
+  }
+  return lifetime_trace::events;
+}
+
 struct owner_domain;
 struct owner {
   explicit owner(int &live) noexcept : live(live) { ++live; }
@@ -454,7 +562,32 @@ struct owner {
   int &live;
 };
 
+struct borrow_env {};
+struct read_view;
+struct view {
+  int &live;
+  domain_attributes<read_view> get_env() const noexcept { return {}; }
+};
+
+struct read_view {
+  auto transform_sender(ex::set_value_t, view item,
+                        const borrow_env &) const noexcept {
+    return ex::just(item.live);
+  }
+};
+
 struct owner_domain {
+  // The concrete reference overload wins even though a by-value
+  // specialization with exactly the same return type exists.
+  view transform_sender(ex::set_value_t, auto,
+                        const borrow_env &) const noexcept {
+    std::abort();
+  }
+  view transform_sender(ex::set_value_t, owner &&item,
+                        const borrow_env &) const noexcept {
+    return {item.live};
+  }
+
   owner &&transform_sender(ex::set_value_t, owner &&item,
                            const auto &) const noexcept {
     return std::move(item);
@@ -805,6 +938,51 @@ int main() {
     static_assert(!noexcept(ex::transform_sender(source{item}, events)));
     (void)ex::transform_sender(source{item}, events);
     expect(events.observed == std::array{3, 4, 0, 0, 0});
+  };
+
+  "domain and parameter lifetimes match the nested expression"_test = [] {
+    for (int fail : {0, 3, 4}) {
+      auto expected = lifetime_events(true, fail);
+      auto actual = lifetime_events(false, fail);
+      expect(eq(expected[0], 1));
+      expect(actual == expected);
+    }
+  };
+
+  "an explicit object argument is initialized directly"_test = [] {
+    struct domain {
+      domain() = default;
+      domain(domain &&) noexcept { std::abort(); }
+
+      void transform_sender() = delete;
+      opaque_leaf transform_sender(
+          this domain, ex::start_t, opaque_leaf item,
+          const domain_transform_test::start_env<domain> &) noexcept {
+        return item;
+      }
+    };
+    domain_transform_test::start_env<domain> env;
+    expect(eq(ex::transform_sender(opaque_leaf{42}, env).value, 42));
+  };
+
+  "overloaded and generic consumers elide moves"_test = [] {
+    auto check = []<class Domain>() {
+      trace events;
+      argument<false, Domain> item(&events);
+      using source = argument_source<argument<false, Domain>>;
+      static_assert(noexcept(ex::transform_sender(source{item}, events)));
+      (void)ex::transform_sender(source{item}, events);
+      expect(events.observed == std::array{3, 4, 0, 0, 0});
+    };
+    check.template operator()<overloaded>();
+    check.template operator()<generic>();
+  };
+
+  "an overloaded reference consumer can return a borrowed view"_test = [] {
+    int live = 0;
+    auto result = ex::transform_sender(owner_source{live}, borrow_env{});
+    expect(eq(live, 0));
+    expect(eq(std::get<0>(ex::sync_wait(std::move(result)).value()), 1));
   };
 
   "non-sender completion temporary lives through start"_test = [] {

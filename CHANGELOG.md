@@ -3,8 +3,10 @@
 ## Unreleased
 
 - Preserve direct initialization of intermediate prvalues in domain
-  transformations when forwarding would reject the customization or
-  introduce a potentially throwing move into a nonthrowing call.
+  transformations, including adjacent overloaded and templated consumers.
+  Construct stored domains in the order of the nested calls, starting
+  with the outermost domain. Longer chains can still differ in parameter
+  lifetime and move count.
 
 - Add `flow::execution::get_scheduler_allocator`. Tasks keep an exact
   start scheduler match and consult the receiver environment for an

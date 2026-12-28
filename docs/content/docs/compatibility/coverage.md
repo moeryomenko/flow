@@ -13,7 +13,8 @@ Flow supplies its own sender and receiver types.
 ## Open boundaries
 
 - P14/P15 check domain transformation viability and direct initialization.
-  Some overloaded or templated by-value calls can still introduce a move.
+  Three consecutive templated by-value calls can still introduce a move.
+  Destruction of an earlier parameter can precede the last two calls.
   See [the diagnostic boundary](https://github.com/moeryomenko/flow/blob/main/docs/api/execution-v2-inventory.md#domain-transformation-diagnostic-boundary).
 - Automatic awaiter discovery can disagree with native overload resolution.
   With mixed overloads, expose a direct awaiter through an explicit

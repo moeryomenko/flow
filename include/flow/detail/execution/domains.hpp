@@ -143,6 +143,13 @@ template <class E>
 using start_domain_t =
     std::decay_t<decltype(get_domain(std::declval<const E &>()))>;
 
+template <class Result> struct transform_terminal {
+  using type = Result;
+  static constexpr bool direct_input = false;
+  static constexpr bool ends_expression = true;
+  struct domains {};
+};
+
 // Completion and start share a continuation so a temporary from a completion
 // step remains alive while the start phase consumes its result.
 template <class Tag, class Domain, class S, class E, class History>
@@ -165,7 +172,7 @@ consteval auto transformation_continuation() {
           unavailable_transform<transform_failure::void_result>>{};
     } else if constexpr (transform_fixed_point<S, Next>) {
       if constexpr (std::same_as<Tag, start_t>) {
-        return std::type_identity<std::type_identity<Next>>{};
+        return std::type_identity<transform_terminal<Next>>{};
       } else {
         return std::type_identity<
             transformation<start_t, start_domain_t<E>, Next, E>>{};
@@ -220,16 +227,15 @@ private:
     };
   }
 
-public:
-  // Keep the forwarding frame for reference consumers. They can return a
-  // borrow that must remain valid in every following step, including start.
-  // Pass the producer directly to a known by-value consumer. For overload
-  // sets, elision is also observable in viability and exception specifications.
-  static consteval bool direct_input() {
+  // The last two calls before a forwarding frame share a full-expression.
+  // It lasts through every use of a borrow from either input. Otherwise keep
+  // the input alive in its own frame unless elision is required or the
+  // consumer is known to take the input by value.
+  static consteval bool use_direct_input() {
     if constexpr (std::is_reference_v<S> ||
                   uses_default_transform<selected_domain>) {
       return false;
-    } else if constexpr (!preserves_step<selected_domain, S &&>()) {
+    } else if constexpr (nested || !preserves_step<selected_domain, S &&>()) {
       return true;
     } else if constexpr (requires { &selected_domain::transform_sender; }) {
       using fn = decltype(&selected_domain::transform_sender);
@@ -246,6 +252,47 @@ public:
     return false;
   }
 
+  // Calling a member with a stored domain normally just binds an
+  // implicit object reference. An explicit object parameter passed by
+  // value may require the original prvalue instead.
+  template <class R, class... Args>
+  static void by_value_object(R (*)(selected_domain, Args...));
+
+  static constexpr bool nested =
+      !continuation::direct_input || continuation::ends_expression;
+
+  // With no construction or destruction effects the nested expression
+  // can also keep a domain prvalue for overloaded explicit object calls.
+  static constexpr bool direct_domain =
+      (nested && std::is_trivially_default_constructible_v<selected_domain> &&
+       std::is_trivially_destructible_v<selected_domain>) ||
+      !preserves_step<selected_domain &&, S>() || requires {
+        &selected_domain::transform_sender;
+        by_value_object(&selected_domain::transform_sender);
+      };
+
+public:
+  struct domains {
+    // The outermost postfix expression is sequenced first. Keeping its
+    // domain first also delays its destruction until after inner domains.
+    typename continuation::domains outer;
+    using storage = std::conditional_t<direct_domain, std::type_identity<void>,
+                                       selected_domain>;
+    storage current = storage();
+
+    constexpr decltype(auto) get() noexcept(step_nothrow) {
+      if constexpr (direct_domain) {
+        return selected_domain();
+      } else {
+        return std::move(current);
+      }
+    }
+  };
+
+  using tag = Tag;
+  static constexpr bool ends_expression = !continuation::direct_input;
+  static constexpr bool direct_input = use_direct_input();
+
   static consteval bool is_nothrow() {
     if constexpr (terminal) {
       return step_nothrow;
@@ -255,42 +302,55 @@ public:
   }
 
   template <class Produce>
-  static constexpr auto
-  evaluate(Produce produce,
-           const E &environment) noexcept(noexcept(produce()) && is_nothrow())
+  static constexpr auto evaluate(Produce produce, const E &environment,
+                                 domains &stack) noexcept(noexcept(produce()) &&
+                                                          is_nothrow())
       -> type {
     if constexpr (terminal) {
-      return selected_domain().transform_sender(Tag(), produce(), environment);
-    } else if constexpr (!continuation::direct_input()) {
-      return continuation::call(
-          selected_domain().transform_sender(Tag(), produce(), environment),
-          environment);
-    } else if constexpr (!preserves_step<selected_domain &&, S>()) {
-      // An explicit object parameter can itself require guaranteed elision.
+      return stack.get().transform_sender(Tag(), produce(), environment);
+    } else if constexpr (!continuation::direct_input) {
+      return continuation::forward(
+          stack.get().transform_sender(Tag(), produce(), environment),
+          environment, stack.outer);
+    } else if constexpr (continuation::ends_expression) {
+      // Nest adjacent consumers so the first parameter survives the
+      // second call, including during unwinding.
+      using tail = typename continuation::continuation;
+
+      using outer_tag = typename continuation::tag;
+      if constexpr (std::same_as<tail, transform_terminal<type>>) {
+        return stack.outer.get().transform_sender(
+            outer_tag(),
+            stack.get().transform_sender(Tag(), produce(), environment),
+            environment);
+      } else {
+        return tail::forward(
+            stack.outer.get().transform_sender(
+                outer_tag(),
+                stack.get().transform_sender(Tag(), produce(), environment),
+                environment),
+            environment, stack.outer.outer);
+      }
+    } else {
       return continuation::evaluate(
           [&]() noexcept(step_nothrow && noexcept(produce())) -> next {
-            return selected_domain().transform_sender(Tag(), produce(),
-                                                      environment);
+            return stack.get().transform_sender(Tag(), produce(), environment);
           },
-          environment);
-    } else {
-      // A produced value can itself borrow from the domain. Keep that
-      // domain in the producer until the continuation returns.
-      return continuation::evaluate(
-          [&, domain = selected_domain()]() mutable noexcept(
-              step_nothrow && noexcept(produce())) -> next {
-            return std::move(domain).transform_sender(Tag(), produce(),
-                                                      environment);
-          },
-          environment);
+          environment, stack.outer);
     }
+  }
+
+  static constexpr auto forward(S &&source, const E &environment,
+                                domains &stack) noexcept(is_nothrow()) -> type {
+    return evaluate([&]() noexcept -> S && { return std::forward<S>(source); },
+                    environment, stack);
   }
 
   static constexpr auto call(S &&source,
                              const E &environment) noexcept(is_nothrow())
       -> type {
-    return evaluate([&]() noexcept -> S && { return std::forward<S>(source); },
-                    environment);
+    domains stack;
+    return transformation::forward(std::forward<S>(source), environment, stack);
   }
 };
 
