@@ -139,6 +139,7 @@ target_sources(flow-execution
       "${PROJECT_SOURCE_DIR}/include/flow/execution/memory.hpp"
       "${PROJECT_SOURCE_DIR}/include/flow/execution/extensions.hpp"
       "${PROJECT_SOURCE_DIR}/include/flow/detail/execution/algorithms.hpp"
+      "${PROJECT_SOURCE_DIR}/include/flow/detail/execution/effects.hpp"
       "${PROJECT_SOURCE_DIR}/include/flow/detail/execution/awaitable-connect.hpp"
       "${PROJECT_SOURCE_DIR}/include/flow/detail/execution/awaitable-types.hpp"
       "${PROJECT_SOURCE_DIR}/include/flow/detail/execution/awaitable.hpp"

@@ -54,6 +54,26 @@ template <class... A> struct schedule_failure<set_value_t(A...)> {
   using type = completion_signatures<>;
 };
 
+// A captured packet (including a capture exception) is replayed only
+// after schedule value. Rejection goes directly to the receiver and can
+// run on a different agent, even when both paths report the same error.
+template <class Source, class Schedule> struct transfer_effects;
+
+template <class... Sigs, class... Scheduled>
+struct transfer_effects<completion_signatures<Sigs...>,
+                        completion_signatures<Scheduled...>>
+    : effect_table<
+          terminal_paths<schedule_site<set_value_t>,
+                         completion_signatures<
+                             typename captured_completion<Sigs>::signature...>>,
+          terminal_paths<
+              schedule_site<set_value_t>,
+              std::conditional_t<(captured_completion<Sigs>::nothrow && ...),
+                                 completion_signatures<>, exception_signature>>,
+          terminal_paths<
+              schedule_site<typename signature_parts<Scheduled>::tag>,
+              typename schedule_failure<Scheduled>::type>...> {};
+
 template <class... Sigs, class... Scheduled>
 consteval auto transfer_signatures(completion_signatures<Sigs...>,
                                    completion_signatures<Scheduled...>) {
@@ -61,11 +81,9 @@ consteval auto transfer_signatures(completion_signatures<Sigs...>,
                 count_signatures<set_value_t,
                                  completion_signatures<Scheduled...>> == 1 &&
                 (std::same_as<set_value_t(), Scheduled> || ...)) {
-    return merge_signatures<
-        completion_signatures<typename captured_completion<Sigs>::signature...>,
-        std::conditional_t<(captured_completion<Sigs>::nothrow && ...),
-                           completion_signatures<>, exception_signature>,
-        typename schedule_failure<Scheduled>::type...>{};
+    return typename transfer_effects<
+        completion_signatures<Sigs...>,
+        completion_signatures<Scheduled...>>::signatures{};
   } else {
     return unavailable_signatures{};
   }
@@ -121,7 +139,14 @@ private:
     } else if constexpr (ScheduleStops) {
       return !sends_stopped<S, Fwd> || uniform_transfer_stops<Sch>;
     } else {
-      return sends_stopped<S, Fwd>;
+      using Schedule = decltype(schedule(std::declval<Sch &>()));
+
+      using Effects =
+          transfer_effects<completion_signatures_of_t<S, Fwd>,
+                           completion_signatures_of_t<Schedule, Fwd>>;
+
+      return Effects::template uniform<set_stopped_t,
+                                       schedule_site<set_value_t>>;
     }
   }
 
@@ -212,7 +237,7 @@ inline constexpr bool
     permits_query_without_arguments<transfer_attributes<Sch, Child>, Query> =
         false;
 
-template <class R, class Packet> struct transfer_delivery {
+template <class R, class Packet, class Effects> struct transfer_delivery {
   using receiver_concept = receiver_tag;
 
   R *receiver;
@@ -231,7 +256,8 @@ template <class R, class Packet> struct transfer_delivery {
           } else {
             std::apply(
                 [target](auto signal, auto &...result_datums) noexcept {
-                  signal(std::move(*target), std::move(result_datums)...);
+                  Effects::template emit<schedule_site<set_value_t>>(
+                      signal, std::move(*target), std::move(result_datums)...);
                 },
                 result);
           }
@@ -240,11 +266,13 @@ template <class R, class Packet> struct transfer_delivery {
   }
 
   template <class E> constexpr void set_error(E &&error) && noexcept {
-    execution::set_error(std::move(*receiver), std::forward<E>(error));
+    Effects::template emit<schedule_site<set_error_t>>(
+        execution::set_error, std::move(*receiver), std::forward<E>(error));
   }
 
   constexpr void set_stopped() && noexcept {
-    execution::set_stopped(std::move(*receiver));
+    Effects::template emit<schedule_site<set_stopped_t>>(execution::set_stopped,
+                                                         std::move(*receiver));
   }
 };
 
@@ -253,7 +281,9 @@ template <class R, class Sch, class Child> class transfer_operation {
   using Schedule = decltype(schedule(std::declval<Sch &>()));
   using Sigs = completion_signatures_of_t<Child, forwarded_environment<E>>;
   using Packets = typename transfer_packets<Sigs>::type;
-  using Delivery = transfer_delivery<R, Packets>;
+  using Effects = transfer_effects<
+      Sigs, completion_signatures_of_t<Schedule, forwarded_environment<E>>>;
+  using Delivery = transfer_delivery<R, Packets, Effects>;
   using Predecessor = predecessor_receiver<transfer_operation, E>;
 
 public:

@@ -1,5 +1,6 @@
 #pragma once
 
+#include <flow/detail/execution/effects.hpp>
 #include <flow/detail/execution/expression.hpp>
 
 #include <concepts>
@@ -141,6 +142,13 @@ constexpr decltype(auto) receiver_capture(
   }
 }
 
+template <class Channel, class Pack> struct immediate_effects;
+template <class Channel, class... A>
+struct immediate_effects<Channel, capture_pack<A...>> {
+  using type = effect_table<
+      terminal_paths<start_site, completion_signatures<Channel(A...)>>>;
+};
+
 template <class Data, class R, class Channel> class immediate_operation {
 public:
   using operation_state_concept = operation_state_tag;
@@ -160,19 +168,16 @@ public:
 
   constexpr void start() & noexcept {
     std::move(data_).apply([this]<class... A>(A &&...args) noexcept {
-      Channel()(std::move(receiver_), std::forward<A>(args)...);
+      using Effects = typename immediate_effects<Channel, Data>::type;
+
+      Effects::template emit<start_site>(Channel{}, std::move(receiver_),
+                                         std::forward<A>(args)...);
     });
   }
 
 private:
   [[no_unique_address]] R receiver_;
   [[no_unique_address]] Data data_;
-};
-
-template <class Channel, class Pack> struct immediate_signatures;
-template <class Channel, class... A>
-struct immediate_signatures<Channel, capture_pack<A...>> {
-  using type = completion_signatures<Channel(A...)>;
 };
 
 template <class Tag, class Channel> struct immediate_factory {
@@ -188,8 +193,9 @@ template <class Tag, class Channel> struct immediate_factory {
   }
 
   template <class Self, class... E> static consteval auto signatures() {
-    return typename immediate_signatures<
-        Channel, std::remove_cvref_t<expression_data_t<Self>>>::type{};
+    return typename immediate_effects<
+        Channel,
+        std::remove_cvref_t<expression_data_t<Self>>>::type::signatures{};
   }
 
   template <class Self, class R>
@@ -209,14 +215,24 @@ template <class Tag, class Channel> struct immediate_factory {
 using exception_signature =
     completion_signatures<set_error_t(std::exception_ptr)>;
 
-template <class R, class Fn>
-constexpr void try_set_value(R &receiver, Fn &&function) noexcept {
+struct direct_completion {
+  template <class Channel, class R, class... A>
+  constexpr void operator()(Channel signal, R &&receiver,
+                            A &&...args) const noexcept {
+    signal(std::forward<R>(receiver), std::forward<A>(args)...);
+  }
+};
+
+template <class R, class Fn, class Emit = direct_completion>
+constexpr void try_set_value(R &receiver, Fn &&function,
+                             Emit emit = {}) noexcept {
   auto invoke_and_complete = [&] {
     if constexpr (std::is_void_v<std::invoke_result_t<Fn>>) {
       std::invoke(std::forward<Fn>(function));
-      set_value(std::move(receiver));
+      emit(set_value, std::move(receiver));
     } else {
-      set_value(std::move(receiver), std::invoke(std::forward<Fn>(function)));
+      emit(set_value, std::move(receiver),
+           std::invoke(std::forward<Fn>(function)));
     }
   };
   if constexpr (std::is_nothrow_invocable_v<Fn>) {
@@ -225,7 +241,7 @@ constexpr void try_set_value(R &receiver, Fn &&function) noexcept {
     try {
       invoke_and_complete();
     } catch (...) {
-      set_error(std::move(receiver), std::current_exception());
+      emit(set_error, std::move(receiver), std::current_exception());
     }
   }
 }
@@ -303,8 +319,6 @@ template <class R, class Data> struct unary_context {
   [[no_unique_address]] R receiver;
   [[no_unique_address]] Data data;
 };
-
-template <class E> using forwarded_environment = forwarding_env<E>;
 
 struct forwarding_policy {
   template <class R, class Data>
@@ -390,25 +404,10 @@ connect_unary(Self &&self,
       std::forward<Self>(self).template get<1>()};
 }
 
-template <class Selected> struct then_policy : forwarding_policy {
-  template <class R, class Fn, class Channel, class... A>
-  static constexpr void complete(unary_context<R, Fn> &state, Channel signal,
-                                 A &&...args) noexcept {
-    if constexpr (std::same_as<Channel, Selected>) {
-      try_set_value(
-          state.receiver,
-          [&]() noexcept(
-              std::is_nothrow_invocable_v<Fn, A...>) -> decltype(auto) {
-            return std::invoke(std::move(state.data), std::forward<A>(args)...);
-          });
-    } else {
-      signal(std::move(state.receiver), std::forward<A>(args)...);
-    }
-  }
-};
-
 template <class Selected, class Fn, class Sig> struct then_signature {
-  using type = completion_signatures<Sig>;
+  using type =
+      terminal_paths<predecessor_site<typename signature_parts<Sig>::tag>,
+                     completion_signatures<Sig>>;
   static constexpr bool valid = true;
 };
 
@@ -420,34 +419,66 @@ struct then_signature<Selected, Fn, Selected(A...)> {
 template <class Selected, class Fn, class... A>
   requires std::invocable<Fn, A...>
 struct then_signature<Selected, Fn, Selected(A...)> {
-  using type = merge_signatures<
-      completion_signatures<value_signature<std::invoke_result_t<Fn, A...>>>,
-      std::conditional_t<std::is_nothrow_invocable_v<Fn, A...>,
-                         completion_signatures<>, exception_signature>>;
+  // A function parameter written as const T loses its top-level cv.
+  // Describe that prvalue as const T&& so downstream capture checks the
+  // actual copy constructor instead of assuming a nonthrowing move.
+  using Result = std::invoke_result_t<Fn, A...>;
+  using Forwarded =
+      std::conditional_t<std::same_as<Result, std::remove_cv_t<Result>>, Result,
+                         std::add_rvalue_reference_t<Result>>;
+  using type = terminal_paths<
+      predecessor_site<Selected>,
+      merge_signatures<
+          completion_signatures<value_signature<Forwarded>>,
+          std::conditional_t<std::is_nothrow_invocable_v<Fn, A...>,
+                             completion_signatures<>, exception_signature>>>;
   static constexpr bool valid = true;
 };
 
+template <class Selected, class Fn, class Source> struct mapped_effects;
+
 template <class Selected, class Fn, class... Sigs>
-consteval auto then_signatures(completion_signatures<Sigs...>) {
-  if constexpr ((then_signature<Selected, Fn, Sigs>::valid && ...)) {
-    return merge_signatures<
-        typename then_signature<Selected, Fn, Sigs>::type...>{};
+  requires(then_signature<Selected, Fn, Sigs>::valid && ...)
+struct mapped_effects<Selected, Fn, completion_signatures<Sigs...>>
+    : effect_table<typename then_signature<Selected, Fn, Sigs>::type...> {};
+
+template <class Selected, class Fn, class Source>
+consteval auto then_signatures(Source) {
+  using Effects = mapped_effects<Selected, Fn, Source>;
+  if constexpr (requires { typename Effects::signatures; }) {
+    return typename Effects::signatures{};
   } else {
     return unavailable_signatures{};
   }
 }
 
-template <class Selected, class Fn, class Channel, class... Args>
-consteval bool mapping_is_nothrow(Channel (*)(Args...)) {
-  return !std::same_as<Selected, Channel> ||
-         std::is_nothrow_invocable_v<Fn, Args...>;
-}
+template <class Selected, class Child> struct then_policy : forwarding_policy {
+  template <class R, class Fn, class Channel, class... A>
+  static constexpr void complete(unary_context<R, Fn> &state, Channel signal,
+                                 A &&...args) noexcept {
+    using Source =
+        completion_signatures_of_t<Child, forwarded_environment<env_of_t<R>>>;
 
-template <class Selected, class Fn, class... Sigs>
-consteval bool mapping_is_nothrow(completion_signatures<Sigs...>) {
-  return (mapping_is_nothrow<Selected, Fn>(static_cast<Sigs *>(nullptr)) &&
-          ...);
-}
+    using Effects = mapped_effects<Selected, Fn, Source>;
+
+    auto emit = []<class Tag, class... T>(Tag tag, R &&receiver,
+                                          T &&...values) noexcept {
+      Effects::template emit<predecessor_site<Channel>>(
+          tag, std::move(receiver), std::forward<T>(values)...);
+    };
+    if constexpr (std::same_as<Channel, Selected>) {
+      try_set_value(
+          state.receiver,
+          [&]() noexcept(
+              std::is_nothrow_invocable_v<Fn, A...>) -> decltype(auto) {
+            return std::invoke(std::move(state.data), std::forward<A>(args)...);
+          },
+          emit);
+    } else {
+      emit(signal, std::move(state.receiver), std::forward<A>(args)...);
+    }
+  }
+};
 
 template <class Expected, class S, class Env>
 consteval bool same_completion_signatures() {
@@ -548,7 +579,12 @@ template <class Selected, class Fn, class Child> struct mapped_placement {
       using Sigs =
           completion_signatures_of_t<Child &&, forwarded_environment<E>...>;
       if constexpr (std::same_as<Channel, set_error_t>) {
-        return mapping_is_nothrow<Selected, Fn>(Sigs{});
+        using Effects = mapped_effects<Selected, Fn, Sigs>;
+        if constexpr (requires { typename Effects::signatures; }) {
+          return Effects::template uniform<Channel, predecessor_site<Channel>>;
+        } else {
+          return false;
+        }
       } else {
         return count_signatures<Selected, Sigs> == 0;
       }
@@ -594,11 +630,11 @@ template <class Tag, class Selected> struct then_adaptor {
   }
 
   template <class Self, receiver R>
-  static constexpr auto connect(Self &&self, R &&receiver) noexcept(noexcept(
-      connect_unary<then_policy<Selected>>(std::forward<Self>(self),
-                                           std::forward<R>(receiver)))) {
-    return connect_unary<then_policy<Selected>>(std::forward<Self>(self),
-                                                std::forward<R>(receiver));
+  static constexpr auto connect(Self &&self, R &&receiver) noexcept(
+      noexcept(connect_unary<then_policy<Selected, expression_child_t<Self>>>(
+          std::forward<Self>(self), std::forward<R>(receiver)))) {
+    return connect_unary<then_policy<Selected, expression_child_t<Self>>>(
+        std::forward<Self>(self), std::forward<R>(receiver));
   }
 };
 
