@@ -3,6 +3,8 @@ if(NOT FLOW_EXECUTION_PROFILE STREQUAL "portable")
   set(execution_test_standard 26)
 endif()
 
+add_subdirectory(contracts)
+
 function(check_native_await variant diagnostic)
   set(CMAKE_TRY_COMPILE_TARGET_TYPE STATIC_LIBRARY)
   try_compile(

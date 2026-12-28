@@ -1,0 +1,79 @@
+cmake_minimum_required(VERSION 4.4)
+
+if(CMAKE_CURRENT_SOURCE_DIR STREQUAL CMAKE_SOURCE_DIR)
+  project(FlowContractConsumer LANGUAGES CXX)
+  enable_testing()
+  find_package(flow CONFIG REQUIRED COMPONENTS execution extensions memory
+    PATHS "${CMAKE_PREFIX_PATH}" NO_DEFAULT_PATH)
+  find_path(BOOST_UT_INCLUDE_DIR boost/ut.hpp HINTS "${FLOW_UT_INCLUDE}" REQUIRED)
+  if(NOT CMAKE_CXX_STANDARD MATCHES "^(23|26)$")
+    message(FATAL_ERROR "Choose CMAKE_CXX_STANDARD=23 or 26")
+  endif()
+  set(execution_test_standard "${CMAKE_CXX_STANDARD}")
+  file(READ "${flow_FEATURE_MANIFEST}" manifest)
+  string(JSON profile GET "${manifest}" execution language_profile)
+  if(NOT profile STREQUAL FLOW_EXECUTION_PROFILE)
+    message(FATAL_ERROR "Unexpected installed execution profile: ${profile}")
+  endif()
+  string(JSON facilities GET "${manifest}" execution facilities)
+  foreach(name IN ITEMS async_semaphore async_acquire async_semaphore::permit deliver_on_preserving)
+    string(FIND "${facilities}" "\"${name}\"" index)
+    if(index EQUAL -1)
+      message(FATAL_ERROR "Missing installed facility: ${name}")
+    endif()
+  endforeach()
+
+  function(check_contract variant diagnostic)
+    try_compile(accepted
+      SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/rejection.cpp"
+      COMPILE_DEFINITIONS "-D${variant}"
+      LINK_LIBRARIES flow::execution flow::extensions
+      CXX_STANDARD ${execution_test_standard} CXX_STANDARD_REQUIRED ON
+      CXX_EXTENSIONS OFF NO_CACHE OUTPUT_VARIABLE report)
+    if(diagnostic STREQUAL "")
+      if(NOT accepted)
+        message(FATAL_ERROR "Contract control failed\n${report}")
+      endif()
+    elseif(accepted OR NOT report MATCHES "rejection[.]cpp[^\n]*[Ee]rror"
+        OR NOT report MATCHES "${diagnostic}"
+        OR report MATCHES "internal compiler error|PLEASE submit a bug report|Stack dump")
+      message(FATAL_ERROR "Missing diagnostic for ${variant}\n${report}")
+    endif()
+    message(STATUS "Verified contract ${variant}")
+  endfunction()
+
+  check_contract(CONTROL "")
+  check_contract(FALSE_PLACEMENT "get_completion_scheduler")
+  check_contract(INCOMPATIBLE_RECEIVER "connect")
+  check_contract(INVALID_SIGNATURE "completion_signatures_of_t")
+  check_contract(INVALID_SELECTED "transform_sender")
+  check_contract(RETURN_MISMATCH "completion_signatures_of_t")
+endif()
+
+foreach(case IN ITEMS routes semaphore handoff)
+  set(target "flow-contract-${case}")
+  add_executable("${target}" "${case}.cpp")
+  target_link_libraries("${target}" PRIVATE flow::execution flow::extensions flow::memory)
+  target_include_directories("${target}" SYSTEM PRIVATE "${BOOST_UT_INCLUDE_DIR}")
+  set_target_properties("${target}" PROPERTIES
+    CXX_STANDARD ${execution_test_standard} CXX_STANDARD_REQUIRED ON
+    CXX_EXTENSIONS OFF CXX_SCAN_FOR_MODULES OFF COMPILE_WARNING_AS_ERROR ON)
+  target_compile_options("${target}" PRIVATE
+    "$<$<CXX_COMPILER_FRONTEND_VARIANT:GNU>:-Wall;-Wextra;-Wpedantic>"
+    "$<$<CXX_COMPILER_FRONTEND_VARIANT:MSVC>:/W4>")
+  add_test(NAME "flow.execution.contract.${case}" COMMAND "${target}")
+  set_tests_properties("flow.execution.contract.${case}" PROPERTIES
+    LABELS integration TIMEOUT 60)
+endforeach()
+
+# Pass an actual permit between independent translation units. A portable
+# C++26 consumer also exercises a C++23 peer with the same installed profile.
+add_library(flow-permit-peer OBJECT peer.cpp)
+target_link_libraries(flow-permit-peer PRIVATE flow::execution flow::extensions)
+set_target_properties(flow-permit-peer PROPERTIES
+  CXX_STANDARD ${execution_test_standard} CXX_STANDARD_REQUIRED ON
+  CXX_EXTENSIONS OFF CXX_SCAN_FOR_MODULES OFF)
+if(FLOW_EXECUTION_PROFILE STREQUAL "portable")
+  set_property(TARGET flow-permit-peer PROPERTY CXX_STANDARD 23)
+endif()
+target_link_libraries(flow-contract-semaphore PRIVATE flow-permit-peer)
