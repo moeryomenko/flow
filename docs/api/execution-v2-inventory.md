@@ -169,15 +169,21 @@ environment throughout. A repeated domain, source type, and source category
 within one phase makes the chain unavailable. Terminating chains have no
 library step limit.
 
-Completion now invokes the start continuation while completion temporaries
-are still alive. The recursion still forwards an intermediate through a
-reference, so a by-value customization receives an xvalue for a class
-prvalue. This can require a move or reject an immovable argument where the
-literal N5050 expression uses mandatory elision. The exception specification
-accounts for the calls and destruction performed by the forwarding evaluator.
-Observable domain-construction order and by-value parameter destruction
-timing can also differ from the literal nested expression. These are open
-expression-equivalence issues.
+Completion invokes the start continuation while completion temporaries
+are still alive. The evaluator distinguishes a prvalue from an xvalue
+when selecting customizations. The following limits apply to P14/P15.
+
+| Input to the next step | Evaluation and limits |
+| --- | --- |
+| Lvalue or xvalue | Forward the reference. A by-value parameter can copy or move from the original object. |
+| Class prvalue | Directly initialize a by-value parameter when forwarding would reject the call or change a nonthrowing call to a potentially throwing one. This includes immovable non-sender intermediates. |
+| Single ordinary by-value member or static function taking the tag by value and environment by const reference | Direct initialization also elides observable nonthrowing moves, even when the member can throw. |
+| Other overloads and templates | If forwarding preserves viability and exception behavior, it can still introduce a move. Keeping the forwarding frame protects borrows through start. |
+| Domain and parameter lifetimes | Domain construction order and by-value parameter destruction timing can still differ from the literal nested expression. |
+
+`flow.execution.domains` compares the nested expression, exception
+specification, reference categories, connection, and lifetime across
+phases. `flow.execution.domain-transform` exercises chains up to 64 steps.
 [Internal N5050 wording draft](n5050-domain-transform-wording.md)
 
 The following table and counts record the diagnostic repair through

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Preserve direct initialization of intermediate prvalues in domain
+  transformations when forwarding would reject the customization or
+  introduce a potentially throwing move into a nonthrowing call.
+
 - Add `flow::execution::get_scheduler_allocator`. Tasks keep an exact
   start scheduler match and consult the receiver environment for an
   allocator when they need to construct a scheduler.

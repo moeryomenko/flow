@@ -1,4 +1,4 @@
-#include "consumer/signature-fixtures.hpp"
+#include "consumer/domain-transform-fixtures.hpp"
 #include <flow/execution.hpp>
 
 #include <boost/ut.hpp>
@@ -360,6 +360,134 @@ struct observer {
   constexpr void set_value(int result) && noexcept { value = result; }
 };
 
+template <bool Throws> struct consume_argument;
+
+template <bool Throws> struct argument {
+  using sender_concept = ex::sender_tag;
+  trace *events;
+
+  explicit argument(trace *events) noexcept : events(events) {}
+  argument(const argument &other) noexcept : events(other.events) {
+    events->record(1);
+  }
+  argument(argument &&other) noexcept(!Throws) : events(other.events) {
+    events->record(2);
+    if constexpr (Throws) {
+      throw 2;
+    }
+  }
+
+  domain_attributes<consume_argument<Throws>> get_env() const noexcept {
+    return {};
+  }
+};
+
+template <bool Throws> struct consume_argument {
+  normalized transform_sender(ex::set_value_t, argument<Throws> item,
+                              const trace &) const noexcept(Throws) {
+    item.events->record(3);
+    return {item.events};
+  }
+};
+
+template <class Result> struct make_argument {
+  make_argument() = default;
+  make_argument(make_argument &&) = delete;
+
+  Result transform_sender(this make_argument, ex::set_value_t,
+                          const auto &source, const trace &) noexcept {
+    if constexpr (std::is_reference_v<Result>) {
+      return static_cast<Result>(source.item);
+    } else {
+      return Result(source.item.events);
+    }
+  }
+};
+
+template <class Result> struct argument_source {
+  using sender_concept = ex::sender_tag;
+  std::remove_reference_t<Result> &item;
+  domain_attributes<make_argument<Result>> get_env() const noexcept {
+    return {};
+  }
+};
+
+using tracked = argument<true>;
+using by_value = argument_source<tracked>;
+static_assert(signature_test::exact_int<by_value, const trace &>);
+static_assert(
+    !noexcept(ex::transform_sender(std::declval<argument_source<tracked &&>>(),
+                                   std::declval<const trace &>())));
+
+normalized literal(by_value source, const trace &env) noexcept(
+    noexcept(start_domain().transform_sender(
+        ex::start_t{},
+        ex::default_domain().transform_sender(
+            ex::set_value_t{},
+            consume_argument<true>().transform_sender(
+                ex::set_value_t{},
+                make_argument<tracked>().transform_sender(ex::set_value_t{},
+                                                          source, env),
+                env),
+            env),
+        env))) {
+  return start_domain().transform_sender(
+      ex::start_t{},
+      ex::default_domain().transform_sender(
+          ex::set_value_t{},
+          consume_argument<true>().transform_sender(
+              ex::set_value_t{},
+              make_argument<tracked>().transform_sender(ex::set_value_t{},
+                                                        source, env),
+              env),
+          env),
+      env);
+}
+
+struct owner_domain;
+struct owner {
+  explicit owner(int &live) noexcept : live(live) { ++live; }
+  owner(owner &&) = delete;
+  ~owner() { --live; }
+
+  domain_attributes<owner_domain> get_env() const noexcept { return {}; }
+  int &live;
+};
+
+struct owner_domain {
+  owner &&transform_sender(ex::set_value_t, owner &&item,
+                           const auto &) const noexcept {
+    return std::move(item);
+  }
+};
+
+struct make_owner {
+  owner transform_sender(ex::set_value_t, const auto &source,
+                         const auto &) const noexcept {
+    return owner(source.live);
+  }
+};
+
+struct owner_source {
+  using sender_concept = ex::sender_tag;
+  int &live;
+  domain_attributes<make_owner> get_env() const noexcept { return {}; }
+};
+
+struct read_owner {
+  auto transform_sender(ex::start_t, owner &&item,
+                        const auto &) const noexcept {
+    return ex::just(item.live);
+  }
+};
+
+using missing_start = ex::env<>;
+static_assert(!ex::sender<owner>);
+static_assert(
+    !domain_transform_test::transformable<owner_source, missing_start>);
+static_assert(!domain_transform_test::connectable<owner_source, missing_start>);
+static_assert(signature_test::unusable<owner_source, missing_start>);
+
 struct relay {
   template <class Self, class... E> static consteval auto signatures() {
     return ex::get_completion_signatures<
@@ -634,6 +762,57 @@ int main() {
 
   "domain transformations preserve event order"_test = [] {
     expect(domain_order());
+  };
+
+  "domain calls preserve prvalues and genuine references"_test = [] {
+    trace reference;
+    trace actual;
+    tracked control(&reference);
+    tracked item(&actual);
+    static_assert(noexcept(literal(by_value{control}, reference)));
+    static_assert(noexcept(ex::transform_sender(by_value{item}, actual)));
+    static_assert(
+        std::same_as<decltype(literal(by_value{control}, reference)),
+                     decltype(ex::transform_sender(by_value{item}, actual))>);
+
+    (void)literal(by_value{control}, reference);
+    (void)ex::transform_sender(by_value{item}, actual);
+    expect(actual.observed == reference.observed);
+    expect(actual.observed == std::array{3, 4, 0, 0, 0});
+
+    actual.count = 0;
+    (void)ex::transform_sender(argument_source<tracked &>{item}, actual);
+    expect(actual.observed == std::array{1, 3, 4, 0, 0});
+
+    actual.count = 0;
+    expect(throws<int>([&] {
+      (void)ex::transform_sender(argument_source<tracked &&>{item}, actual);
+    }));
+    expect(eq(actual.observed[0], 2));
+
+    actual.count = 0;
+    int value = 0;
+    auto op = ex::connect(by_value{item}, observer{actual, value});
+    ex::start(op);
+    expect(actual.observed == std::array{3, 4, 5, 0, 0});
+    expect(eq(value, 42));
+  };
+
+  "a potentially throwing consumer elides a nonthrowing move"_test = [] {
+    trace events;
+    argument<false> item(&events);
+    using source = argument_source<argument<false>>;
+    static_assert(!noexcept(ex::transform_sender(source{item}, events)));
+    (void)ex::transform_sender(source{item}, events);
+    expect(events.observed == std::array{3, 4, 0, 0, 0});
+  };
+
+  "non-sender completion temporary lives through start"_test = [] {
+    int live = 0;
+    const domain_transform_test::start_env<read_owner> env{};
+    auto result = ex::transform_sender(owner_source{live}, env);
+    expect(eq(live, 0));
+    expect(eq(std::get<0>(ex::sync_wait(std::move(result)).value()), 1));
   };
 
   "composed sender closures retain reuse and move semantics"_test = [] {

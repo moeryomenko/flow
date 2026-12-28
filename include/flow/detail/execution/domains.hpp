@@ -74,13 +74,17 @@ template <class... Domains>
 inline constexpr bool uses_default_transform<indeterminate_domain<Domains...>> =
     true;
 
+// In unevaluated operands preserve the preceding expression's exact category.
+// declval<T>() would turn a prvalue into an xvalue.
+template <class T> T transform_input() noexcept;
+
 template <class Tag, class Domain, class S, class E>
 consteval auto select_transform_domain() {
   if constexpr (uses_default_transform<Domain>) {
     return std::type_identity<Domain>{};
-  } else if constexpr (requires(S &&source, const E &environment) {
-                         Domain().transform_sender(
-                             Tag(), std::forward<S>(source), environment);
+  } else if constexpr (requires(const E &environment) {
+                         Domain().transform_sender(Tag(), transform_input<S>(),
+                                                   environment);
                        }) {
     return std::type_identity<Domain>{};
   } else {
@@ -94,7 +98,7 @@ using selected_transform_domain_t =
 
 template <class Tag, class Domain, class S, class E>
 struct domain_transform_result {
-  using type = decltype(Domain().transform_sender(Tag(), std::declval<S>(),
+  using type = decltype(Domain().transform_sender(Tag(), transform_input<S>(),
                                                   std::declval<const E &>()));
 };
 
@@ -204,33 +208,89 @@ private:
   static constexpr bool terminal =
       std::same_as<Tag, start_t> && transform_fixed_point<S, next>;
 
-  // Match evaluation: subsequent calls receive the forwarded result. In
-  // particular, a class prvalue reaches a by-value customization as an xvalue.
-  static consteval bool is_nothrow() {
-    if constexpr (terminal) {
-      return noexcept(selected_domain().transform_sender(
-          Tag(), std::declval<S>(), std::declval<const E &>()));
-    } else {
-      return noexcept(continuation::call(
-          selected_domain().transform_sender(Tag(), std::declval<S>(),
-                                             std::declval<const E &>()),
-          std::declval<const E &>()));
-    }
+  static constexpr bool step_nothrow =
+      noexcept(selected_domain().transform_sender(Tag(), transform_input<S>(),
+                                                  std::declval<const E &>()));
+
+  template <class D, class Arg> static consteval bool preserves_step() {
+    return requires(const E &env) {
+      transform_input<D>().transform_sender(Tag(), transform_input<Arg>(), env);
+      requires(!step_nothrow || noexcept(transform_input<D>().transform_sender(
+                                    Tag(), transform_input<Arg>(), env)));
+    };
   }
 
 public:
+  // Keep the forwarding frame for reference consumers. They can return a
+  // borrow that must remain valid in every following step, including start.
+  // Pass the producer directly to a known by-value consumer. For overload
+  // sets, elision is also observable in viability and exception specifications.
+  static consteval bool direct_input() {
+    if constexpr (std::is_reference_v<S> ||
+                  uses_default_transform<selected_domain>) {
+      return false;
+    } else if constexpr (!preserves_step<selected_domain, S &&>()) {
+      return true;
+    } else if constexpr (requires { &selected_domain::transform_sender; }) {
+      using fn = decltype(&selected_domain::transform_sender);
+
+      using value = std::remove_cv_t<S>;
+
+      return std::is_convertible_v<fn, next (selected_domain::*)(
+                                           Tag, value, const E &) const> ||
+             std::is_convertible_v<fn, next (selected_domain::*)(Tag, value,
+                                                                 const E &)> ||
+             std::is_convertible_v<fn, next (*)(Tag, value, const E &)>;
+    }
+
+    return false;
+  }
+
+  static consteval bool is_nothrow() {
+    if constexpr (terminal) {
+      return step_nothrow;
+    } else {
+      return step_nothrow && continuation::is_nothrow();
+    }
+  }
+
+  template <class Produce>
+  static constexpr auto
+  evaluate(Produce produce,
+           const E &environment) noexcept(noexcept(produce()) && is_nothrow())
+      -> type {
+    if constexpr (terminal) {
+      return selected_domain().transform_sender(Tag(), produce(), environment);
+    } else if constexpr (!continuation::direct_input()) {
+      return continuation::call(
+          selected_domain().transform_sender(Tag(), produce(), environment),
+          environment);
+    } else if constexpr (!preserves_step<selected_domain &&, S>()) {
+      // An explicit object parameter can itself require guaranteed elision.
+      return continuation::evaluate(
+          [&]() noexcept(step_nothrow && noexcept(produce())) -> next {
+            return selected_domain().transform_sender(Tag(), produce(),
+                                                      environment);
+          },
+          environment);
+    } else {
+      // A produced value can itself borrow from the domain. Keep that
+      // domain in the producer until the continuation returns.
+      return continuation::evaluate(
+          [&, domain = selected_domain()]() mutable noexcept(
+              step_nothrow && noexcept(produce())) -> next {
+            return std::move(domain).transform_sender(Tag(), produce(),
+                                                      environment);
+          },
+          environment);
+    }
+  }
+
   static constexpr auto call(S &&source,
                              const E &environment) noexcept(is_nothrow())
       -> type {
-    if constexpr (terminal) {
-      return selected_domain().transform_sender(Tag(), std::forward<S>(source),
-                                                environment);
-    } else {
-      return continuation::call(
-          selected_domain().transform_sender(Tag(), std::forward<S>(source),
-                                             environment),
-          environment);
-    }
+    return evaluate([&]() noexcept -> S && { return std::forward<S>(source); },
+                    environment);
   }
 };
 
