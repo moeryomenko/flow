@@ -3,6 +3,7 @@
 #include <flow/detail/native-execution.hpp>
 
 #include <array>
+#include <cstddef>
 #include <exception>
 #include <functional>
 #include <initializer_list>
@@ -68,10 +69,10 @@ private:
     std::optional<Cause> cause;
   };
 
-  explicit delivery_error(std::unique_ptr<storage> owned) noexcept
+  explicit delivery_error(std::shared_ptr<storage> owned) noexcept
       : owned_(std::move(owned)) {}
 
-  std::unique_ptr<storage> owned_;
+  std::shared_ptr<storage> owned_;
 };
 
 namespace handoff_detail {
@@ -191,11 +192,11 @@ struct control : detail::child_control_lifetime<control<S, R>, false> {
   using Target = detail::input_receiver_t<Schedule, target_env<Env>>;
   using Error = typename plan_for<S, Env>::error;
 
-  template <class Receiver>
-  control(S &&sender, Receiver &&downstream)
+  template <class Allocator, class Receiver>
+  control(const Allocator &allocator, S &&sender, Receiver &&downstream)
       : retirement(detail::hold_child_retirement(downstream)),
         receiver(std::forward<Receiver>(downstream)),
-        packet(std::make_unique<typename Error::storage>()),
+        packet(std::allocate_shared<typename Error::storage>(allocator)),
         target(
             ex::connect(ex::schedule(sender.template get<1>()),
                         Target{this, &Target::template routes_for<control>})),
@@ -266,7 +267,7 @@ struct control : detail::child_control_lifetime<control<S, R>, false> {
 
   [[no_unique_address]] detail::child_retirement_t<Env> retirement;
   R receiver;
-  std::unique_ptr<typename Error::storage> packet;
+  std::shared_ptr<typename Error::storage> packet;
   void (*deliver_source)(R &, typename Error::source_packet_type &) noexcept =
       nullptr;
   ex::connect_result_t<Schedule, Target> target;
@@ -320,8 +321,19 @@ struct deliver_on_preserving_t {
   static auto connect(S &&sender, R &&receiver) {
     using Control = handoff_detail::control<S, std::remove_cvref_t<R>>;
 
+    auto allocator = [&] {
+      if constexpr (requires {
+                      ::flow::get_allocator(native_detail::get_env(receiver));
+                    }) {
+        return ::flow::get_allocator(native_detail::get_env(receiver));
+      } else {
+        return std::allocator<std::byte>{};
+      }
+    }();
+
     return native_detail::detail::retained_operation<Control>(
-        std::forward<S>(sender), std::forward<R>(receiver));
+        std::allocator_arg, allocator, allocator, std::forward<S>(sender),
+        std::forward<R>(receiver));
   }
 };
 

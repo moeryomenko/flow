@@ -82,9 +82,11 @@ template <class F> auto repeat_n(F factory, std::size_t count) {
 
 template <sender S, scheduler Sch>
 auto deliver_on_preserving(S &&source, Sch scheduler) {
-  return detail::extension_sender{::flow::ext::deliver_on_preserving(
+  auto handoff = ::flow::ext::deliver_on_preserving(
       detail::capture_child(std::forward<S>(source)),
-      detail::delivery_scheduler{std::move(scheduler)})};
+      detail::delivery_scheduler{std::move(scheduler)});
+
+  return detail::extension_sender<decltype(handoff), true>{std::move(handoff)};
 }
 
 template <scheduler Sch, class D>

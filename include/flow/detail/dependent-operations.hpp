@@ -68,6 +68,13 @@ public:
     requires std::constructible_from<State, Args...>
   explicit retained_operation(Args &&...args)
       : state_(std::make_shared<State>(std::forward<Args>(args)...)) {}
+  template <class Allocator, class... Args>
+    requires std::constructible_from<State, Args...>
+  retained_operation(std::allocator_arg_t, const Allocator &allocator,
+                     Args &&...args)
+      : state_(std::allocate_shared<State>(allocator,
+                                           std::forward<Args>(args)...)) {}
+
   retained_operation(retained_operation &&) = delete;
 
   void start() & noexcept {

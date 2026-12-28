@@ -533,7 +533,73 @@ template <class E> struct environment_probe {
   E get_env() const noexcept;
 };
 
-template <class S> class extension_sender {
+// Child signatures can depend on the exact forwarded environment type.
+// Keep the receiver type out of that environment during both discovery and
+// connection. Only the allocator is snapshotted. All other queries still
+// read the live receiver, including when its environment is borrowed.
+template <class E> struct handoff_context {
+  struct absent {};
+  static auto select(const E &env) {
+    if constexpr (std::invocable<get_allocator_t, const E &>) {
+      return execution::get_allocator(env);
+    } else {
+      return absent{};
+    }
+  }
+
+  [[no_unique_address]] decltype(select(std::declval<const E &>())) allocator;
+  const void *destination;
+  E (*read)(const void *) noexcept;
+
+  E get_env() const noexcept { return read(destination); }
+};
+
+template <class E> struct handoff_selection {
+  const handoff_context<E> *context;
+  auto query(::flow::get_allocator_t) const noexcept
+    requires std::invocable<get_allocator_t, const E &>
+  {
+    return context->allocator;
+  }
+};
+
+template <class E>
+using handoff_environment =
+    native::detail::joined_env<handoff_selection<E>,
+                               native_poll_environment<handoff_context<E>>>;
+
+template <class R> struct handoff_receiver : native_poll_receiver<R, false> {
+  const handoff_context<env_of_t<R>> *context;
+
+  auto get_env() const noexcept {
+    return handoff_environment<env_of_t<R>>{{context}, {context}};
+  }
+};
+
+template <class S, class R> struct handoff_operation {
+  using operation_state_concept = operation_state_tag;
+  using Proxy = handoff_receiver<R>;
+  using Context = handoff_context<env_of_t<R>>;
+
+  Context context;
+  R receiver;
+  native::connect_result_t<S, Proxy> child;
+
+  template <class Receiver>
+  handoff_operation(S &&source, Receiver &&destination)
+      : context{Context::select(execution::get_env(destination)),
+                std::addressof(receiver),
+                [](const void *ptr) noexcept -> env_of_t<R> {
+                  return execution::get_env(*static_cast<const R *>(ptr));
+                }},
+        receiver(std::forward<Receiver>(destination)),
+        child(native::connect(std::forward<S>(source),
+                              Proxy{{std::addressof(receiver)}, &context})) {}
+
+  void start() & noexcept { native::start(child); }
+};
+
+template <class S, bool Handoff = false> class extension_sender {
   S source;
 
 public:
@@ -546,7 +612,9 @@ public:
   static consteval auto get_completion_signatures() {
     using Child = decltype(std::forward_like<Self>(std::declval<S &>()));
 
-    using Env = native_poll_environment<environment_probe<E>>;
+    using Env =
+        std::conditional_t<Handoff, handoff_environment<E>,
+                           native_poll_environment<environment_probe<E>>>;
     if constexpr (native::sender_in<Child, Env>) {
       return public_signatures(
           native::completion_signatures_of_t<Child, Env>{});
@@ -556,14 +624,22 @@ public:
   }
 
   template <class Self, receiver R>
-    requires native_poll_connectable<
-        decltype(std::forward_like<Self>(std::declval<S &>())), std::decay_t<R>,
-        false>
+    requires requires(Self &&self) {
+      native::connect(
+          std::forward_like<Self>(self.source),
+          std::conditional_t<Handoff, handoff_receiver<std::decay_t<R>>,
+                             native_poll_receiver<std::decay_t<R>, false>>{});
+    }
   auto connect(this Self &&self, R &&destination) {
     using Child = decltype(std::forward_like<Self>(self.source));
 
-    return native_poll_operation<Child, std::decay_t<R>>{
-        std::forward_like<Self>(self.source), std::forward<R>(destination)};
+    if constexpr (Handoff) {
+      return handoff_operation<Child, std::decay_t<R>>{
+          std::forward_like<Self>(self.source), std::forward<R>(destination)};
+    } else {
+      return native_poll_operation<Child, std::decay_t<R>>{
+          std::forward_like<Self>(self.source), std::forward<R>(destination)};
+    }
   }
 };
 
