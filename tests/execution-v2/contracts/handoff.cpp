@@ -73,8 +73,10 @@ struct receiver {
     ++output->calls;
     if constexpr (std::same_as<std::remove_cvref_t<T>, int>)
       output->value = value;
-    else
+    else if constexpr (requires { value.value; })
       output->value = value.value;
+    else
+      output->value = *value;
   }
   void set_stopped() && noexcept {
     ++output->calls;
@@ -243,14 +245,14 @@ int main() {
   };
 
   static_assert(ex::scheduler<target_scheduler>);
-  "both library allocations use receiver allocator before start"_test = [] {
+  "one allocation covers control and packet before start"_test = [] {
     auto count = std::make_shared<counters>();
     outcome output;
     bool started = false;
     {
       auto op = ex::connect(handoff(ex::just(42), {delivery::value, &started}),
                             receiver{{count}, &output});
-      expect(count->allocated.load() == 2_i);
+      expect(count->allocated.load() == 1_i && count->attempt.load() == 1_i);
       expect(!started);
       auto before = count->allocated.load();
       ex::start(op);
@@ -273,39 +275,71 @@ int main() {
             expect(channel == delivery::error ? output.typed
                                               : output.cause_stopped);
           }
-          expect(count->allocated.load() == 2_i);
+          expect(count->allocated.load() == 1_i);
           expect(count->freed.load() ==
-                 1_i); // packet still owned by delivery_error
+                 0_i); // packet still owned by delivery_error
           std::thread retire(
               [saved = std::move(output.saved)]() mutable { saved.reset(); });
           retire.join();
           expect(count->allocated.load() == count->freed.load());
         }
       };
-  "failure at each allocation unwinds before source start"_test = [] {
-    for (int fail = 1; fail <= 2; ++fail) {
+  "child retirement is independent of the retained packet"_test = [] {
+    for (bool packet_first : {false, true}) {
       auto count = std::make_shared<counters>();
-      count->fail_on = fail;
       outcome output;
-      bool target_started = false, source_started = false, caught = false;
-      auto source = ex::just(42) | ex::then([&](int n) noexcept {
-                      source_started = true;
-                      return n;
-                    });
-      try {
-        auto op = ex::connect(
-            handoff(std::move(source), {delivery::value, &target_started}),
-            receiver{{count}, &output});
-        (void)op;
-      } catch (const std::bad_alloc &) {
-        caught = true;
+      bool started = false;
+      std::weak_ptr<int> child, packet;
+      {
+        auto capture = std::make_shared<int>(42);
+        auto payload = std::make_shared<int>(7);
+        child = capture;
+        packet = payload;
+        auto source = ex::then(ex::just(),
+                               [keep = std::move(capture),
+                                data = std::move(payload)]() mutable noexcept {
+                                 (void)keep;
+                                 return std::move(data);
+                               });
+        auto op =
+            ex::connect(handoff(std::move(source), {delivery::error, &started}),
+                        receiver{{count}, &output});
+        ex::start(op);
+        expect(output.calls == 1_i && output.saved && !child.expired() &&
+               !packet.expired());
+        if (packet_first) {
+          output.saved.reset();
+          expect(packet.expired() && !child.expired());
+        }
       }
-      expect(caught && !target_started && !source_started &&
-             output.calls == 0_i);
-      expect(count->allocated.load() == count->freed.load());
+      expect(child.expired() && packet.expired() == packet_first);
+      expect(count->freed.load() == int(packet_first));
+      output.saved.reset();
+      expect(packet.expired() && count->allocated.load() == 1_i &&
+             count->freed.load() == 1_i);
     }
   };
-  "target connection failure unwinds both allocations"_test = [] {
+  "allocation failure unwinds before source start"_test = [] {
+    auto count = std::make_shared<counters>();
+    count->fail_on = 1;
+    outcome output;
+    bool target_started = false, source_started = false, caught = false;
+    auto source = ex::just(42) | ex::then([&](int n) noexcept {
+                    source_started = true;
+                    return n;
+                  });
+    try {
+      auto op = ex::connect(
+          handoff(std::move(source), {delivery::value, &target_started}),
+          receiver{{count}, &output});
+      (void)op;
+    } catch (const std::bad_alloc &) {
+      caught = true;
+    }
+    expect(caught && !target_started && !source_started && output.calls == 0_i);
+    expect(count->allocated.load() == count->freed.load());
+  };
+  "target connection failure unwinds the combined allocation"_test = [] {
     auto count = std::make_shared<counters>();
     outcome output;
     bool started = false, caught = false;
@@ -344,7 +378,7 @@ int main() {
                       receiver{{count}, &output});
       (void)op;
     }));
-    expect(count->allocated.load() == 2_i && count->freed.load() == 2_i);
+    expect(count->allocated.load() == 1_i && count->freed.load() == 1_i);
     expect(throws<failure>([&] {
       capture_receiver destination{{{count}, &output}, moved, queried};
       auto op = ex::connect(handoff(ex::just(42), {delivery::value, &started}),
@@ -404,7 +438,7 @@ int main() {
       std::jthread target(std::move(resume));
     }
     expect(!op && output.calls == 1_i && output.value == 42_i);
-    expect(count->allocated.load() == 2_i && count->freed.load() == 2_i);
+    expect(count->allocated.load() == 1_i && count->freed.load() == 1_i);
   };
 
   "explicit retained overlay wins and outlives operation"_test = [] {

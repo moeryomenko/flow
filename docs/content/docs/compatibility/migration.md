@@ -31,7 +31,7 @@ Replace the old graph component and target with `graph` and `flow::graph`. Inclu
 ## Rebuild handoff users
 
 `deliver_on_preserving` now uses the receiver allocator when supplied.
-Allow for two hosted allocations at connection. Keep borrowed allocator
+Expect one hosted allocation at connection. Keep borrowed allocator
 storage alive across threads until retained errors are destroyed.
 The move-only `delivery_error` layout changed. Rebuild all participants
 including plugins before exchanging envelopes.

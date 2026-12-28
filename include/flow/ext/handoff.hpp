@@ -3,6 +3,7 @@
 #include <flow/detail/native-execution.hpp>
 
 #include <array>
+#include <atomic>
 #include <cstddef>
 #include <exception>
 #include <functional>
@@ -18,7 +19,7 @@
 namespace flow::ext {
 
 namespace handoff_detail {
-template <class S, class R> struct control;
+template <class S, class R, bool Static = false> struct control;
 }
 
 template <class Packet, class Cause> class delivery_error {
@@ -62,17 +63,33 @@ public:
   const Cause &cause() const && = delete;
 
 private:
-  template <class S, class R> friend struct handoff_detail::control;
+  template <class S, class R, bool Static>
+  friend struct handoff_detail::control;
 
   struct storage {
     std::optional<Packet> source;
     std::optional<Cause> cause;
   };
 
-  explicit delivery_error(std::shared_ptr<storage> owned) noexcept
-      : owned_(std::move(owned)) {}
+  struct caller_packet : storage, native_detail::detail::static_anchor {};
+  struct release_packet {
+    std::shared_ptr<void> allocation;
+    bool caller_backed = false;
+    void operator()(storage *p) const noexcept {
+      if (caller_backed) {
+        static_cast<caller_packet *>(p)->release();
+        return;
+      }
 
-  std::shared_ptr<storage> owned_;
+      p->cause.reset();
+      p->source.reset();
+    }
+  };
+  using owner = std::unique_ptr<storage, release_packet>;
+
+  explicit delivery_error(owner owned) noexcept : owned_(std::move(owned)) {}
+
+  owner owned_;
 };
 
 namespace handoff_detail {
@@ -183,8 +200,54 @@ using plan_for =
          ex::completion_signatures_of_t<detail::scheduling_sender_t<S>,
                                         target_env<Env>>>;
 
-template <class S, class R>
-struct control : detail::child_control_lifetime<control<S, R>, false> {
+// The allocation may outlive all child operations. Only the facade and
+// active calls pin the control. An envelope pins the allocation separately
+// and owns destruction of the packet contents.
+template <class State, class Packet>
+struct hosted_block
+    : std::enable_shared_from_this<hosted_block<State, Packet>> {
+  std::atomic<std::size_t> pins{0};
+  Packet packet;
+  std::optional<State> operation;
+};
+
+template <class Block> class hosted_pin {
+public:
+  explicit hosted_pin(std::shared_ptr<Block> block) noexcept
+      : block_(std::move(block)) {
+    block_->pins.fetch_add(1, std::memory_order_relaxed);
+  }
+  hosted_pin(const hosted_pin &) = delete;
+  ~hosted_pin() {
+    if (block_->pins.fetch_sub(1, std::memory_order_acq_rel) == 1)
+      block_->operation.reset();
+  }
+
+protected:
+  std::shared_ptr<Block> block_;
+};
+
+template <class State>
+class hosted_operation : private hosted_pin<typename State::Block> {
+  using Block = typename State::Block;
+
+public:
+  using operation_state_concept = ex::operation_state_t;
+  template <class Allocator, class S, class R>
+  hosted_operation(const Allocator &allocator, S &&source, R &&receiver)
+      : hosted_pin<Block>(std::allocate_shared<Block>(allocator)) {
+    this->block_->operation.emplace(*this->block_, std::forward<S>(source),
+                                    std::forward<R>(receiver));
+  }
+  void start() & noexcept {
+    hosted_pin active(this->block_);
+    this->block_->operation->start();
+  }
+};
+
+template <class S, class R, bool Static>
+struct control : detail::child_retirement_registration {
+  using operation_state_concept = ex::operation_state_t;
   using Env = ex::env_of_t<R>;
   using Source = detail::sender_part_t<S, 2>;
   using Schedule = detail::scheduling_sender_t<S>;
@@ -192,11 +255,44 @@ struct control : detail::child_control_lifetime<control<S, R>, false> {
   using Target = detail::input_receiver_t<Schedule, target_env<Env>>;
   using Error = typename plan_for<S, Env>::error;
 
-  template <class Allocator, class Receiver>
-  control(const Allocator &allocator, S &&sender, Receiver &&downstream)
+  using Block = hosted_block<control, typename Error::storage>;
+  using Parent = std::conditional_t<Static, detail::static_anchor, Block>;
+  static constexpr auto packet_storage =
+      detail::own_storage<typename Error::caller_packet>();
+
+  auto pin() noexcept {
+    if constexpr (Static)
+      return block.pin();
+    else
+      return hosted_pin<Block>(block.shared_from_this());
+  }
+
+  static auto prepare_packet(Parent &parent,
+                             detail::static_reservation *backing) noexcept {
+    if constexpr (Static) {
+      auto &local =
+          backing->template construct<typename Error::caller_packet>(false);
+
+      return typename Error::owner(&local,
+                                   typename Error::release_packet{{}, true});
+    } else {
+      return typename Error::owner(&parent.packet);
+    }
+  }
+
+  template <class Receiver>
+  control(
+      Parent &parent, S &&sender, Receiver &&downstream,
+      detail::static_reservation *backing =
+          nullptr) noexcept(std::is_nothrow_constructible_v<R, Receiver> &&
+                            detail::nothrow_routed_sender<Source,
+                                                          source_env<Env>> &&
+                            detail::nothrow_routed_sender<Schedule,
+                                                          target_env<Env>> &&
+                            noexcept(ex::schedule(sender.template get<1>())))
       : retirement(detail::hold_child_retirement(downstream)),
-        receiver(std::forward<Receiver>(downstream)),
-        packet(std::allocate_shared<typename Error::storage>(allocator)),
+        receiver(std::forward<Receiver>(downstream)), block(parent),
+        packet(prepare_packet(parent, backing)),
         target(
             ex::connect(ex::schedule(sender.template get<1>()),
                         Target{this, &Target::template routes_for<control>})),
@@ -259,6 +355,9 @@ struct control : detail::child_control_lifetime<control<S, R>, false> {
 #endif
       }
 
+      if constexpr (!Static)
+        owned.get_deleter().allocation = block.shared_from_this();
+
       ex::set_error(std::move(receiver), Error(std::move(owned)));
     }
   }
@@ -267,7 +366,8 @@ struct control : detail::child_control_lifetime<control<S, R>, false> {
 
   [[no_unique_address]] detail::child_retirement_t<Env> retirement;
   R receiver;
-  std::shared_ptr<typename Error::storage> packet;
+  Parent &block;
+  typename Error::owner packet;
   void (*deliver_source)(R &, typename Error::source_packet_type &) noexcept =
       nullptr;
   ex::connect_result_t<Schedule, Target> target;
@@ -331,9 +431,8 @@ struct deliver_on_preserving_t {
       }
     }();
 
-    return native_detail::detail::retained_operation<Control>(
-        std::allocator_arg, allocator, allocator, std::forward<S>(sender),
-        std::forward<R>(receiver));
+    return handoff_detail::hosted_operation<Control>(
+        allocator, std::forward<S>(sender), std::forward<R>(receiver));
   }
 };
 

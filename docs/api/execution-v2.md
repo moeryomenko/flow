@@ -612,9 +612,9 @@ same operation twice.
   and requests loser cancellation. `timeout_after(source, scheduler, delay)`
   also waits for losing work to retire. `repeat_n(factory, count)` creates
   a fresh child per iteration. `deliver_on_preserving(source, scheduler)`
-  selects the [receiver allocator](handoff.md#storage-at-connect) before
-  receiver capture and retains the original packet on delivery failure. Handle its move-only
-  error before passing it to a copying consumer.
+  uses one [receiver allocation](handoff.md#storage-at-connect) at hosted
+  connect and preserves the original packet on failed delivery.
+  Handle the move-only error before passing it to a copying consumer.
 - `any_receiver<Signatures, Queries>` borrows the concrete receiver and
   `any_scheduler<Signatures, Queries>` borrows an lvalue scheduler.
   Keep the original scheduler and its resource alive. The erased handle

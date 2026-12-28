@@ -30,8 +30,8 @@ whether the operation committed. Close the queue and wait for operations to
 retire before destruction. For the synchronous resource API, see
 [the bounded queue example](@/docs/guides/queue.md).
 
-`deliver_on_preserving` allocates its control and packet from the receiver
-environment at connection. It retains the original packet on failed delivery.
+`deliver_on_preserving` uses one allocation from the receiver environment
+at hosted connection. It retains the original packet on failed delivery.
 A borrowed allocator must remain usable until the last envelope is destroyed.
 Handle the move-only error before passing it to a copying consumer.
 `split` shares one start and replays its saved result. References borrow

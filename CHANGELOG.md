@@ -6,7 +6,7 @@
   extensions header. Move-only permits return capacity on reset or destruction.
   Nested permit returns and closes drain queued completions on the same thread
   with bounded stack depth. A nested call can return before its callback runs.
-- Use the receiver allocator for hosted `deliver_on_preserving` control and
+- Use one receiver allocation for hosted `deliver_on_preserving` control and
   packet storage. Rebuild consumers and plugins together because the private
   storage in `delivery_error` changed layout.
 - Check completion routes against the signatures of immediate senders,

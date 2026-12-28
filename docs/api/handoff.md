@@ -26,9 +26,14 @@ environment. Sender attributes do not select this storage. An absent query
 selects `std::allocator<std::byte>`. Allocation failure propagates without
 retrying with another allocator.
 
-Two `allocate_shared` calls rebind that allocator for the control and for
-the packet, including their ownership blocks. They must support the payload
-alignment. Handoff reserves no further library storage at start or terminal
+One `allocate_shared` call rebinds that allocator for a block containing
+the control, packet and ownership metadata. The allocator must support the
+payload alignment. The facade and active calls keep the control alive.
+When they retire, both children and their scope and resource holds are
+destroyed even if a receiver retained the delivery error. The envelope
+keeps the allocation alive independently. Destroying the envelope first
+destroys its packet contents immediately, even while the facade exists.
+Handoff reserves no further library storage at start or terminal
 capture. Child operations, allocator code and user callbacks have their own
 allocation contracts. A retained packet can outlive the operation and be
 destroyed on a different thread. Allocator copies must remain usable until

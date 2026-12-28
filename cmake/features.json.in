@@ -95,7 +95,7 @@
       "facilities": ["deliver_on_preserving"],
       "static_forms": [],
       "exceptions": true,
-      "allocator_policy": "receiver allocator at hosted connect, default if absent; payload leases retain their original root charge"
+      "allocator_policy": "one hosted allocation using the receiver allocator, default if absent; payload leases retain their original root charge"
     },
     "GRANT": {
       "facilities": ["paired_cpu_allowance_settlement", "acknowledged_recall",
