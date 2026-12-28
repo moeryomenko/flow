@@ -247,6 +247,7 @@ int main(int argc, char **argv) {
 
     const auto &series = wall->second;
     expect(series.kind == bench::observation_kind::process);
+    expect(run->metadata.at("status").value == "ok");
     expect(eq(series.unit, std::string("ns/op")));
     expect(eq(series.compatibility.at("warmup_iterations"), std::string("10")));
     expect(fatal(eq(series.populations.size(), std::size_t{2})));
@@ -288,6 +289,24 @@ int main(int argc, char **argv) {
     expect(eq(
         test.invoke({"run", "--processes", "0", "--out", output.string()}), 2));
   };
+
+  "failed measurement leaves diagnostics without a timing run"_test =
+      [executable] {
+        fixture test(executable, "failed");
+        const auto output = test.directory / "run";
+        expect(eq(test.invoke({"measure-child", "--case", "unknown", "--out",
+                               output.string(), "--seed", "7", "--run-id",
+                               "failure"}),
+                  2));
+        expect(!fs::exists(output / "run.json"));
+        std::ifstream input(output / "error.json");
+        const auto failed = bench::read_json(input);
+        expect(fatal(failed.has_value()));
+        expect(failed->metadata.at("status").value == "error");
+        const auto &wall = failed->measurements.begin()->second;
+        expect(eq(wall.case_id, std::string("unknown")));
+        expect(wall.samples.empty() && !wall.unavailable_reason.empty());
+      };
 
   "CLI lists both I/O cases"_test = [executable] {
     fixture test(executable, "io-list");

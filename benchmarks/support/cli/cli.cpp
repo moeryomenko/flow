@@ -238,22 +238,18 @@ void measure_child(const options &args, const fs::path &exe) {
   auto run =
       cli::environment(args.require("--run-id"), elf_build_id(exe, output),
                        args.get("--profile-mode", "none"));
-
   const auto scenario = args.require("--case");
-  if (!known_case(scenario)) {
-    throw std::runtime_error("unknown case: " + scenario);
-  }
-
   const auto seed = number(args.require("--seed"));
 
   try {
-    run.measurements = cli::measure(scenario, seed);
-  } catch (const std::system_error &error) {
-    if (error.code() != std::errc::not_supported ||
-        args.values.contains("--profile-mode")) {
-      throw;
+    if (!known_case(scenario)) {
+      throw std::runtime_error("unknown case: " + scenario);
     }
 
+    run.measurements = cli::measure(scenario, seed);
+
+    run.metadata.emplace("status", bench::optional_value{"ok", {}});
+  } catch (const std::exception &error) {
     bench::series unavailable;
 
     unavailable.case_id = scenario;
@@ -266,6 +262,18 @@ void measure_child(const options &args, const fs::path &exe) {
 
     run.measurements.emplace(bench::stable_key(unavailable),
                              std::move(unavailable));
+
+    const auto *system = dynamic_cast<const std::system_error *>(&error);
+    if (!system || system->code() != std::errc::not_supported ||
+        args.values.contains("--profile-mode")) {
+      run.metadata.emplace("status", bench::optional_value{"error", {}});
+
+      save_run(output / "error.json", run);
+
+      throw;
+    }
+
+    run.metadata.emplace("status", bench::optional_value{"unavailable", {}});
   }
 
   run.metadata.emplace("workload_pid",
@@ -310,6 +318,8 @@ void execute_suite(const options &args, const fs::path &exe) {
 
   const auto id = run_id();
   auto run = cli::environment(id, elf_build_id(exe, output), "none");
+
+  bool partial = false;
 
   for (std::size_t scenario = 0; scenario < selected.size(); ++scenario) {
     for (std::uint64_t repeat = 0; repeat < repetitions; ++repeat) {
@@ -359,6 +369,8 @@ void execute_suite(const options &args, const fs::path &exe) {
 
         std::cerr << selected[scenario] << ": " << reason << "\n";
 
+        partial = true;
+
         cli::merge_process(run.measurements, raw.measurements, id + "-" + leaf);
 
         break;
@@ -367,6 +379,9 @@ void execute_suite(const options &args, const fs::path &exe) {
       cli::merge_process(run.measurements, raw.measurements, id + '-' + leaf);
     }
   }
+
+  run.metadata.emplace("status",
+                       bench::optional_value{partial ? "partial" : "ok", {}});
 
   save_run(output / "run.json", run);
   std::cout << output / "run.json" << '\n';

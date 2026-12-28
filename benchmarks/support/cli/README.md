@@ -50,6 +50,12 @@ records `warmup_iterations` for nanobench and `min_warmup_seconds` for Google
 Benchmark. The latter is a configured minimum. A different warmup or
 measurement unit prevents comparison.
 
+The run metadata includes `status`. A successful child reports `ok` and an
+unsupported workload reports `unavailable`. The suite reports `partial` when
+it includes unavailable workloads. Measurement exceptions write `error.json`
+with status `error` and a reason, then exit unsuccessfully. A process killed
+before writing a record can only leave its process diagnostics.
+
 ```sh
 "$bench" profile --tool samply --case scheduler/submit_wait \
   --input artifacts/current --out artifacts/cpu
