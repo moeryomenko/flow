@@ -2,7 +2,9 @@
 
 ## Unreleased
 
-- Retained extension controls now forward child retirement across the public and
+- Add [`flow::execution::bounded_consume`](docs/api/bounded-consume.md)
+  with a fixed window, typed errors and drain on cancellation. Retained
+  extension controls now forward child retirement across the public and
   native execution boundary.
 
 - Evaluate groups of domain transformations as nested calls. This preserves

@@ -615,6 +615,8 @@ alive through completion. Connection may allocate or throw unless the
 operation explicitly requires nonthrowing preparation. Never start the
 same operation twice.
 
+- [`bounded_consume<Item>`](bounded-consume.md) reserves capacity before
+  pulling input and holds each item through child retirement.
 - [`async_semaphore` and `async_acquire`](semaphore.md) provide FIFO grants
   and move-only `async_semaphore::permit` ownership. Acquisition can complete
   inline or on another caller. Nested releases and closes defer queued

@@ -45,6 +45,7 @@ foreach(example IN ITEMS pipe scheduling managed)
 endforeach()
 
 if(TARGET flow::execution)
+  include(flow_pipeline.cmake)
   add_executable(flow-execution-example execution.cpp)
   target_link_libraries(flow-execution-example PRIVATE flow::execution)
   set_target_properties(flow-execution-example PROPERTIES

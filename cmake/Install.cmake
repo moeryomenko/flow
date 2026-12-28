@@ -197,7 +197,7 @@ if(TARGET flow-execution)
                    "with_memory_resource", "schedule_with_resource", "bounded_queue",
                    "finally", "finally_always", "with_resource", "split", "when_any",
                    "repeat_n", "schedule_at", "schedule_after", "timeout_after",
-                   "async_semaphore", "async_acquire", "async_semaphore::permit",
+                   "bounded_consume", "async_semaphore", "async_acquire", "async_semaphore::permit",
                    "deliver_on_preserving", "any_sender", "static_connection"]
   }]=])
   string(JSON execution_capabilities SET "${execution_capabilities}"
