@@ -225,7 +225,11 @@ and receiver teardown. `flow.execution.domain-transform` covers discovery,
 diagnostics and chain lengths up to 64 steps. The separate
 [installed expression suite](../../tests/execution-v2/domain-expressions/)
 compares full event traces against literal calls compiled with the same
-compiler and flags. The two open move differences fail that suite.
+compiler and flags. The 36 and 67 call traces each show an extra move.
+The [35-call case](../../tests/execution-v2/domain-expressions/tests/public-calls35.cpp)
+exposes both differences. A nonthrowing move adds one transfer. With a
+potentially throwing move, only one of 33 default arguments remains alive
+when the consumer observes the chain.
 
 [Internal N5050 wording draft](n5050-domain-transform-wording.md)
 

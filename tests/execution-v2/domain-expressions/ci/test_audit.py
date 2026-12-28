@@ -19,16 +19,25 @@ class EvidenceGate(unittest.TestCase):
         self.cons_file = self.root / 'consumer.json'
         self.prod = [{'directory': str(self.producer), 'file': 'profile-guard.cpp',
                       'arguments': ['g++', '-std=c++26', '-fsanitize=thread', '-c', 'profile-guard.cpp']}]
-        self.cons = [{'directory': str(self.root), 'file': 'public-domains.cpp',
+        self.cons = [{'directory': str(self.root), 'file': source,
                       'arguments': ['g++', '-std=c++26', '-fsanitize=thread', '-isystem',
-                                    str(self.prefix / 'include'), '-c', 'public-domains.cpp']}]
+                                    str(self.prefix / 'include'), '-c', source]}
+                     for source in ('public-domains.cpp', 'public-calls35.cpp')]
     def audit(self):
         self.prod_file.write_text(json.dumps(self.prod))
         self.cons_file.write_text(json.dumps(self.cons))
         return ci.audit_commands(self.prod_file, self.cons_file, self.prefix,
                                  self.source, self.kit, self.producer, 'thread', 26)
     def test_instrumented_installed_consumer_is_accepted(self):
-        self.assertEqual(self.audit()['public_translation_units'], 1)
+        self.assertEqual(self.audit()['public_translation_units'], 2)
+    def test_missing_counterexample_is_rejected(self):
+        self.cons.pop()
+        with self.assertRaisesRegex(ValueError, 'missing real public'):
+            self.audit()
+    def test_uninstrumented_counterexample_is_rejected(self):
+        self.cons[1]['arguments'].remove('-fsanitize=thread')
+        with self.assertRaisesRegex(ValueError, 'sanitizer mismatch'):
+            self.audit()
     def test_uninstrumented_producer_is_rejected(self):
         self.prod[0]['arguments'].remove('-fsanitize=thread')
         with self.assertRaisesRegex(ValueError, 'sanitizer mismatch'):

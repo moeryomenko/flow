@@ -104,7 +104,7 @@ jobs:
                       out.write(f"Failure phase: `{r['failure_phase']}`. Inspect uploaded logs.\n\n")
               else:
                   out.write('No qualification receipt: setup did not complete. This is not a passing source verdict.\n\n')
-              out.write('Long-chain checks cover 33, 36 and 67 evaluation calls plus unwinding. Known residuals fail the job.\n')
+              out.write('Long-chain checks cover 33, 35, 36 and 67 evaluation calls plus unwinding. Known residuals fail the job.\n')
           PY
       - name: Upload diagnostics even on failure
         if: always()

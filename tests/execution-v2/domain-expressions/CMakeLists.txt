@@ -31,10 +31,17 @@ target_include_directories(expression-helper PRIVATE "${CMAKE_CURRENT_BINARY_DIR
 add_executable(literal-capacity tests/literal-capacity.cpp)
 add_executable(public-domains tests/public-domains.cpp)
 target_link_libraries(public-domains PRIVATE flow::execution)
+
+add_executable(public-calls35 tests/public-calls35.cpp)
+target_link_libraries(public-calls35 PRIVATE flow::execution)
+
 foreach(target IN ITEMS expression-helper literal-capacity public-domains)
   target_sources("${target}" PRIVATE "${oracle}")
   target_include_directories("${target}" PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/oracles")
   target_include_directories("${target}" SYSTEM PRIVATE "${BOOST_UT_INCLUDE_DIR}")
+endforeach()
+
+foreach(target IN ITEMS expression-helper literal-capacity public-domains public-calls35)
   set_target_properties("${target}" PROPERTIES CXX_EXTENSIONS OFF CXX_SCAN_FOR_MODULES OFF)
   target_compile_options("${target}" PRIVATE
     "$<$<CXX_COMPILER_ID:Clang,GNU>:-Wall;-Wextra;-Wpedantic>")
@@ -43,10 +50,11 @@ add_test(NAME literal-capacity COMMAND literal-capacity)
 add_test(NAME helper-expression COMMAND expression-helper)
 add_test(NAME public-domain-expression COMMAND public-domains)
 add_test(NAME public-long-chain-calls33 COMMAND public-domains --long-chain=30)
+add_test(NAME public-long-chain-calls35 COMMAND public-calls35)
 add_test(NAME public-long-chain-calls36 COMMAND public-domains --long-chain=33)
 add_test(NAME public-long-chain-calls67 COMMAND public-domains --long-chain=64)
 add_test(NAME public-long-unwind-calls36 COMMAND public-domains --long-unwind=33)
 set_tests_properties(literal-capacity helper-expression PROPERTIES TIMEOUT 60 LABELS oracle)
 set_tests_properties(public-domain-expression public-long-chain-calls33
-  public-long-chain-calls36 public-long-chain-calls67 public-long-unwind-calls36
+  public-long-chain-calls35 public-long-chain-calls36 public-long-chain-calls67 public-long-unwind-calls36
   PROPERTIES TIMEOUT 120 LABELS public)

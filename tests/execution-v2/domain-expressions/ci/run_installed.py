@@ -19,7 +19,7 @@ TOOLCHAINS = (
 )
 SANITIZERS = ('none', 'address', 'undefined', 'thread')
 LONG_TESTS = (
-    'public-long-chain-calls33', 'public-long-chain-calls36',
+    'public-long-chain-calls33', 'public-long-chain-calls35', 'public-long-chain-calls36',
     'public-long-chain-calls67', 'public-long-unwind-calls36',
 )
 
@@ -61,8 +61,9 @@ def include_paths(args, directory):
 def audit_commands(producer_file, consumer_file, prefix, source, kit, producer, mode, standard):
     producer_records = json.loads(producer_file.read_text())
     consumer_records = json.loads(consumer_file.read_text())
-    public_records = [r for r in consumer_records if Path(r['file']).name == 'public-domains.cpp']
-    if not producer_records or not public_records:
+    required_sources = {'public-domains.cpp', 'public-calls35.cpp'}
+    public_records = [r for r in consumer_records if Path(r['file']).name in required_sources]
+    if not producer_records or {Path(r['file']).name for r in public_records} != required_sources:
         raise ValueError('empty producer or missing real public consumer compilation')
     expected = selected_sanitizers(mode)
     for record in [*producer_records, *public_records]:

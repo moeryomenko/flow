@@ -57,3 +57,12 @@ event kinds in the order declared in `tests/trace-fixture.hpp`. A trace
 mismatch fails CTest. The 33, 36 and 67 call cases include both fixed
 points. The 36 call unwind case throws at step 31. The 36 and 67 call
 normal cases currently expose an extra move at a prvalue boundary.
+
+The [35-call counterexample](tests/public-calls35.cpp) builds directly
+against the installed package without generated inputs. Both move
+constructors count moves. Only their exception specifications differ.
+The literal expression observes zero moves and 33 live default arguments
+before the last fixed point. Both counts must agree with the public call,
+and all guards must be gone after each expression. Run
+`ctest --test-dir <consumer> -R public-long-chain-calls35 -V` to see
+both comparisons. This test remains red on the segmented evaluator.
