@@ -24,7 +24,8 @@ if(CMAKE_CURRENT_SOURCE_DIR STREQUAL CMAKE_SOURCE_DIR)
   endif()
   string(JSON facilities GET "${manifest}" execution facilities)
   foreach(name IN ITEMS consumption_limits consumption_layout consumption_storage
-      admit_on admit_with promise_without_await_transform
+      admit_on admit_with sequence_sender sequence_sender_tag set_next subscribe sequence_one
+      from_next iterate transform_each promise_without_await_transform
       bounded_consume async_semaphore async_acquire async_semaphore::permit deliver_on_preserving)
     string(FIND "${facilities}" "\"${name}\"" index)
     if(index EQUAL -1)
@@ -85,7 +86,7 @@ check_literal(4 "convert|conversion|cannot initialize")
 check_literal(5 "constraint|no matching|no viable")
 
 foreach(case IN ITEMS routes semaphore handoff bounded bounded-retirement bounded-environment
-    await-discovery consumption-limits window)
+    await-discovery sequence-senders consumption-limits window)
   set(target "flow-contract-${case}")
   add_executable("${target}" "${case}.cpp")
   target_link_libraries("${target}" PRIVATE flow::execution flow::extensions flow::memory)

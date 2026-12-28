@@ -141,6 +141,7 @@ target_sources(flow-execution
       "${PROJECT_SOURCE_DIR}/include/flow/detail/execution/algorithms.hpp"
       "${PROJECT_SOURCE_DIR}/include/flow/detail/execution/bounded-consume.hpp"
       "${PROJECT_SOURCE_DIR}/include/flow/detail/execution/consumption-window.hpp"
+      "${PROJECT_SOURCE_DIR}/include/flow/detail/execution/sequence.hpp"
       "${PROJECT_SOURCE_DIR}/include/flow/detail/execution/await-transform-discovery.hpp"
       "${PROJECT_SOURCE_DIR}/include/flow/detail/execution/semaphore.hpp"
       "${PROJECT_SOURCE_DIR}/include/flow/detail/execution/effects.hpp"

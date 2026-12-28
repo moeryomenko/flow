@@ -135,8 +135,8 @@ max_reorder, storage}`. The following example permits at most two occupied
 slots even when all items finish out of order.
 
 ```cpp
-auto work = ex::bounded_consume<int>(
-    next,
+auto work = ex::bounded_consume(
+    ex::iterate(std::vector{1, 2, 3}),
     [](int &x, std::size_t) { x *= 2; return ex::just(); },
     ex::consumption_limits{4, 16, 4, 1},
     [](const int &) noexcept { return std::size_t{4}; },
@@ -204,10 +204,64 @@ token is checked again after scheduling. The scheduler determines where
 admission runs and makes no promise about later processing.
 
 `admit_with(quota, next)` takes an `async_semaphore&` and owns `next`.
-Pass the result to `bounded_consume<Item>` as its source. Each
+Pass the result to `bounded_consume<Item>` or `from_next<Item>`. Each
 reservation uses `async_acquire(quota)` before calling the factory.
 Multiple consumers can share one quota. Keep it alive until all consumers
 and permits retire. Closing the semaphore stops waiting admissions.
 Already granted work may drain. Neither adapter adds a worker or waits
 synchronously for capacity. Exceptions in deferred factory invocation
 or nested connect become pull errors in phase `next`.
+
+## Sequence senders
+
+This is a Flow extension. The [compiled example](../../examples/flow_sequence.cpp)
+uses two run loops, a delayed acknowledgement and early cancellation.
+
+A `sequence_sender` is movable and advertises a nested
+`sequence_sender_concept` derived from `sequence_sender_tag`.
+`subscribe_t` dispatches `subscribe(std::move(sequence), receiver)` to
+the source member. The returned operation owns the receiver at a stable
+address. Start it once and keep it alive to terminal entry. Construction
+and subscription can throw while moving arguments or allocating control
+storage. They make no offers. No hidden worker drives a subscription.
+
+For each item, `set_next_t` calls `set_next(receiver, item_sender)` on an
+lvalue receiver via its member. Return a lazy acknowledgement sender.
+Use `then`, `let_value` or a scheduler transition to process the item,
+or return `just()` to discard it. Success must be `set_value()`.
+A single always-failing or stopped item can omit success entirely.
+The pull path requires a void success alternative. Errors obey the
+ownership rules above. The built-in sources check signatures and connect
+in the same forwarding environment. They propagate parent cancellation
+through an internal stop token and preserve forwarding queries such as
+the allocator.
+
+There is at most one outstanding offer. The next pull and the terminal
+wait for acknowledgement retirement, including registered borrows.
+A pre-stopped parent prevents even the first offer. Stop while a child
+runs requests cancellation and drains it. The receiver gets exactly one
+`set_value()`, `set_stopped()` or `set_error(consumption_error<E>)`.
+Acknowledgement failures have phase `process`. Throwing `set_next` or
+connect has phase `process_setup` with `std::exception_ptr`. Both carry
+the item index. A failure takes priority over stop. See the pull phases
+above for failures before an offer. The terminal may destroy the operation.
+Synchronize external state across notifying threads.
+
+* `sequence_one(sender)` owns one arbitrary lazy sender, including an
+  error sender. It uses a single allocator-backed control independent
+  of the pull pump. Its item index is zero.
+* `from_next<Item>(next)` owns the factory and uses a one-slot pump.
+  `iterate(vector)` owns its vector and moves each item once out of the
+  container. It supports move-only owners and excludes `vector<bool>`.
+* `transform_each(source, f)` owns the source and a copy-constructible
+  function with a nonthrowing move constructor, as required by the
+  receiver that stores it. Each offer lazily applies `then` with a fresh copy. A skipped
+  sender never invokes the function.
+* `bounded_consume(source, process, options...)` accepts the pull sources
+  returned by `from_next` and `iterate`. Arbitrary push sources implement
+  their own subscription and cannot acquire multiple credits this way.
+
+## Await discovery
+
+See [promise lookup](execution-v2-inventory.md#awaitable-discovery) for
+the portable fallback and its limitations.

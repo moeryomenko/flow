@@ -2,14 +2,15 @@
 
 ## Unreleased
 
-- Add weighted reservations, ordered commit, caller-backed slots, scheduler
+- Add [sequence subscriptions](docs/api/bounded-consume.md#sequence-senders),
+  weighted reservations, ordered commit, caller-backed slots, scheduler
   admission and shared semaphore admission. The count-only overload remains
-  available.
+  available. These additions raise the package minor version to 1.5.
 - Correct [promise lookup](docs/api/execution-v2-inventory.md#awaitable-discovery)
   for invalid `await_transform` calls. Final classes, unions and promises
   with virtual destructors that lack this name need the explicit
   `flow::execution::promise_without_await_transform` opt-in for identity
-  discovery. Flow 1.5 includes this new customization.
+  discovery.
 
 - Add [`flow::execution::bounded_consume`](docs/api/bounded-consume.md)
   with a fixed window, typed errors and drain on cancellation. Retained
