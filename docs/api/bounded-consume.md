@@ -155,7 +155,8 @@ overload keeps its original signatures and omits the policy state.
 | `storage` | Null selects allocator-backed slots. A non-null pointer borrows one exclusive slot buffer. |
 
 Invalid combinations throw `std::invalid_argument` at construction. The
-driver reserves before calling the factory. After pull retirement it may reduce the charge once using a
+driver reserves before scheduling, acquiring a permit or calling the
+factory. After pull retirement it may reduce the charge once using a
 nonthrowing `measure(const Item&)` convertible without throwing to
 `std::size_t`. Zero weight is valid. An excess produces an indexed
 `process_setup` error with a `std::length_error` exception. Omitting
@@ -171,8 +172,8 @@ capped at `max_reorder + 1` including the missing head. Zero serializes
 work. Slots embed a ring of pointers. Each entry checks the full index
 before use. Insertion and selection take constant time. Cancellation scans
 the ring once to discard pending items. An already selected commit may
-finish. Commit runs outside the mutex and may request stop. The item and
-charge remain reserved through commit and item destruction.
+finish. Commit runs outside the mutex and may request stop. The item,
+charge and any permit remain reserved through commit and item destruction.
 
 ### Caller storage
 
@@ -192,3 +193,21 @@ Concurrent use throws `std::logic_error`. Partial construction rolls back
 the lease. The shared control still uses the receiver allocator. There is
 no heap fallback for slots. As with the report, synchronize mutation of
 options and layouts.
+
+### Admission
+
+`admit_on(scheduler, next)` stores both arguments by value. Each call
+on this lvalue factory schedules before invoking `next`. The returned
+sender borrows the factory. Keep it at a stable address through retirement,
+as the pump does. Scheduler error or stop skips the factory. The forwarded
+token is checked again after scheduling. The scheduler determines where
+admission runs and makes no promise about later processing.
+
+`admit_with(quota, next)` takes an `async_semaphore&` and owns `next`.
+Pass the result to `bounded_consume<Item>` as its source. Each
+reservation uses `async_acquire(quota)` before calling the factory.
+Multiple consumers can share one quota. Keep it alive until all consumers
+and permits retire. Closing the semaphore stops waiting admissions.
+Already granted work may drain. Neither adapter adds a worker or waits
+synchronously for capacity. Exceptions in deferred factory invocation
+or nested connect become pull errors in phase `next`.

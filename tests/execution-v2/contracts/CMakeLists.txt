@@ -24,7 +24,7 @@ if(CMAKE_CURRENT_SOURCE_DIR STREQUAL CMAKE_SOURCE_DIR)
   endif()
   string(JSON facilities GET "${manifest}" execution facilities)
   foreach(name IN ITEMS consumption_limits consumption_layout consumption_storage
-      promise_without_await_transform
+      admit_on admit_with promise_without_await_transform
       bounded_consume async_semaphore async_acquire async_semaphore::permit deliver_on_preserving)
     string(FIND "${facilities}" "\"${name}\"" index)
     if(index EQUAL -1)

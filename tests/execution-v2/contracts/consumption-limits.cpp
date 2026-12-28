@@ -17,7 +17,63 @@ auto finite(int &n, int end) {
   };
 }
 
+struct manual_scheduler {
+  using scheduler_concept = ex::scheduler_tag;
+  completion_gate *gate;
+  bool operator==(const manual_scheduler &) const noexcept = default;
+  auto schedule() const noexcept { return gated_process{gate, nullptr, false}; }
+  auto query(ex::get_forward_progress_guarantee_t) const noexcept {
+    return ex::forward_progress_guarantee::weakly_parallel;
+  }
+};
+
 int main() {
+  "two pumps share a permit until the last retained borrow retires"_test = [] {
+    ex::async_semaphore quota(1);
+    observation a, b;
+    int first = 0, second = 0;
+    flow::native_detail::detail::child_retirement *hold{};
+    auto process = [&](int &, std::size_t) {
+      return ex::then(ex::read_env([&](const auto &env) noexcept {
+                        hold = &env.query(ex::detail::retirement_query{});
+                        hold->retain();
+                        return 0;
+                      }),
+                      [](int) noexcept {});
+    };
+    auto make = [&](int &n) {
+      return ex::bounded_consume<int>(ex::admit_with(quota, finite(n, 1)),
+                                      process, 1);
+    };
+    auto one = ex::connect(make(first), sink{&a, {}});
+    auto two = ex::connect(make(second), sink{&b, {}});
+    ex::start(one);
+    ex::start(two);
+    expect(first == 1 && second == 0 && !quota.try_acquire());
+    hold->release();
+    expect(second == 1 && !a.terminals && !b.terminals && !quota.try_acquire());
+    hold->release();
+    expect(a.report.completed == 1u && b.report.completed == 1u);
+    expect(a.terminals == 1 && b.terminals == 1 && bool(quota.try_acquire()));
+  };
+  "stop cancels a queued admission without touching the factory"_test = [] {
+    ex::async_semaphore quota(1);
+    auto closed = quota.try_acquire();
+    std::stop_source stop;
+    observation out;
+    int n = 0;
+    auto op =
+        ex::connect(ex::bounded_consume<int>(
+                        ex::admit_with(quota, finite(n, 1)),
+                        [](int &, std::size_t) { return inline_process{}; }, 2),
+                    sink{&out, stop.get_token()});
+    ex::start(op);
+    stop.request_stop();
+    closed.reset();
+    expect(n == 0 && out.terminals == 1 &&
+           out.outcome == observation::kind::stopped);
+    expect(bool(quota.try_acquire()));
+  };
   "zero weight allows a full reservation and stop inside commit closes admission"_test =
       [] {
         for (bool cancel : {false, true}) {
@@ -44,6 +100,21 @@ int main() {
                         : out.report.peak_occupied == 1u);
         }
       };
+  "throwing process setup drains the measured charge and permit"_test = [] {
+    ex::async_semaphore quota(1);
+    int n = 0;
+    observation out;
+    auto s = ex::bounded_consume<int>(
+        ex::admit_with(quota, finite(n, 2)),
+        [](int &, std::size_t) -> inline_process { throw 42; },
+        ex::consumption_limits{2, 4, 4},
+        [](const int &) noexcept { return 1u; });
+    auto op = ex::connect(std::move(s), sink{&out, {}});
+    ex::start(op);
+    expect(n == 1 && out.terminals == 1 && out.failure &&
+           out.failure->phase == ex::consumption_phase::process_setup &&
+           bool(quota.try_acquire()));
+  };
   "two completion threads elect one driver for ordered commit"_test = [] {
     observation out;
     int n = 0;
@@ -73,6 +144,34 @@ int main() {
     y.join();
     expect(count == 2u && result == std::array{0, 1});
     expect(out.terminals == 1 && out.report.completed == 2u);
+  };
+  "admission waits for the scheduler and propagates failure or stop"_test = [] {
+    for (int mode : {0, 1, 2}) {
+      completion_gate gate;
+      std::stop_source stop;
+      int n = 0;
+      observation out;
+      auto source = ex::admit_on(manual_scheduler{&gate}, finite(n, 1));
+      auto s = ex::bounded_consume<int>(
+          std::move(source),
+          [](int &, std::size_t) { return inline_process{}; }, 2);
+      auto op = ex::connect(std::move(s), sink{&out, stop.get_token()});
+      ex::start(op);
+      expect(n == 0 && gate.pending() == 1u);
+      if (mode == 2)
+        stop.request_stop();
+      expect(gate.complete_one(mode == 1));
+      if (!mode) {
+        expect(n == 1 && out.terminals == 0 && gate.pending() == 1u);
+        expect(gate.complete_one());
+        expect(out.report.completed == 1u);
+      } else {
+        expect(n == 0);
+        expect(out.outcome == (mode == 1 ? observation::kind::error
+                                         : observation::kind::stopped));
+      }
+      expect(out.terminals == 1);
+    }
   };
   "reserve before pull and release unused bytes"_test = [] {
     int n = 0;
@@ -196,5 +295,17 @@ int main() {
     owner.emplace(ex::connect(make(&exact), sink{&out, {}}));
     ex::start(*owner);
     expect(!owner && !exact.busy() && out.terminals == 2);
+  };
+  "scheduling defers even factory invocation"_test = [] {
+    int n = 0;
+    observation out;
+    auto source = ex::admit_on(ex::inline_scheduler{}, finite(n, 3));
+    auto s = ex::bounded_consume<int>(
+        std::move(source), [](int &, std::size_t) { return inline_process{}; },
+        2);
+    auto op = ex::connect(std::move(s), sink{&out, {}});
+    expect(n == 0);
+    ex::start(op);
+    expect(n == 3 && out.report.next_starts == 4u && out.terminals == 1);
   };
 }

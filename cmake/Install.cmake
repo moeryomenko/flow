@@ -198,7 +198,7 @@ if(TARGET flow-execution)
                    "finally", "finally_always", "with_resource", "split", "when_any",
                    "repeat_n", "schedule_at", "schedule_after", "timeout_after",
                    "consumption_limits", "consumption_storage", "consumption_layout",
-                   "promise_without_await_transform",
+                   "admit_on", "admit_with", "promise_without_await_transform",
                    "bounded_consume", "async_semaphore", "async_acquire", "async_semaphore::permit",
                    "deliver_on_preserving", "any_sender", "static_connection"]
   }]=])

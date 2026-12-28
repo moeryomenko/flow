@@ -1,6 +1,7 @@
 #pragma once
 
 #include <flow/detail/execution/consumption-window.hpp>
+#include <flow/detail/execution/semaphore.hpp>
 #include <flow/execution.hpp>
 #include <flow/ext/handoff.hpp>
 
@@ -38,6 +39,66 @@ template <class Error> struct consumption_error {
 };
 
 namespace detail {
+
+// Scheduling can succeed after cancellation. Check the forwarded token
+// again at the actual admission point, before touching the borrowed factory.
+struct admission_gate {
+  using sender_concept = sender_tag;
+  template <class Self, class... E>
+  static consteval auto get_completion_signatures() {
+    return completion_signatures<set_value_t(), set_stopped_t()>{};
+  }
+  template <class R> struct operation {
+    using operation_state_concept = operation_state_tag;
+    R receiver;
+    void start() & noexcept {
+      if (execution::get_stop_token(execution::get_env(receiver))
+              .stop_requested())
+        execution::set_stopped(std::move(receiver));
+      else
+        execution::set_value(std::move(receiver));
+    }
+  };
+  template <class R> auto connect(R r) const {
+    return operation<R>{std::move(r)};
+  }
+};
+
+template <class Next> auto admitted_pull(Next &next) {
+  return execution::let_value(
+      admission_gate{},
+      [source = std::addressof(next)] { return std::invoke(*source); });
+}
+
+template <class Next> struct shared_admission {
+  async_semaphore *quota;
+  Next next;
+};
+
+struct no_quota {};
+template <class N> struct pull_access {
+  using grant = no_quota;
+  static decltype(auto) make(N &next, grant &)
+    requires std::invocable<N &>
+  {
+    return std::invoke(next);
+  }
+};
+
+template <class N> struct pull_access<shared_admission<N>> {
+  using grant = async_semaphore::permit;
+  static auto make(shared_admission<N> &source, grant &slot) {
+    return execution::let_value(execution::async_acquire(*source.quota),
+                                [&source, &slot](grant &permit) {
+                                  slot = std::move(permit);
+                                  return admitted_pull(source.next);
+                                });
+  }
+};
+
+template <class N>
+using pull_sender = decltype(pull_access<N>::make(
+    std::declval<N &>(), std::declval<typename pull_access<N>::grant &>()));
 
 struct fixed_reservation {};
 struct unordered_delivery {};
@@ -179,7 +240,7 @@ using consumption_registration =
     stop_callback_for_t<stop_token_of_t<E>, consumption_cancel>;
 
 template <class Item, class N, class P, class E> struct consumption_traits {
-  using Source = std::invoke_result_t<N &>;
+  using Source = pull_sender<N>;
   using Processor = std::invoke_result_t<P &, Item &, std::size_t>;
   using Input = completion_signatures_of_t<Source, consumption_env<E>>;
   using Output = completion_signatures_of_t<Processor, consumption_env<E>>;
@@ -195,7 +256,7 @@ template <class Item, class N, class P, class E> struct consumption_traits {
 template <class Item, class N, class P, class E>
 consteval auto consumption_signatures() {
   using Env = consumption_env<E>;
-  if constexpr (sender_in<std::invoke_result_t<N &>, Env> &&
+  if constexpr (sender_in<pull_sender<N>, Env> &&
                 sender_in<std::invoke_result_t<P &, Item &, std::size_t>,
                           Env> &&
                 requires { typename consumption_registration<E>; }) {
@@ -246,6 +307,7 @@ class consumption_control final
     slot *link{};
     Event event{};
     bool first_error{};
+    [[no_unique_address]] typename pull_access<N>::grant permit;
     [[no_unique_address]] std::conditional_t<has_window<P>, std::size_t,
                                              no_charge> charge{};
     [[no_unique_address]] std::conditional_t<ordered_window<P>, slot *,
@@ -355,7 +417,8 @@ class consumption_control final
           throw std::overflow_error("bounded_consume pull count");
 
         s.read.emplace(emplace_operation{[&] {
-          return execution::connect(std::invoke(next_), typename T::Read{&s});
+          return execution::connect(pull_access<N>::make(next_, s.permit),
+                                    typename T::Read{&s});
         }});
       } else {
         if constexpr (measured_window<P>)
@@ -442,6 +505,8 @@ class consumption_control final
     s.item.reset();
     if constexpr (has_window<P>)
       budget_.release(s.charge);
+    if constexpr (!std::same_as<typename pull_access<N>::grant, no_quota>)
+      s.permit.reset();
     s.index.reset();
     s.link = free_;
     free_ = &s;
@@ -651,9 +716,9 @@ template <class Item, class N, class P> struct consumption_sender {
 
 template <detail::consumption_owner Item, class Next, class Process>
   requires std::move_constructible<Next> && std::move_constructible<Process> &&
-           std::invocable<Next &> &&
+
            std::invocable<Process &, Item &, std::size_t> &&
-           sender<std::invoke_result_t<Next &>> &&
+           sender<detail::pull_sender<Next>> &&
            sender<std::invoke_result_t<Process &, Item &, std::size_t>>
 auto bounded_consume(Next next, Process process, std::size_t max_inflight) {
   if (!detail::consumption_fits(max_inflight, 1))
@@ -668,9 +733,9 @@ template <detail::consumption_owner Item, class Next, class Process,
           class Commit = detail::unordered_delivery>
   requires std::move_constructible<Next> && std::move_constructible<Process> &&
            std::move_constructible<Measure> &&
-           std::move_constructible<Commit> && std::invocable<Next &> &&
+           std::move_constructible<Commit> &&
            std::invocable<Process &, Item &, std::size_t> &&
-           sender<std::invoke_result_t<Next &>> &&
+           sender<detail::pull_sender<Next>> &&
            sender<std::invoke_result_t<Process &, Item &, std::size_t>> &&
            (std::same_as<Measure, detail::fixed_reservation> ||
             std::is_nothrow_invocable_r_v<std::size_t, Measure &,
@@ -691,6 +756,34 @@ auto bounded_consume(Next next, Process process, consumption_limits limits,
   return detail::consumption_sender<Item, Next, Work>{
       std::move(next),
       Work{std::move(process), std::move(measure), std::move(commit)}, limits};
+}
+
+// Defer even the factory invocation until admission on the scheduler.
+// The pump retains the factory through the final retirement notification.
+namespace detail {
+template <class Sch, class Next> struct admission_factory {
+  Sch scheduler;
+  Next next;
+  auto operator()() & {
+    auto admitted =
+        execution::then(execution::schedule(scheduler), []() noexcept {});
+
+    return execution::let_value(std::move(admitted),
+                                [this] { return admitted_pull(next); });
+  }
+};
+} // namespace detail
+template <class Next>
+  requires std::invocable<Next &> && sender<std::invoke_result_t<Next &>>
+auto admit_with(async_semaphore &quota, Next next) {
+  return detail::shared_admission<Next>{&quota, std::move(next)};
+}
+
+template <scheduler Sch, class Next>
+  requires std::invocable<Next &> && sender<std::invoke_result_t<Next &>>
+auto admit_on(Sch scheduler, Next next) {
+  return detail::admission_factory<Sch, Next>{std::move(scheduler),
+                                              std::move(next)};
 }
 
 } // namespace flow::execution
