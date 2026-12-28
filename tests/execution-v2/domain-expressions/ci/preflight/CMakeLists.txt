@@ -1,0 +1,7 @@
+cmake_minimum_required(VERSION 4.4)
+project(flow_domain_runtime_preflight LANGUAGES CXX)
+find_package(Threads REQUIRED)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
+add_executable(runtime-smoke main.cpp)
+target_link_libraries(runtime-smoke PRIVATE Threads::Threads)

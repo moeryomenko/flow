@@ -1,0 +1,58 @@
+# Installed domain expression tests
+
+The manual workflow in `.github/workflows/flow-domain-installed.yml` takes
+the evaluator diff from the checked-out candidate relative to Flow
+`3f84ecd0460e8e01f2c964262f6215706f34420f`. It applies that one header
+change in a fresh detached worktree. The standalone tests live in the
+candidate checkout. The producer uses neither the checkout's headers nor
+the old generated helper. The consumer links the relocated installation's
+`flow::execution` target.
+
+Use a Linux runner with CMake 4.4+, Python 3.9+, Ninja, Git, the qualified
+GCC and Clang toolchains, their sanitizer runtimes and both standard
+libraries. Set `FLOW_UT_INCLUDE` to the verified Boost.UT include directory
+used by the repository's tests. The lab comes from the supplied
+`flow-domain-transform-kit.zip`. Its third-party headers are unnecessary.
+
+To run one cell locally from the candidate checkout, use a fresh output
+directory. This example assumes the candidate is the uncommitted header
+patch on the pinned base.
+
+```sh
+base=3f84ecd0460e8e01f2c964262f6215706f34420f
+root=$(mktemp -d "$PWD/.worktrees/domain.XXXXXX")
+git diff --no-ext-diff --binary "$base" -- include/flow/detail/execution/domains.hpp > "$root/change.patch"
+git worktree add --detach "$root/source" "$base"
+git -C "$root/source" apply --check "$root/change.patch"
+git -C "$root/source" apply "$root/change.patch"
+python3 -B tests/execution-v2/domain-expressions/ci/run_installed.py \
+  --source "$root/source" --build "$root/build" --results "$root/results" \
+  --family gcc --compiler g++ --standard 23 --profile portable --sanitizer address
+```
+
+| Family | Library | Profile | Standards |
+| --- | --- | --- | --- |
+| gcc | libstdc++ | portable | 23, 26 |
+| gcc | libstdc++ | strict | 26 |
+| clang | libstdc++ | portable | 23, 26 |
+| clang | libc++ | clang-compat | 26 |
+
+Run each configuration with `none`, `address`, `undefined` and `thread`
+separately. Leak detection is enabled for ASan. The runtime smoke starts
+a thread. The expression tests are sequential and do not establish race
+freedom for concurrent protocols.
+
+The two Python generators write independent literal oracles and a
+historical bounded control into the consumer's binary directory.
+Only `expression-helper` sees the control include directory. It exercises
+throwing start constructors as well as throwing completion constructors.
+The public start query requires nothrow default construction. The public
+tests inject exceptions into completion constructors and every call of
+the short chain, including both start calls.
+
+Read `result.json` first. The command logs and JUnit show the first failed
+phase and all executed cases. The trace pairs in `traces/` use integer
+event kinds in the order declared in `tests/trace-fixture.hpp`. A trace
+mismatch fails CTest. The 33, 36 and 67 call cases include both fixed
+points. The 36 call unwind case throws at step 31. The 36 and 67 call
+normal cases currently expose an extra move at a prvalue boundary.

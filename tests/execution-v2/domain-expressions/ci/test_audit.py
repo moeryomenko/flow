@@ -1,0 +1,58 @@
+#!/usr/bin/env python3
+"""Tests for the CI evidence gate; these do not simulate public Flow."""
+import json
+from pathlib import Path
+import tempfile
+import unittest
+import run_installed as ci
+
+class EvidenceGate(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.root = Path(self.temp.name)
+        self.prefix = self.root / 'relocated-prefix'
+        self.source = self.root / 'source'
+        self.kit = self.root / 'kit'
+        self.producer = self.root / 'producer'
+        self.prod_file = self.root / 'producer.json'
+        self.cons_file = self.root / 'consumer.json'
+        self.prod = [{'directory': str(self.producer), 'file': 'profile-guard.cpp',
+                      'arguments': ['g++', '-std=c++26', '-fsanitize=thread', '-c', 'profile-guard.cpp']}]
+        self.cons = [{'directory': str(self.root), 'file': 'public-domains.cpp',
+                      'arguments': ['g++', '-std=c++26', '-fsanitize=thread', '-isystem',
+                                    str(self.prefix / 'include'), '-c', 'public-domains.cpp']}]
+    def audit(self):
+        self.prod_file.write_text(json.dumps(self.prod))
+        self.cons_file.write_text(json.dumps(self.cons))
+        return ci.audit_commands(self.prod_file, self.cons_file, self.prefix,
+                                 self.source, self.kit, self.producer, 'thread', 26)
+    def test_instrumented_installed_consumer_is_accepted(self):
+        self.assertEqual(self.audit()['public_translation_units'], 1)
+    def test_uninstrumented_producer_is_rejected(self):
+        self.prod[0]['arguments'].remove('-fsanitize=thread')
+        with self.assertRaisesRegex(ValueError, 'sanitizer mismatch'):
+            self.audit()
+    def test_source_header_leak_is_rejected(self):
+        self.cons[0]['arguments'] += ['-I' + str(self.source / 'include')]
+        with self.assertRaisesRegex(ValueError, 'overlay leaked'):
+            self.audit()
+    def test_lab_helper_overlay_is_rejected(self):
+        self.cons[0]['arguments'] += ['-isystem', str(self.kit / 'include')]
+        with self.assertRaisesRegex(ValueError, 'overlay leaked'):
+            self.audit()
+    def test_language_downgrade_is_rejected(self):
+        self.cons[0]['arguments'][1] = '-std=c++23'
+        with self.assertRaisesRegex(ValueError, 'standard mismatch'):
+            self.audit()
+    def test_disabling_flags_are_rejected(self):
+        self.cons[0]['arguments'] += ['-fno-sanitize=all']
+        with self.assertRaisesRegex(ValueError, 'disabling'):
+            self.audit()
+    def test_missing_public_target_is_rejected(self):
+        self.cons[0]['file'] = 'engine.cpp'
+        with self.assertRaisesRegex(ValueError, 'missing real public'):
+            self.audit()
+
+if __name__ == '__main__':
+    unittest.main()
