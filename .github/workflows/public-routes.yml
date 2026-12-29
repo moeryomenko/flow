@@ -1,0 +1,44 @@
+name: Flow public scheduler routes
+on:
+  workflow_dispatch:
+    inputs:
+      sanitizers:
+        description: Include separate ASan, UBSan and TSan builds
+        type: boolean
+        default: false
+permissions:
+  contents: read
+jobs:
+  installed:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        family: [gcc, clang]
+        standard: ['23', '26']
+        sanitizer: ${{ fromJSON(inputs.sanitizers && '["none","address","undefined","thread"]' || '["none"]') }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Build Flow and verify the relocated consumer
+        env:
+          FAMILY: ${{ matrix.family }}
+          STANDARD: ${{ matrix.standard }}
+          SANITIZER: ${{ matrix.sanitizer }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p reports
+          docker run --rm -e FAMILY -e STANDARD -e SANITIZER \
+            -v "$GITHUB_WORKSPACE:/flow" -w /flow \
+            archlinux@sha256:4d20337386fe97f8da4f9815250ea19adbb813db31a8e2cf47d9c8dceefd6c7b \
+            bash .github/ci/public-routes.sh 2>&1 | tee reports/build.log
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: routes-${{ matrix.family }}-${{ matrix.standard }}-${{ matrix.sanitizer }}-${{ github.run_attempt }}
+          path: reports/
+          if-no-files-found: error
+          retention-days: 7

@@ -3,7 +3,7 @@ from collections import Counter
 import json
 import os
 from pathlib import Path
-import re
+import shlex
 import sys
 import xml.etree.ElementTree as ET
 
@@ -58,13 +58,27 @@ def main():
         errors.append("compiler mismatch")
     mode = {"23": {"23", "2b"}, "26": {"26", "2c"}}[os.environ["STANDARD"]]
     san = os.environ["SANITIZER"]
+    manifest = json.loads((report / "features.json").read_text())
+    if manifest["execution"]["language_profile"] != "portable":
+        errors.append("execution profile mismatch")
     checked = Counter()
     for cmd in json.loads((report / "compile_commands.json").read_text()):
-        line = cmd["command"]
-        flags = re.findall(r"-std=c[+][+](\w+)", line)
-        if (not flags or flags[-1] not in mode or str(root / "relocated") not in line
-                or str(Path.cwd() / "include") in line
-                or (san != "none" and "-fsanitize=" + san not in line)):
+        args = shlex.split(cmd["command"])
+        flags = [arg for arg in args if arg.startswith("-std=")]
+        includes = [Path(args[i + 1]).resolve() for i, arg in enumerate(args)
+                    if arg == "-isystem"]
+        extra = any(arg.startswith(("-I", "-iquote", "-idirafter"))
+                    or (arg.startswith("-isystem") and arg != "-isystem")
+                    for arg in args)
+        defines = {arg.removeprefix("-D").split("=")[0] for arg in args}
+        incompatible = {"FLOW_EXECUTION_CXX26_PACKS", "FLOW_EXECUTION_STRICT_CXX26",
+                        "FLOW_EXECUTION_PROFILE_PROBE"}
+        sanitizers = [arg for arg in args if arg.startswith("-fsanitize=")]
+        if (len(flags) != 1 or flags[0] not in {"-std=c++" + v for v in mode}
+                or extra or includes != [Path(os.environ["FLOW_UT_INCLUDE"]).resolve(),
+                                         (root / "relocated/include").resolve()]
+                or defines & incompatible
+                or sanitizers != ([] if san == "none" else ["-fsanitize=" + san])):
             errors.append("wrong mode or include path " + cmd["file"])
         checked[Path(cmd["file"]).name] += 1
     sources = Counter(name.rsplit(".", 1)[-1] + ".cpp" for name in required())
