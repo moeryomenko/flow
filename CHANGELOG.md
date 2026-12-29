@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Fix [scheduler provenance in nested handlers](docs/api/execution-v2-inventory.md#scheduler-provenance-in-a-nested-let-sender)
+  in Flow 1.7.3. Synchronous replacements preserve provable completion
+  sites.
+  Rebuild consumers of the changed templates. Use an explicit transfer
+  or a local environment property when the handler needs a known scheduler.
+
 - Fix [scheduler inheritance through packing and dynamic replacement](docs/api/execution-v2-inventory.md#scheduler-provenance-in-a-nested-let-sender)
   in Flow 1.7.2. `into_variant` and `stopped_as_optional` preserve proven
   completion sites. A nested `let_*` can no longer inherit the caller's

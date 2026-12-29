@@ -171,6 +171,47 @@ inline constexpr bool inline_replacement<sender_expression<Tag, Data>> =
     std::same_as<Tag, just_t> || std::same_as<Tag, just_error_t> ||
     std::same_as<Tag, just_stopped_t> || std::same_as<Tag, read_env_factory>;
 
+// A continuation inherits its input site only if every step is local.
+// Check each child in the environment seen by its own connect. Never
+// recurse into an arbitrary domain rewrite that could grow the tree.
+template <class S, class E> consteval bool completes_inline();
+
+template <class S, class E, class Actual = std::remove_cvref_t<S>>
+struct inline_tree {
+  static constexpr bool value = inline_replacement<Actual>;
+};
+
+template <class S, class E, class Tag, class Data, class C>
+struct inline_tree<S, E, sender_expression<Tag, Data, C>> {
+  using Child = expression_child_t<S>;
+  static consteval bool check() {
+    if constexpr (std::same_as<Tag, write_env_adaptor>)
+      return completes_inline<Child, written_environment<Data, E>>();
+    else if constexpr (std::same_as<Tag, then_t> ||
+                       std::same_as<Tag, upon_error_t> ||
+                       std::same_as<Tag, upon_stopped_t> ||
+                       std::same_as<Tag, into_variant_t> ||
+                       std::same_as<Tag, stopped_as_optional_t>)
+      return completes_inline<Child, forwarded_environment<E>>();
+    else
+      return false;
+  }
+  static constexpr bool value = check();
+};
+
+template <class S, class E> consteval bool completes_inline() {
+  if constexpr (requires { typename transformed_sender<S, E>::type; }) {
+    using Actual = typename transformed_sender<S, E>::type;
+    if constexpr (std::same_as<std::remove_cvref_t<Actual>,
+                               std::remove_cvref_t<S>>)
+      return inline_tree<Actual, E>::value;
+    else
+      return inline_replacement<std::remove_cvref_t<Actual>>;
+  } else {
+    return false;
+  }
+}
+
 template <class Selected, class Fn, class Child, class... E>
 struct let_signature {
   template <class Tag, class... A>
@@ -256,13 +297,9 @@ public:
       using Result =
           completion_signatures_of_t<Nested, nested_environment<E, A...>...>;
 
-      using Actual =
-          typename transformed_sender<Nested,
-                                      nested_environment<E, A...>...>::type;
-
-      using Site =
-          std::conditional_t<inline_replacement<std::remove_cvref_t<Actual>>,
-                             Key, unknown_site>;
+      using Site = std::conditional_t<
+          (completes_inline<Nested, nested_environment<E, A...>>() && ...), Key,
+          unknown_site>;
 
       using Setup = std::conditional_t<
           may_throw<Nested, A...> &&

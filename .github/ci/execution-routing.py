@@ -13,7 +13,8 @@ def required():
             "flow.execution.contract.signature-routing",
             "flow.execution.contract.provenance",
             "flow.execution.contract.dynamic-routing",
-            "flow.execution.contract.packing-discovery"}
+            "flow.execution.contract.packing-discovery",
+            "flow.execution.contract.site-routing"}
 
 
 def validate(tests, results):

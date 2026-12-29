@@ -542,6 +542,9 @@ alone leaves inheritance intact, including for synchronous `just`.
   A setup failure runs on the input resource. Unselected completions
   retain their input key. After domain transformation, plain `just`,
   `just_error`, `just_stopped` and `read_env` also complete there.
+  The proof crosses unchanged `then`, `upon_error`, `upon_stopped`,
+  `into_variant`, `stopped_as_optional` and `write_env` expressions. Each
+  child is checked after domain transformation in its projected environment.
   Other replacements can migrate. An output reachable through any such
   replacement blocks implicit start scheduler inheritance, even with a
   single input and output type. An explicit subsequent transfer can
@@ -568,4 +571,4 @@ Run `bash .github/ci/execution-routing.sh` with `FAMILY=gcc` or `clang`,
 `thread`. Set `FLOW_UT_INCLUDE` to the verified include root of
 [Boost.UT](https://github.com/boost-ext/ut/tree/1e8e7b7608f1c430a5072b1f5289b55a56f6f564)
 (Boost Software License 1.0) and `FLOW_REPORT_DIR` to a separate directory
-per configuration. Each run writes all five contract results to `result.xml`.
+per configuration. Each run writes all six contract results to `result.xml`.
