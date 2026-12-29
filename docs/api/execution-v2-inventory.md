@@ -603,4 +603,4 @@ Run `bash .github/ci/execution-routing.sh` with `FAMILY=gcc` or `clang`,
 `thread`. Set `FLOW_UT_INCLUDE` to the verified include root of
 [Boost.UT](https://github.com/boost-ext/ut/tree/1e8e7b7608f1c430a5072b1f5289b55a56f6f564)
 (Boost Software License 1.0) and `FLOW_REPORT_DIR` to a separate directory
-per configuration. Each run writes all eight contract results to `result.xml`.
+per configuration. Each run writes all ten contract results to `result.xml`.
