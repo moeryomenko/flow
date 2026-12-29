@@ -26,6 +26,7 @@ if(CMAKE_CURRENT_SOURCE_DIR STREQUAL CMAKE_SOURCE_DIR)
   foreach(name IN ITEMS consumption_limits consumption_layout consumption_storage
       admit_on admit_with sequence_sender sequence_sender_tag set_next subscribe sequence_one
       from_next iterate transform_each promise_without_await_transform
+      async_commit
       bounded_consume async_semaphore async_acquire async_semaphore::permit deliver_on_preserving)
     string(FIND "${facilities}" "\"${name}\"" index)
     if(index EQUAL -1)
@@ -86,7 +87,8 @@ check_literal(4 "convert|conversion|cannot initialize")
 check_literal(5 "constraint|no matching|no viable")
 
 foreach(case IN ITEMS routes semaphore handoff bounded bounded-retirement bounded-environment
-    await-discovery sequence-senders consumption-limits window)
+    await-discovery sequence-senders consumption-limits window
+    parity-commit)
   set(target "flow-contract-${case}")
   add_executable("${target}" "${case}.cpp")
   target_link_libraries("${target}" PRIVATE flow::execution flow::extensions flow::memory)
@@ -116,3 +118,21 @@ if(FLOW_EXECUTION_PROFILE STREQUAL "portable")
   set_property(TARGET flow-permit-peer PROPERTY CXX_STANDARD 23)
 endif()
 target_link_libraries(flow-contract-semaphore PRIVATE flow-permit-peer)
+
+function(flow_parity_contract group)
+  set(target "flow-parity-${group}")
+  add_executable("${target}" "parity-${group}.cpp")
+  target_link_libraries("${target}" PRIVATE flow::execution flow::extensions flow::memory)
+  set_target_properties("${target}" PROPERTIES
+    CXX_STANDARD ${execution_test_standard} CXX_STANDARD_REQUIRED ON
+    CXX_EXTENSIONS OFF CXX_SCAN_FOR_MODULES OFF COMPILE_WARNING_AS_ERROR ON)
+  target_compile_options("${target}" PRIVATE
+    "$<$<CXX_COMPILER_FRONTEND_VARIANT:GNU>:-Wall;-Wextra;-Wpedantic>"
+    "$<$<CXX_COMPILER_FRONTEND_VARIANT:MSVC>:/W4>")
+  foreach(id IN LISTS ARGN)
+    add_test(NAME "flow.parity.${id}" COMMAND "${target}" "${id}")
+    set_tests_properties("flow.parity.${id}" PROPERTIES LABELS integration TIMEOUT 120)
+  endforeach()
+endfunction()
+
+flow_parity_contract(admission P0-05 P0-06 P2-08)

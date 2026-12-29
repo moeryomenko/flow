@@ -30,7 +30,21 @@ struct consumption_report {
   std::size_t peak_occupied{};
 };
 
-enum class consumption_phase { next, process, next_setup, process_setup };
+enum class consumption_phase {
+  next,
+  process,
+  next_setup,
+  process_setup,
+  commit,
+  commit_setup
+};
+
+template <class Factory> struct async_commit_policy {
+  Factory factory;
+};
+template <std::move_constructible Factory> auto async_commit(Factory factory) {
+  return async_commit_policy<Factory>{std::move(factory)};
+}
 
 template <class Error> struct consumption_error {
   consumption_phase phase;
@@ -85,17 +99,33 @@ template <class N> struct pull_access {
   }
 };
 
+template <class N>
+auto start_admitted(N &next, typename pull_access<N>::grant &grant) {
+  return execution::let_value(admission_gate{}, [&next, &grant] {
+    return pull_access<N>::make(next, grant);
+  });
+}
+
 template <class N> struct pull_access<shared_admission<N>> {
-  using grant = async_semaphore::permit;
+  struct grant {
+    async_semaphore::permit outer;
+    [[no_unique_address]] typename pull_access<N>::grant inner;
+    void reset() noexcept {
+      if constexpr (!std::same_as<typename pull_access<N>::grant, no_quota>)
+        inner.reset();
+
+      outer.reset();
+    }
+  };
   static auto make(shared_admission<N> &source, grant &slot) {
-    return execution::let_value(execution::async_acquire(*source.quota),
-                                [&source, &slot](grant &permit) {
-                                  slot = std::move(permit);
-                                  return admitted_pull(source.next);
-                                });
+    return execution::let_value(
+        execution::async_acquire(*source.quota),
+        [&source, &slot](async_semaphore::permit &permit) {
+          slot.outer = std::move(permit);
+          return start_admitted(source.next, slot.inner);
+        });
   }
 };
-
 template <class N>
 using pull_sender = decltype(pull_access<N>::make(
     std::declval<N &>(), std::declval<typename pull_access<N>::grant &>()));
@@ -113,6 +143,24 @@ template <class Process, class Measure, class Commit> struct window_process {
     return std::invoke(process, item, std::size_t(index));
   }
 };
+template <class C> inline constexpr bool is_async_commit = false;
+template <class F>
+inline constexpr bool is_async_commit<async_commit_policy<F>> = true;
+
+template <class C, class Item>
+concept async_commit_for = is_async_commit<C> && requires(C &c, Item &x) {
+  { std::invoke(c.factory, x, std::size_t{}) } -> sender;
+};
+template <class P, class Item> struct publication {
+  static constexpr bool enabled = false;
+  using source = decltype(execution::just());
+};
+template <class P, class M, class F, class Item>
+struct publication<window_process<P, M, async_commit_policy<F>>, Item> {
+  static constexpr bool enabled = true;
+  using source = std::invoke_result_t<F &, Item &, std::size_t>;
+};
+
 template <class P> inline constexpr bool has_window = false;
 template <class P, class M, class C>
 inline constexpr bool has_window<window_process<P, M, C>> = true;
@@ -158,6 +206,15 @@ struct consumption_channel<set_error_t(T)>
     : std::bool_constant<consumption_owner<std::remove_reference_t<T>> &&
                          !std::is_lvalue_reference_v<T>> {};
 
+// An ACK or a commit may be known to always fail or stop. Only a
+// successful alternative (if present) must carry no values.
+template <class... S>
+consteval bool void_child_channels(completion_signatures<S...>) {
+  return sizeof...(S) != 0 &&
+         ((std::same_as<S, set_value_t()> || consumption_channel<S>::value) &&
+          ...);
+}
+
 template <class... V, class... S>
 consteval bool consumption_channels(completion_signatures<S...>) {
   return ((std::same_as<S, set_value_t(V...)> ||
@@ -199,7 +256,7 @@ template <class Item, class E, class Errors> struct consumption_entry {
   }
 };
 
-template <class Item, class E, class Errors, bool Pull>
+template <class Item, class E, class Errors, bool Pull, bool Commit = false>
 struct consumption_receiver {
   using receiver_concept = receiver_tag;
   consumption_entry<Item, E, Errors> *entry;
@@ -221,7 +278,9 @@ struct consumption_receiver {
     entry->publish(*entry, consumption_event::value);
   }
   template <class T> void set_error(T &&error) && noexcept {
-    entry->fail(Pull ? consumption_phase::next : consumption_phase::process,
+    entry->fail(Pull     ? consumption_phase::next
+                : Commit ? consumption_phase::commit
+                         : consumption_phase::process,
                 std::forward<T>(error));
   }
   void set_stopped() && noexcept {
@@ -242,34 +301,41 @@ using consumption_registration =
 template <class Item, class N, class P, class E> struct consumption_traits {
   using Source = pull_sender<N>;
   using Processor = std::invoke_result_t<P &, Item &, std::size_t>;
+  using Publisher = typename publication<P, Item>::source;
+  using Published = completion_signatures_of_t<Publisher, consumption_env<E>>;
   using Input = completion_signatures_of_t<Source, consumption_env<E>>;
   using Output = completion_signatures_of_t<Processor, consumption_env<E>>;
   using Errors = rebind_t<
       consumption_errors,
-      typename concatenate<types<std::exception_ptr>,
-                           gather_t<set_error_t, std::decay_t, Input>,
-                           gather_t<set_error_t, std::decay_t, Output>>::type>;
+      typename concatenate<
+          types<std::exception_ptr>, gather_t<set_error_t, std::decay_t, Input>,
+          gather_t<set_error_t, std::decay_t, Output>,
+          gather_t<set_error_t, std::decay_t, Published>>::type>;
   using Read = consumption_receiver<Item, E, Errors, true>;
   using Work = consumption_receiver<Item, E, Errors, false>;
+  using Commit = consumption_receiver<Item, E, Errors, false, true>;
 };
 
 template <class Item, class N, class P, class E>
 consteval auto consumption_signatures() {
   using Env = consumption_env<E>;
   if constexpr (sender_in<pull_sender<N>, Env> &&
+                sender_in<typename publication<P, Item>::source, Env> &&
                 sender_in<std::invoke_result_t<P &, Item &, std::size_t>,
                           Env> &&
                 requires { typename consumption_registration<E>; }) {
     using T = consumption_traits<Item, N, P, E>;
     if constexpr (consumption_channels<std::optional<Item>>(
                       typename T::Input{}) &&
-                  consumption_channels<>(typename T::Output{}) &&
+                  void_child_channels(typename T::Output{}) &&
+                  void_child_channels(typename T::Published{}) &&
                   std::is_nothrow_constructible_v<consumption_registration<E>,
                                                   const stop_token_of_t<E> &,
                                                   consumption_cancel> &&
                   std::destructible<consumption_registration<E>>) {
       if constexpr (sender_to<typename T::Source, typename T::Read> &&
-                    sender_to<typename T::Processor, typename T::Work>)
+                    sender_to<typename T::Processor, typename T::Work> &&
+                    sender_to<typename T::Publisher, typename T::Commit>)
         return typename T::Errors::signatures{};
       else
         return unavailable_signatures{};
@@ -303,6 +369,8 @@ class consumption_control final
   struct no_budget {
     explicit no_budget(consumption_limits) {}
   };
+  static constexpr bool asynchronous = publication<P, Item>::enabled;
+  struct no_publication {};
   struct slot : Entry {
     slot *link{};
     Event event{};
@@ -316,6 +384,11 @@ class consumption_control final
     std::optional<connect_result_t<typename T::Source, typename T::Read>> read;
     std::optional<connect_result_t<typename T::Processor, typename T::Work>>
         work;
+    [[no_unique_address]] std::conditional_t<
+        asynchronous,
+        std::optional<
+            connect_result_t<typename T::Publisher, typename T::Commit>>,
+        no_publication> publish_op;
   };
   using Storage =
       typename std::allocator_traits<Alloc>::template rebind_alloc<slot>;
@@ -348,7 +421,12 @@ class consumption_control final
     return true;
   }
 
+  // Only the elected driver reads this pointer. No second commit can
+  // be selected until the first has retired, even after inline completion.
+  slot *publishing_{};
   slot *take_commit() noexcept {
+    if (publishing_)
+      return nullptr;
     if constexpr (ordered_window<P>)
       return pending_.take(slots_);
 
@@ -455,13 +533,44 @@ class consumption_control final
     }
   }
 
+  void launch_publication(slot &s) noexcept
+    requires(asynchronous)
+  {
+    publishing_ = &s;
+    s.retirement.emplace(&s, [](void *p) noexcept {
+      auto &entry = *static_cast<slot *>(p);
+      owner(entry).notify(&entry, Event::retired);
+    });
+    try {
+      s.publish_op.emplace(emplace_operation{[&] {
+        return execution::connect(std::invoke(process_.commit.factory, *s.item,
+                                              std::size_t(*s.index)),
+                                  typename T::Commit{&s});
+      }});
+    } catch (...) {
+      s.fail(consumption_phase::commit_setup, std::current_exception());
+      return;
+    }
+
+    bool skip;
+    {
+      std::lock_guard lock(mutex_);
+      skip = stopping_;
+    }
+
+    if (skip)
+      notify(&s, Event::stopped);
+    else
+      execution::start(*s.publish_op);
+  }
+
   void retire(slot &s) noexcept {
     if (s.event == Event::error) {
       if (s.first_error)
         failure_.emplace(std::move(*s.failure));
       s.failure.reset();
     }
-    if (s.event == Event::value) {
+    if (s.event == Event::value && publishing_ != &s) {
       if (s.index)
         ++report_.completed;
       else if (!s.item)
@@ -469,12 +578,20 @@ class consumption_control final
     }
     s.read.reset();
     s.work.reset();
+    if constexpr (asynchronous)
+      s.publish_op.reset();
     // An inline notification only queues work, even during start or cancel.
     // Retained children drop their holds after destroying their members.
     s.retirement->release();
   }
 
   void drained(slot &s) noexcept {
+    if (publishing_ == &s) {
+      publishing_ = nullptr;
+      recycle(s);
+
+      return;
+    }
     if (!s.index) {
       reading_ = false;
       if (s.item) {
@@ -559,10 +676,14 @@ class consumption_control final
             if (auto *discard = std::exchange(slots_[i].pending, nullptr))
               recycle(*discard);
       } else if (commit) {
-        if constexpr (ordered_window<P>)
-          std::invoke(process_.commit, *s->item, std::size_t(*s->index));
+        if constexpr (asynchronous) {
+          launch_publication(*s);
+        } else {
+          if constexpr (ordered_window<P>)
+            std::invoke(process_.commit, *s->item, std::size_t(*s->index));
 
-        recycle(*s);
+          recycle(*s);
+        }
       } else if (pull)
         launch<true>(*s);
       else if (s) {
@@ -741,6 +862,7 @@ template <detail::consumption_owner Item, class Next, class Process,
             std::is_nothrow_invocable_r_v<std::size_t, Measure &,
                                           const Item &>) &&
            (std::same_as<Commit, detail::unordered_delivery> ||
+            detail::async_commit_for<Commit, Item> ||
             (std::is_nothrow_invocable_v<Commit &, Item &, std::size_t> &&
              std::same_as<std::invoke_result_t<Commit &, Item &, std::size_t>,
                           void>))
@@ -764,7 +886,9 @@ namespace detail {
 template <class Sch, class Next> struct admission_factory {
   Sch scheduler;
   Next next;
-  auto operator()() & {
+  auto operator()() &
+    requires std::invocable<Next &>
+  {
     auto admitted =
         execution::then(execution::schedule(scheduler), []() noexcept {});
 
@@ -772,15 +896,47 @@ template <class Sch, class Next> struct admission_factory {
                                 [this] { return admitted_pull(next); });
   }
 };
+template <class Sch, class N> struct pull_access<admission_factory<Sch, N>> {
+  using grant = typename pull_access<N>::grant;
+  static auto make(admission_factory<Sch, N> &source, grant &slot) {
+    auto scheduled = execution::then(execution::schedule(source.scheduler),
+                                     []() noexcept {});
+
+    return execution::let_value(std::move(scheduled), [&source, &slot] {
+      return start_admitted(source.next, slot);
+    });
+  }
+};
+
+template <class N> struct first_quota {
+  static async_semaphore *get(const N &) noexcept { return nullptr; }
+};
+template <class N> struct first_quota<shared_admission<N>> {
+  static async_semaphore *get(const shared_admission<N> &source) noexcept {
+    return source.quota;
+  }
+};
+template <class Sch, class N> struct first_quota<admission_factory<Sch, N>> {
+  static async_semaphore *
+  get(const admission_factory<Sch, N> &source) noexcept {
+    return first_quota<N>::get(source.next);
+  }
+};
 } // namespace detail
 template <class Next>
-  requires std::invocable<Next &> && sender<std::invoke_result_t<Next &>>
+  requires sender<detail::pull_sender<Next>>
 auto admit_with(async_semaphore &quota, Next next) {
+  // A scheduler hop does not release an earlier permit. Enforce one total
+  // order across all nested quotas, including repeated acquisitions.
+  if (auto *inner = detail::first_quota<Next>::get(next);
+      inner && !std::less<async_semaphore *>{}(&quota, inner))
+    throw std::invalid_argument("quotas must be acquired in address order");
+
   return detail::shared_admission<Next>{&quota, std::move(next)};
 }
 
 template <scheduler Sch, class Next>
-  requires std::invocable<Next &> && sender<std::invoke_result_t<Next &>>
+  requires sender<detail::pull_sender<Next>>
 auto admit_on(Sch scheduler, Next next) {
   return detail::admission_factory<Sch, Next>{std::move(scheduler),
                                               std::move(next)};

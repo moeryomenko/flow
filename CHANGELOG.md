@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Order nested admission and retain slots through asynchronous commit.
+
 - Add [sequence subscriptions](docs/api/bounded-consume.md#sequence-senders),
   weighted reservations, ordered commit, caller-backed slots, scheduler
   admission and shared semaphore admission. The count-only overload remains

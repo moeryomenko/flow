@@ -265,3 +265,36 @@ Synchronize external state across notifying threads.
 
 See [promise lookup](execution-v2-inventory.md#awaitable-discovery) for
 the portable fallback and its limitations.
+
+## Experimental composition
+
+The patch extends flow::execution in the existing extensions header.
+All factories consume their argument by value. Moving a view preserves any
+borrows it has. Create one operation per pipeline and synchronize application
+state shared between concurrent operations. Construction, allocation and
+connect can throw. The existing pull, process, cancellation, and retirement
+rules apply unless specified below.
+
+* async_commit(factory) replaces the synchronous commit callback. It must
+  return a sender with void success, error or stop. One commit may run at
+  a time. A slot retains bytes and permits through commit retirement.
+  An exception at setup is commit_setup, a child error is commit. A stop
+  drains the active commit and discards pending slots. The completed field
+  counts successful processing exactly once.
+
+### Nested admission
+
+Admission wrappers run from the outside in. For example,
+`admit_on(s, admit_with(q, next))` schedules before requesting the
+permit. Reversing the wrappers holds the permit while waiting on the
+scheduler. A stop check follows each successful admission. Failure, close
+and cancellation follow the child completion channel. Permits belong to
+the slot until the last retirement, including asynchronous publication.
+
+Keep all semaphores alive until the operation retires. Supply nested
+semaphores in strictly increasing `std::less<async_semaphore *>` order,
+outermost first. Construction throws `std::invalid_argument` for repeated
+or descending acquisitions, even across a scheduling step. The slot
+releases them in reverse order. A callback must not wait on a resource
+already held by its own slot. Hidden acquisitions inside user code cannot
+be inspected by this check.
