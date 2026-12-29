@@ -79,6 +79,36 @@ struct stop_source {
   }
 };
 
+struct pair_source {
+  using sender_concept = ex::sender_tag;
+  scheduler target;
+  auto get_env() const noexcept {
+    return ex::prop{ex::signature_scheduler_t<ex::set_value_t(int, long)>{},
+                    target};
+  }
+  template <class Self, class... E>
+  static consteval auto get_completion_signatures() {
+    return ex::completion_signatures<ex::set_value_t(int &, const long &)>{};
+  }
+  template <class R> struct signal {
+    using receiver_concept = ex::receiver_tag;
+    R r;
+    void set_value() && noexcept {
+      int i = 7;
+      const long j = 42;
+      ex::set_value(std::move(r), i, j);
+    }
+  };
+  template <class R> auto connect(R r) && {
+    return ex::connect(ex::schedule(target), signal<R>{std::move(r)});
+  }
+};
+
+struct consume_pair {
+  void operator()(int &, const long &) const noexcept {}
+  long operator()(int &&, long &&) const noexcept { return 0; }
+};
+
 struct common {
   scheduler a, b;
   int *queries;
@@ -246,5 +276,44 @@ int main() {
     static_assert(!has_route<decltype(s), ex::set_value_t(int)>);
     static_assert(!has_route<decltype(s), ex::set_value_t(float)>);
     expect(a.loop.get_scheduler() != b.loop.get_scheduler());
+  };
+
+  "upon_stopped maps a stopped key to a value"_test = [] {
+    worker a;
+    auto s = ex::upon_stopped(stop_source{a.loop.get_scheduler()},
+                              []() noexcept { return 7; });
+    verify(ex::let_value(std::move(s), check(a, false)));
+  };
+
+  "multi argument overload selection precedes decay and maps to void"_test =
+      [] {
+        worker a;
+        auto sch = a.loop.get_scheduler();
+        auto s = ex::then(pair_source{sch}, consume_pair{});
+        static_assert(has_route<decltype(s), ex::set_value_t()>);
+        static_assert(!has_route<decltype(s), ex::set_value_t(long)>);
+        verify(ex::let_value(std::move(s), [sch, id = a.driver.get_id()] {
+          return ex::then(ex::read_env(ex::get_start_scheduler),
+                          [=](auto selected) noexcept {
+                            return selected == sch &&
+                                           std::this_thread::get_id() == id
+                                       ? 42
+                                       : -1;
+                          });
+        }));
+      };
+
+  "projection and mapping snapshot each decayed input once"_test = [] {
+    worker a, b;
+    int reads[2]{};
+    auto attrs = counted{a.loop.get_scheduler(), b.loop.get_scheduler(), reads};
+    auto s =
+        ex::upon_error(source{attrs, true}, [](auto x) noexcept { return x; });
+    auto work =
+        ex::let_value(ex::write_env(std::move(s), ex::prop{route{}, attrs.b}),
+                      check(b, true));
+    expect(reads[0] == 0 && reads[1] == 0);
+    verify(std::move(work));
+    expect(reads[0] == 1 && reads[1] == 1);
   };
 }

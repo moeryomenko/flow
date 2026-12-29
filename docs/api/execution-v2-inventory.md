@@ -505,11 +505,15 @@ A usable result is a scheduler with nonthrowing acquisition, copy and move.
 Without a usable key the ordinary completion-domain and empty fallbacks
 remain in effect. Reading a scheduler does not move work between threads.
 
-The mapper can derive a route from a unique incoming channel or preserve
-an unchanged path with an exact query. Origin collisions suppress the
-derived route. The extension cannot distinguish two instances that emit
-the same decayed signature on different resources. It is independent of
-the standard channel query. Rebuild consumers of the changed templates.
+- **Transformations.** For `then`, `upon_error` and `upon_stopped`, first
+  determine the outputs of each input using its original argument
+  categories. Include unchanged completions and every possible mapper
+  exception. Group matching inputs by decayed signature. Follow a unique
+  key recursively. Several keys require proof of a shared resource, such
+  as a common incoming channel scheduler. Follow the keys together through
+  projections and earlier transformations until they resolve to one query
+  on the same object. Equal scheduler types or equal runtime values cannot
+  establish that proof.
 
 For continues_on, a captured error is delivered on schedule value.
 A scheduling error can use a separate explicit error route. If both

@@ -45,8 +45,28 @@ struct terminal_paths<Site, completion_signatures<Sigs...>> {
        ...);
 };
 
+// Invert one step of the effect table. Inspect the original argument
+// categories for overload selection, then deduplicate the snapshot keys.
+template <class List> struct route_inputs {
+  static constexpr bool multiple = true;
+};
+template <> struct route_inputs<types<>> {
+  static constexpr bool multiple = false;
+};
+template <class Sig> struct route_inputs<types<Sig>> {
+  using single = Sig;
+  static constexpr bool multiple = false;
+};
+
+template <class Out, class... Paths>
+using matching_routes = route_inputs<typename unique_list<typename concatenate<
+    std::conditional_t<Paths::template contains_signature<Out>,
+                       types<typename Paths::site>, types<>>...>::type>::type>;
+
 template <class... Paths> struct effect_table {
   using signatures = merge_signatures<typename Paths::signatures...>;
+
+  template <class Out> using sites = matching_routes<Out, Paths...>;
 
   template <class Channel, class Site>
   static constexpr bool uniform = !std::same_as<Site, unknown_site> &&

@@ -53,8 +53,37 @@ concept snapshot_scheduler =
     std::is_nothrow_copy_constructible_v<std::remove_cvref_t<T>> &&
     std::is_nothrow_move_constructible_v<std::remove_cvref_t<T>>;
 
+// Negative evidence is separate from an absent customization. This tag
+// is not forwarding: projections and adaptors must translate it explicitly.
+template <class Sig> struct route_conflict {};
+
+// Only adapters with a known inverse may answer a multi-key request.
+// It must resolve to a single query on a single predecessor object.
+template <class... Sigs> struct shared_route {};
+
+template <class Attr, class Sig, class E>
+concept conflicting_route = requires(const Attr &attrs, const E &e) {
+  { attrs.query(route_conflict<Sig>{}, e) } -> std::same_as<std::true_type>;
+};
+
 template <class Env, class Policy>
 struct completion_attrs : forwarding_env<Env> {
+  template <class Sig, class E>
+    requires requires { requires Policy::template conflict<Sig, Env, E>(); }
+  constexpr std::true_type query(route_conflict<Sig>,
+                                 const E &) const noexcept {
+    return {};
+  }
+
+  template <class... Sigs, class E>
+    requires requires(const Env &attrs, const E &e) {
+      Policy::template shared<Sigs...>(attrs, e);
+    }
+  constexpr auto shared_scheduler(shared_route<Sigs...>,
+                                  const E &e) const noexcept {
+    return Policy::template shared<Sigs...>(this->environment, e);
+  }
+
   template <class Sig, class E>
     requires requires(const Env &attrs, const E &e) {
       Policy::template route<Sig>(attrs, e);
@@ -489,7 +518,13 @@ template <class Selected, class Fn, class Source> struct mapped_effects;
 template <class Selected, class Fn, class... Sigs>
   requires(then_signature<Selected, Fn, Sigs>::valid && ...)
 struct mapped_effects<Selected, Fn, completion_signatures<Sigs...>>
-    : effect_table<typename then_signature<Selected, Fn, Sigs>::type...> {};
+    : effect_table<typename then_signature<Selected, Fn, Sigs>::type...> {
+  template <class Out>
+  using inputs = matching_routes<
+      Out, terminal_paths<typename decay_completion<Sigs>::type,
+                          typename then_signature<Selected, Fn,
+                                                  Sigs>::type::signatures>...>;
+};
 
 template <class Selected, class Fn, class Source>
 consteval auto then_signatures(Source) {
@@ -608,58 +643,109 @@ consteval bool mapped_error_present() {
   }
 }
 
+template <class Inputs, class Attr, class E> consteval bool input_conflict() {
+  if constexpr (requires { typename Inputs::single; })
+    return conflicting_route<Attr, typename Inputs::single, E>;
+  else
+    return Inputs::multiple;
+}
+
 template <class Selected, class Fn, class Child> struct mapped_placement {
-  // A mapper can introduce errors on a different resource than the
-  // original error path. Infer a site only when all matching paths agree.
-  template <class Sig, class E> static consteval auto origin() {
-    using Input = forwarded_environment<const E &>;
-    if constexpr (uniform_completion_signatures<Child, Input>()) {
-      using Sigs = completion_signatures_of_t<Child &&, Input>;
-
-      using Table = mapped_effects<Selected, Fn, Sigs>;
-
-      using Out = typename signature_parts<Sig>::tag;
-      if constexpr (requires { typename Table::signatures; }) {
-        if constexpr (Table::template uniform_signature<Sig,
-                                                        predecessor_site<Out>>)
-          return Out{};
-        else if constexpr (Table::template uniform_signature<
-                               Sig, predecessor_site<Selected>>)
-          return Selected{};
-      }
-    }
+  template <class Attr, class E, class First, class... Rest>
+  static consteval auto select(route_inputs<types<First, Rest...>>) {
+    using Channel = typename signature_parts<First>::tag;
+    if constexpr ((std::same_as<Channel, typename signature_parts<Rest>::tag> &&
+                   ...) &&
+                  requires(const Attr &attrs, const E &e) {
+                    get_completion_scheduler<Channel>(
+                        attrs, forwarded_environment<const E &>{e});
+                  })
+      return get_completion_scheduler<Channel>;
+    else if constexpr (sizeof...(Rest) == 0)
+      return signature_scheduler_t<First>{};
+    else
+      return shared_route<First, Rest...>{};
   }
 
-  template <class Sig, class Attr, class E,
-            class From = decltype(origin<Sig, E>())>
-    requires(!std::is_void_v<From>) && requires(const Attr &attrs, const E &e) {
+  template <class Channel, class Attr, class E>
+    requires requires(const Attr &attrs, const E &e) {
       {
-        get_completion_scheduler<From>(attrs,
-                                       forwarded_environment<const E &>{e})
+        get_completion_scheduler<Channel>(attrs,
+                                          forwarded_environment<const E &>{e})
       } noexcept -> snapshot_scheduler;
     }
-  static constexpr auto route(const Attr &attrs, const E &e) noexcept {
-    return get_completion_scheduler<From>(attrs,
-                                          forwarded_environment<const E &>{e});
+  static constexpr auto read(get_completion_scheduler_t<Channel> query,
+                             const Attr &attrs, const E &e) noexcept {
+    return query(attrs, forwarded_environment<const E &>{e});
   }
 
-  // An unchanged path may already carry a finer route. Never reuse
-  // an input key after invoking the mapper, even if the types coincide.
-  template <class Sig, class Attr, class E,
-            class From = decltype(origin<Sig, E>())>
-    requires(!std::is_void_v<From> && !std::same_as<From, Selected>) &&
-            (!requires(const Attr &attrs, const E &e) {
-              get_completion_scheduler<From>(
-                  attrs, forwarded_environment<const E &>{e});
-            }) && requires(const Attr &attrs, const E &e) {
-              {
-                try_query(attrs, signature_scheduler_t<Sig>{},
-                          forwarded_environment<const E &>{e})
-              } noexcept -> snapshot_scheduler;
-            }
+  template <class In, class Attr, class E>
+    requires requires(const Attr &attrs, const E &e) {
+      {
+        try_query(attrs, signature_scheduler_t<In>{},
+                  forwarded_environment<const E &>{e})
+      } noexcept -> snapshot_scheduler;
+    }
+  static constexpr auto read(signature_scheduler_t<In> query, const Attr &attrs,
+                             const E &e) noexcept {
+    return try_query(attrs, query, forwarded_environment<const E &>{e});
+  }
+
+  template <class... In, class Attr, class E>
+    requires requires(const Attr &attrs, const E &e) {
+      {
+        attrs.shared_scheduler(shared_route<In...>{},
+                               forwarded_environment<const E &>{e})
+      } noexcept -> snapshot_scheduler;
+    }
+  static constexpr auto read(shared_route<In...> query, const Attr &attrs,
+                             const E &e) noexcept {
+    return attrs.shared_scheduler(query, forwarded_environment<const E &>{e});
+  }
+
+  template <class Out, class E> static consteval auto sources() {
+    using Fwd = forwarded_environment<const E &>;
+    if constexpr (uniform_completion_signatures<Child, Fwd>()) {
+      using Table = mapped_effects<Selected, Fn,
+                                   completion_signatures_of_t<Child &&, Fwd>>;
+      if constexpr (requires { typename Table::template inputs<Out>; })
+        return typename Table::template inputs<Out>{};
+      else
+        return route_inputs<types<>>{};
+    } else {
+      return route_inputs<types<>>{};
+    }
+  }
+
+  // Combine inverse images before deciding whether the routes diverge.
+  template <class... Lists>
+  static consteval auto combine(route_inputs<Lists>...) {
+    using All = typename concatenate<Lists...>::type;
+    return route_inputs<typename unique_list<All>::type>{};
+  }
+
+  template <class... Out, class Attr, class E>
+    requires requires(const Attr &attrs, const E &e) {
+      read(select<Attr, E>(combine(sources<Out, E>()...)), attrs, e);
+    }
+  static constexpr auto shared(const Attr &attrs, const E &e) noexcept {
+    return read(select<Attr, E>(combine(sources<Out, E>()...)), attrs, e);
+  }
+
+  template <class Sig, class Attr, class E>
+    requires requires(const Attr &attrs, const E &e) { shared<Sig>(attrs, e); }
   static constexpr auto route(const Attr &attrs, const E &e) noexcept {
-    return try_query(attrs, signature_scheduler_t<Sig>{},
-                     forwarded_environment<const E &>{e});
+    return shared<Sig>(attrs, e);
+  }
+
+  template <class Sig, class Attr, class E> static consteval bool conflict() {
+    using Inputs = decltype(sources<Sig, E>());
+    if constexpr (Inputs::multiple && requires(const Attr &attrs, const E &e) {
+                    shared<Sig>(attrs, e);
+                  })
+      return false;
+    else
+      return input_conflict<Inputs, Attr, forwarded_environment<const E &>>();
   }
 
   template <class Channel, class... E> static consteval bool forwards() {
@@ -756,6 +842,27 @@ template <class Local> struct written_completion_environment {
 
 template <class Env, class Projection>
 struct projected_completion_attrs : forwarding_env<Env>, Projection {
+  template <class... Sigs, class E>
+    requires requires(const Env &attrs, const Projection &p, const E &e) {
+      attrs.shared_scheduler(shared_route<Sigs...>{},
+                             p.project_completion_environment(e));
+    }
+  constexpr auto shared_scheduler(shared_route<Sigs...> group,
+                                  const E &e) const noexcept {
+    return this->environment.shared_scheduler(
+        group, this->project_completion_environment(e));
+  }
+
+  template <class Sig, class E>
+    requires requires(const Projection &p, const E &e) {
+      requires conflicting_route<Env, Sig,
+                                 decltype(p.project_completion_environment(e))>;
+    }
+  constexpr std::true_type query(route_conflict<Sig>,
+                                 const E &) const noexcept {
+    return {};
+  }
+
   template <class Sig, class E>
     requires requires(const Env &attrs, const Projection &p, const E &e) {
       {
