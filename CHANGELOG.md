@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Expose a proven common completion scheduler through nested `starts_on`
+  and packing adapters. Ambiguous channels retain their individual
+  signature routes without publishing a common scheduler. Check domain
+  rewrites before reusing a packed route and allow a nonthrowing internal
+  proof for the complete group if public forwarding is unavailable. Rebuild
+  consumers because the new query can affect overload selection.
+
 - Preserve a proven common delivery scheduler when packing values or
   stops outside `starts_on`. Ambiguous first-hop cancellation still
   masks the parent start scheduler. Fix Clang instantiation of parallel

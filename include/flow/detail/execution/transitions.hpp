@@ -533,10 +533,22 @@ struct launch_attributes : completion_attrs<Attr, launch_placement<false>> {
   template <class E> using Overlay = let_overlay<set_value_t, Hop &&, E>;
   template <class E> using Inner = env<const Overlay<E> &, Forward<E>>;
 
-  template <class Sig, class E> static consteval auto site() {
+  // The dispatch domain chooses the lowering before we know the delivery
+  // scheduler. Keep the existing default dispatch independent of that query.
+  template <class E>
+  constexpr default_domain query(get_completion_domain_t<>,
+                                 const E &) const noexcept {
+    return {};
+  }
+
+  // Only a group query may use this marker. It is not proof by itself.
+  struct needs_group {};
+
+  template <class Sig, class E, bool Group = false>
+  static consteval auto site() {
     using Tag = typename signature_parts<Sig>::tag;
-    if constexpr (uniform_transform<Self, E, Lowered> &&
-                  transforms_to<Hop, Forward<E>, Hop> &&
+    if constexpr (uniform_route_transform<Self, E, Lowered> &&
+                  route_transform<Hop, Forward<E>, Hop> &&
                   requires(const Overlay<E> &overlay) {
                     { overlay.scheduler } -> snapshot_scheduler;
                   } && sender_in<Hop, Forward<E>> &&
@@ -544,8 +556,6 @@ struct launch_attributes : completion_attrs<Attr, launch_placement<false>> {
       using First = completion_signatures_of_t<Hop, Forward<E>>;
 
       using Sigs = completion_signatures_of_t<Child, Inner<E>>;
-
-      using Actual = typename transformed_sender<Child, Inner<E>>::type;
 
       constexpr bool launch_failure =
           !std::same_as<Tag, set_value_t> &&
@@ -582,7 +592,7 @@ struct launch_attributes : completion_attrs<Attr, launch_placement<false>> {
       } else if constexpr (completes_inline<Child, Inner<E>>()) {
         return start_site{};
       } else if constexpr (setup_failure ||
-                           !std::same_as<std::remove_cvref_t<Actual>, Child>) {
+                           !preserves_child_route<Child, Inner<E>>()) {
         return unknown_site{};
       } else if constexpr (requires(const Attr &attrs, const Inner<E> &inner) {
                              {
@@ -597,6 +607,18 @@ struct launch_attributes : completion_attrs<Attr, launch_placement<false>> {
                              } noexcept -> snapshot_scheduler;
                            }) {
         return signature_scheduler_t<Sig>{};
+      } else if constexpr (group_conflict<std::remove_cvref_t<Attr>, Sig,
+                                          Inner<E>>) {
+        return unknown_site{};
+      } else if constexpr (requires(const Attr &attrs, const Inner<E> &inner) {
+                             {
+                               attrs.shared_scheduler(shared_route<Sig>{},
+                                                      inner)
+                             } noexcept -> snapshot_scheduler;
+                           }) {
+        return shared_route<Sig>{};
+      } else if constexpr (Group) {
+        return needs_group{};
       } else {
         return unknown_site{};
       }
@@ -645,17 +667,22 @@ private:
 
   template <class Sig, class E>
   static constexpr bool child_site =
-      std::same_as<Site<Sig, E>, Channel<Sig>> ||
-      std::same_as<Site<Sig, E>, signature_scheduler_t<Sig>>;
+      !group_conflict<std::remove_cvref_t<Attr>, Sig, Inner<E>> &&
+      (std::same_as<Site<Sig, E>, Channel<Sig>> ||
+       std::same_as<Site<Sig, E>, signature_scheduler_t<Sig>> ||
+       std::same_as<Site<Sig, E>, shared_route<Sig>> ||
+       std::same_as<decltype(site<Sig, E, true>()), needs_group>);
 
   template <class E, class First, class... Rest>
   static consteval auto shared_site() {
     using Key = Site<First, E>;
 
     using Group = shared_route<First, Rest...>;
-    if constexpr ((std::same_as<Key, start_site> ||
-                   std::same_as<Key, Channel<First>>) &&
-                  (std::same_as<Key, Site<Rest, E>> && ...)) {
+    if constexpr (sizeof...(Rest) == 0) {
+      return Key{};
+    } else if constexpr ((std::same_as<Key, start_site> ||
+                          std::same_as<Key, Channel<First>>) &&
+                         (std::same_as<Key, Site<Rest, E>> && ...)) {
       return Key{};
     } else if constexpr (child_site<First, E> && (child_site<Rest, E> && ...) &&
                          requires(const Attr &attrs, const Inner<E> &inner) {
@@ -670,7 +697,32 @@ private:
     }
   }
 
+  template <class Tag, class E> static consteval auto channel() {
+    if constexpr (uniform_completion_signatures<Self, E>())
+      return channel_keys<Tag, completion_signatures_of_t<Self, E>>{};
+    else
+      return types<>{};
+  }
+
+  template <class E, class First, class... Rest>
+    requires(
+        !std::same_as<decltype(shared_site<E, First, Rest...>()), unknown_site>)
+  constexpr auto read_channel(types<First, Rest...>,
+                              const E &e) const noexcept {
+    using Key = decltype(shared_site<E, First, Rest...>());
+    return read<First, Key>(e);
+  }
+
 public:
+  template <class Tag, class E>
+    requires requires(const launch_attributes &attrs, const E &e) {
+      attrs.read_channel(channel<Tag, E>(), e);
+    }
+  constexpr auto query(get_completion_scheduler_t<Tag>,
+                       const E &e) const noexcept {
+    return read_channel(channel<Tag, E>(), e);
+  }
+
   template <class Sig, class E>
     requires(!std::same_as<Site<Sig, E>, unknown_site>)
   constexpr auto query(signature_scheduler_t<Sig>, const E &e) const noexcept {
@@ -692,6 +744,21 @@ public:
                                  const E &) const noexcept {
     return {};
   }
+};
+
+// A missing singleton must still hide the parent scheduler in let_*.
+// A complete group may be requested unless the site itself is ambiguous.
+template <class S, class Sch, class Child, class Attr, class Sig, class E>
+inline constexpr bool group_conflict<launch_attributes<S, Sch, Child, Attr>,
+                                     Sig, E> =
+    std::same_as<decltype(launch_attributes<S, Sch, Child, Attr>::template site<
+                          Sig, E, true>()),
+                 unknown_site>;
+
+// This is the one type-changing child transform understood by packing.
+template <class S, class Sch, class Child, class Attr>
+struct route_lowering<S, launch_attributes<S, Sch, Child, Attr>> {
+  using type = typename launch_attributes<S, Sch, Child, Attr>::Lowered;
 };
 
 } // namespace detail
@@ -738,6 +805,10 @@ struct starts_on_t {
         factory<S>{std::forward<S>(source).template get<1>()});
   }
 };
+
+template <class Sch, class Child>
+inline constexpr bool detail::known_route_lowering<
+    set_value_t, detail::sender_expression<starts_on_t, Sch, Child>> = true;
 
 inline constexpr starts_on_t starts_on{};
 

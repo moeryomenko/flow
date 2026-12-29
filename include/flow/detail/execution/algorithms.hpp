@@ -61,10 +61,27 @@ template <class Sig> struct route_conflict {};
 // It must resolve to a single query on a single predecessor object.
 template <class... Sigs> struct shared_route {};
 
+// A channel query covers all possible completions with this tag. Keep
+// exact route keys, including collisions after decay, until site selection.
+template <class Tag> struct channel_key {
+  template <class... A> using signature = Tag(std::decay_t<A>...);
+};
+
+template <class Tag, class Sigs>
+using channel_keys = typename unique_list<
+    gather_t<Tag, channel_key<Tag>::template signature, Sigs>>::type;
+
 template <class Attr, class Sig, class E>
 concept conflicting_route = requires(const Attr &attrs, const E &e) {
   { attrs.query(route_conflict<Sig>{}, e) } -> std::same_as<std::true_type>;
 };
+
+// Launch can mask inherited singletons while still proving a whole group.
+// For other attributes a negative key rules out group fallback.
+template <class Attr, class Sig, class E>
+inline constexpr bool group_conflict = conflicting_route<Attr, Sig, E>;
+
+struct no_completion_placement;
 
 template <class Env, class Policy>
 struct completion_attrs : forwarding_env<Env> {
@@ -110,13 +127,53 @@ struct completion_attrs : forwarding_env<Env> {
         .query(key, std::forward<E>(environments)...);
   }
 
+  template <class Tag, class E>
+    requires requires(const Env &attrs, const E &e) {
+      {
+        Policy::template channel<Tag>(attrs, e)
+      } noexcept -> snapshot_scheduler;
+    }
+  constexpr auto query(get_completion_scheduler_t<Tag>,
+                       const E &e) const noexcept {
+    return Policy::template channel<Tag>(std::as_const(this->environment), e);
+  }
+
+  // Dispatch uses the original forwarding rules, before deciding whether
+  // a transformation lets us reuse the child's scheduler.
+  template <class E>
+    requires requires { typename Policy::dispatch; }
+  constexpr auto query(get_completion_domain_t<>, const E &) const noexcept {
+    using Raw = completion_attrs<Env, typename Policy::dispatch>;
+    if constexpr (requires(const Raw &attrs, const E &e) {
+                    get_completion_domain<>(attrs, e);
+                  })
+      return decltype(get_completion_domain<>(std::declval<const Raw &>(),
+                                              std::declval<const E &>())){};
+    else
+      return default_domain{};
+  }
+
+  template <class Query, class... E> static consteval bool may_forward() {
+    using Tag = typename completion_query_channel<Query>::type;
+    if constexpr (sizeof...(E) == 1 &&
+                  requires { typename Policy::dispatch; }) {
+      if constexpr (std::same_as<Query, get_completion_domain_t<>>)
+        return false;
+      else if constexpr (std::same_as<Query, get_completion_scheduler_t<Tag>>)
+        return Policy::template forwards<Tag, E...>() &&
+               Policy::template preserves_route<Tag, E...>();
+    }
+
+    return Policy::template forwards<Tag, E...>();
+  }
+
+  // Avoid probing launch children outside the projected environment.
   template <completion_query Query, class... E>
-    requires requires(const Env &attrs, const Query &key, E &&...environments) {
-      try_query(attrs, key,
-                forwarding_env<E &&>{std::forward<E>(environments)}...);
-    } &&
-             (Policy::template forwards<
-                 typename completion_query_channel<Query>::type, E...>())
+    requires(!std::derived_from<Policy, no_completion_placement>) &&
+            requires(const Env &attrs, const Query &key, E &&...environments) {
+              try_query(attrs, key,
+                        forwarding_env<E &&>{std::forward<E>(environments)}...);
+            } && (may_forward<Query, E...>())
   constexpr decltype(auto) query(const Query &key, E &&...environments) const
       noexcept(noexcept(try_query(this->environment, key,
                                   forwarding_env<E &&>{
@@ -579,6 +636,56 @@ concept uniform_transform =
     (!sender<const S &> || transforms_to<const S &, E, Expected>) &&
     (!sender<const S &&> || transforms_to<const S &&, E, Expected>);
 
+template <class Tag, class S>
+inline constexpr bool known_route_lowering = false;
+
+// A user transform can replace the resource even if its result has the
+// original type. Check each selected step, including the receiver phase.
+// A passive domain may simply inherit default_domain's implementation.
+// Two inheritance paths to the same static member are unambiguous.
+// A different overload set (even with a using-declaration) fails lookup.
+struct default_lookup : default_domain {};
+template <class D> struct domain_lookup : D, default_lookup {};
+
+template <class Step, class E> consteval bool standard_steps() {
+  if constexpr (Step::count == 0) {
+    return true;
+  } else {
+    using D = typename Step::domain;
+
+    using S = typename Step::input;
+
+    using Tag = typename Step::tag;
+    // default_domain can itself dispatch to a user-defined sender tag.
+    if constexpr (has_tag_transform<Tag, S, E> &&
+                  !known_route_lowering<Tag, std::remove_cvref_t<S>>)
+      return false;
+    if constexpr (!uses_default_transform<D>) {
+      if constexpr (!std::derived_from<D, default_domain> || std::is_final_v<D>)
+        return false;
+      else if constexpr (!requires(const E &e) {
+                           domain_lookup<D>::transform_sender(
+                               typename Step::tag{},
+                               transform_input<typename Step::input>(), e);
+                         })
+        return false;
+    }
+
+    return standard_steps<typename Step::continuation, E>();
+  }
+}
+
+template <class S, class E, class Expected>
+concept route_transform = transforms_to<S, E, Expected> &&
+                          standard_steps<sender_transformation<S, E>, E>();
+
+template <class S, class E, class Expected>
+concept uniform_route_transform =
+    route_transform<S &&, E, Expected> &&
+    (!sender<S &> || route_transform<S &, E, Expected>) &&
+    (!sender<const S &> || route_transform<const S &, E, Expected>) &&
+    (!sender<const S &&> || route_transform<const S &&, E, Expected>);
+
 template <class Expected, class S, class Env>
 consteval bool same_completion_signatures() {
   if constexpr (!sender<S>) {
@@ -684,7 +791,11 @@ template <class Child, class Map> struct inverse_placement {
                         attrs, forwarded_environment<const E &>{e});
                   })
       return get_completion_scheduler<Channel>;
-    else if constexpr (sizeof...(Rest) == 0)
+    else if constexpr (sizeof...(Rest) == 0 &&
+                       requires(const Attr &attrs, const E &e) {
+                         try_query(attrs, signature_scheduler_t<First>{},
+                                   forwarded_environment<const E &>{e});
+                       })
       return signature_scheduler_t<First>{};
     else
       return shared_route<First, Rest...>{};
@@ -716,12 +827,16 @@ template <class Child, class Map> struct inverse_placement {
   }
 
   template <class... In, class Attr, class E>
-    requires requires(const Attr &attrs, const E &e) {
-      {
-        attrs.shared_scheduler(shared_route<In...>{},
-                               forwarded_environment<const E &>{e})
-      } noexcept -> snapshot_scheduler;
-    }
+    requires(sizeof...(In) != 0) &&
+            (!group_conflict<std::remove_cvref_t<Attr>, In,
+                             forwarded_environment<const E &>> &&
+             ...) &&
+            requires(const Attr &attrs, const E &e) {
+              {
+                attrs.shared_scheduler(shared_route<In...>{},
+                                       forwarded_environment<const E &>{e})
+              } noexcept -> snapshot_scheduler;
+            }
   static constexpr auto read(shared_route<In...> query, const Attr &attrs,
                              const E &e) noexcept {
     return attrs.shared_scheduler(query, forwarded_environment<const E &>{e});

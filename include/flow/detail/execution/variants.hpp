@@ -155,13 +155,81 @@ template <class Tag> struct unary_adaptor : sender_adaptor_closure<Tag> {
   }
 };
 
-// Attribute packing failures to the input that constructs the payload.
-// Compute paths before decaying keys or merging the output signatures.
-template <bool Optional> struct packing_inputs {
+// Do not look through arbitrary user rewrites. The launch specialization
+// recognizes only the concrete lowering implemented by Flow.
+template <class S, class Attr> struct route_lowering {
+  using type = S;
+};
+
+// A forwarding wrapper can remain unchanged while its predecessor moves.
+// Validate those predecessors in the same projections used by connect.
+template <class Child, class E> consteval bool preserves_child_route();
+
+template <class E, class S>
+consteval bool forwarded_route(std::type_identity<S>) {
+  return true;
+}
+
+template <class E, class Tag, class Data, class Child>
+consteval bool
+forwarded_route(std::type_identity<sender_expression<Tag, Data, Child>>) {
+  if constexpr (std::same_as<Tag, write_env_adaptor>)
+    return preserves_child_route<Child, written_environment<Data, const E &>>();
+  else if constexpr (std::same_as<Tag, then_t> ||
+                     std::same_as<Tag, upon_error_t> ||
+                     std::same_as<Tag, upon_stopped_t>)
+    return preserves_child_route<Child, forwarded_environment<const E &>>();
+  else
+    return true;
+}
+
+template <class Child, class E> consteval bool preserves_child_route() {
+  using Lowered =
+      typename route_lowering<Child,
+                              std::remove_cvref_t<env_of_t<Child>>>::type;
+  if constexpr (!uniform_route_transform<Child, E, Lowered>)
+    return false;
+  else
+    return forwarded_route<E>(std::type_identity<Child>{});
+}
+
+template <class Child, bool ConvertsStop> struct packing_forwarding {
+  template <class Channel, class... E> static consteval bool forwards() {
+    if constexpr (std::same_as<Channel, set_error_t>) {
+      // Storing a value may introduce an error on the value resource.
+      return false;
+    } else if constexpr (!ConvertsStop) {
+      return child_channel_can_be_present<Channel, Child,
+                                          forwarded_environment<E>...>();
+    } else if constexpr (std::same_as<Channel, set_value_t> &&
+                         uniform_completion_signatures<
+                             Child, forwarded_environment<E>...>()) {
+      using Sigs =
+          completion_signatures_of_t<Child &&, forwarded_environment<E>...>;
+
+      return count_signatures<set_value_t, Sigs> != 0 &&
+             count_signatures<set_stopped_t, Sigs> == 0;
+    } else {
+      return false;
+    }
+  }
+};
+
+template <bool Optional, class Self, class Child> struct packing_inputs {
+  template <class E> static consteval bool preserved() {
+    using Fwd = forwarded_environment<const E &>;
+
+    return uniform_route_transform<Self, E, Self> &&
+           preserves_child_route<Child, Fwd>();
+  }
+
+  // Include payload construction failures before coalescing decayed keys.
   template <class Out, class E, class... In>
   static consteval auto inputs(completion_signatures<In...> sigs) {
     using Sigs = completion_signatures<In...>;
-    if constexpr (Optional) {
+    if constexpr (!preserved<E>()) {
+      return route_inputs<types<unknown_site>>{};
+    } else if constexpr (Optional) {
       if constexpr (valid_signatures<decltype(optional_signatures(sigs))>) {
         using V = single_value_of<Sigs>;
 
@@ -184,27 +252,52 @@ template <bool Optional> struct packing_inputs {
   }
 };
 
-template <class Child, bool ConvertsStop>
+template <class Child, bool ConvertsStop, class Self>
 struct variant_placement
-    : inverse_placement<Child, packing_inputs<ConvertsStop>> {
-  template <class Channel, class... E> static consteval bool forwards() {
-    if constexpr (std::same_as<Channel, set_error_t>) {
-      // Storing a value may introduce an error on the value resource.
-      return false;
-    } else if constexpr (!ConvertsStop) {
-      return child_channel_can_be_present<Channel, Child,
-                                          forwarded_environment<E>...>();
-    } else if constexpr (std::same_as<Channel, set_value_t> &&
-                         uniform_completion_signatures<
-                             Child, forwarded_environment<E>...>()) {
-      using Sigs =
-          completion_signatures_of_t<Child &&, forwarded_environment<E>...>;
+    : inverse_placement<Child, packing_inputs<ConvertsStop, Self, Child>> {
+  using Map = packing_inputs<ConvertsStop, Self, Child>;
+  using Inverse = inverse_placement<Child, Map>;
 
-      return count_signatures<set_value_t, Sigs> != 0 &&
-             count_signatures<set_stopped_t, Sigs> == 0;
-    } else {
-      return false;
+  using dispatch = packing_forwarding<Child, ConvertsStop>;
+
+  template <class Tag, class... E> static consteval bool forwards() {
+    return dispatch::template forwards<Tag, E...>();
+  }
+
+  template <class Tag, class E> static consteval auto outputs() {
+    if constexpr (uniform_completion_signatures<Self, E>())
+      return channel_keys<Tag, completion_signatures_of_t<Self, E>>{};
+    else
+      return types<>{};
+  }
+
+  template <class Tag, class E> static consteval bool preserves_route() {
+    using Env = std::remove_cvref_t<E>;
+
+    return Map::template preserved<Env>() &&
+           !std::same_as<decltype(outputs<Tag, Env>()), types<>>;
+  }
+
+  template <class Attr, class E, class First, class... Rest>
+    requires requires(const Attr &attrs, const E &e) {
+      Inverse::template shared<First, Rest...>(attrs, e);
     }
+  static constexpr auto resolve(const Attr &attrs, const E &e,
+                                types<First, Rest...>) noexcept {
+    return Inverse::template shared<First, Rest...>(attrs, e);
+  }
+
+  // Preserve ordinary forwarding whenever it suffices. Otherwise combine
+  // every inverse image, including a stop converted to an empty optional.
+  template <class Tag, class Attr, class E>
+    requires(!forwards<Tag, const E &>() ||
+             !queries_completion<Attr, Tag,
+                                 forwarded_environment<const E &>>) &&
+            requires(const Attr &attrs, const E &e) {
+              resolve(attrs, e, outputs<Tag, E>());
+            }
+  static constexpr auto channel(const Attr &attrs, const E &e) noexcept {
+    return resolve(attrs, e, outputs<Tag, E>());
   }
 };
 
@@ -216,7 +309,7 @@ struct into_variant_t : detail::unary_adaptor<into_variant_t> {
     using Child = std::remove_cvref_t<detail::expression_child_t<const Self &>>;
 
     return detail::child_completion_attrs<
-        detail::variant_placement<Child, false>>(self);
+        detail::variant_placement<Child, false, Self>>(self);
   }
 
   template <class Self, class... E> static consteval auto signatures() {
@@ -246,7 +339,7 @@ struct stopped_as_optional_t : detail::unary_adaptor<stopped_as_optional_t> {
     using Child = std::remove_cvref_t<detail::expression_child_t<const Self &>>;
 
     return detail::child_completion_attrs<
-        detail::variant_placement<Child, true>>(self);
+        detail::variant_placement<Child, true, Self>>(self);
   }
 
   template <class Self, class... E> static consteval auto signatures() {

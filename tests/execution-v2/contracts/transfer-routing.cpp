@@ -260,6 +260,11 @@ int main() {
     }
     split_scheduler<> sch{a.loop.get_scheduler(), b.loop.get_scheduler(), true};
     auto child = ex::starts_on(sch, ex::just_error(7));
+    // The rejection and child error have distinct signatures and sites.
+    using Query = decltype(ex::get_completion_scheduler<ex::set_error_t>);
+    using Attributes = decltype(ex::get_env(child));
+    static_assert(!std::invocable<Query, Attributes, ex::env<>>);
+
     auto work = ex::let_error(std::move(child), [&](auto &error) {
       return ex::then(ex::read_env(ex::get_start_scheduler),
                       [&, rejected = std::same_as<decltype(error), long &>](

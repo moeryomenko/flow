@@ -18,7 +18,11 @@ def required():
             "flow.execution.contract.site-routing",
             "flow.execution.contract.arrival-routing",
             "flow.execution.contract.launch-sharing",
-            "flow.execution.contract.bulk-input"}
+            "flow.execution.contract.bulk-input",
+            "flow.execution.contract.public-routing",
+            "flow.execution.contract.nested-launch",
+            "flow.execution.contract.route-domains",
+            "flow.execution.contract.shared-fallback"}
 
 
 def validate(tests, results):

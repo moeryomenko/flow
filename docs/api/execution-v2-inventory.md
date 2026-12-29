@@ -582,6 +582,32 @@ alone leaves inheritance intact, including for synchronous `just`.
   operation copies a delegated scheduler while its owner is alive.
   A launch failure that overlaps a child outcome, a potentially throwing
   scheduler snapshot or an opaque migration blocks implicit inheritance.
+- **Public completion scheduler.** With a receiver environment,
+  `get_completion_scheduler<Tag>(get_env(s), env)` can report a launch
+  route only for a nonempty channel with one proven site across all its
+  signatures. One exact signature does not establish a common channel.
+  `starts_on(a, starts_on(b, just(7)))` reports the inner resource for
+  values. A later `continues_on` can establish a different destination.
+  The untagged launch query selects `default_domain`. A tagged value query
+  can still identify the delivery domain. The receiver's start domain sees
+  the lowered operation in its own environment at each level.
+  Packing combines the child routes, including a stop converted to an
+  empty optional. If a launch can also stop elsewhere, the combined
+  value channel has no public scheduler.
+- **Internal route evidence.** Packing first checks for a usable public
+  query. If it is absent, a single exact signature or a nonthrowing
+  `shared_scheduler` query for the entire inverse image can supply an
+  owned scheduler. A group-only answer cannot be split into individual
+  answers. Conflicting, partial or throwing group evidence is insufficient.
+  A launch checks its child in the projected environment. A user start
+  domain can replace an inner launch with inline work on the outer resource
+  or migrate it to an unknown destination. Packing selects its dispatch
+  domain using the original forwarding rules, before scheduler discovery.
+  It checks both the completion and start transformations of the wrapper
+  and child across usable cv/ref categories. A custom rewrite can change
+  the resource even when the resulting sender type stays the same.
+  Only recognized Flow transformations support reuse of the stored route.
+  Discovery does not start work or invoke a dynamic factory.
 - **Fan-in.** In `when_all` and `when_all_with_variant` the last arrival
   can belong to a child, the startup frame or an external cancellation
   callback. Only all-inline children with an unstoppable parent permit
@@ -601,6 +627,6 @@ extension and `transfer_operation` against a relocated installation.
 Run `bash .github/ci/execution-routing.sh` with `FAMILY=gcc` or `clang`,
 `STANDARD=23` or `26`, and `SANITIZER=none`, `address`, `undefined` or
 `thread`. Set `FLOW_UT_INCLUDE` to the verified include root of
-[Boost.UT](https://github.com/boost-ext/ut/tree/1e8e7b7608f1c430a5072b1f5289b55a56f6f564)
+[Boost.UT](https://github.com/boost-ext/ut/tree/f923e6fe4b7542d75e0c4ee54ad0af6a5382a87c)
 (Boost Software License 1.0) and `FLOW_REPORT_DIR` to a separate directory
-per configuration. Each run writes all ten contract results to `result.xml`.
+per configuration. Each run writes all fourteen contract results to `result.xml`.
