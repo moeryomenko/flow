@@ -567,6 +567,12 @@ alone leaves inheritance intact, including for synchronous `just`.
   receiver for the lifetime of the operation and do not cache its environment.
 - **Launch.** `starts_on` uses the launch resource for a proven inline
   child. An independently scheduled child supplies its own resource.
+  Packing outside the launch can retain a common child channel or a
+  shared route established by the child in its launch environment.
+  For example, `into_variant(starts_on(a, continues_on(s, b)))` keeps
+  the value site of `b`. For `stopped_as_optional`, a stop on the first
+  hop can compete with delivery on `b`. The two scheduler instances
+  having the same type does not establish a shared route.
   A disjoint launch failure uses the first hop's own guarantee. The
   operation copies a delegated scheduler while its owner is alive.
   A launch failure that overlaps a child outcome, a potentially throwing

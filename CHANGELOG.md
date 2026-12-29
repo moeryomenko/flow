@@ -2,8 +2,11 @@
 
 ## Unreleased
 
-- Fix Clang instantiation of parallel bulk operations during child
-  environment discovery. Rebuild consumers of the affected templates.
+- Preserve a proven common delivery scheduler when packing values or
+  stops outside `starts_on`. Ambiguous first-hop cancellation still
+  masks the parent start scheduler. Fix Clang instantiation of parallel
+  bulk operations during child environment discovery. Rebuild consumers
+  of the affected templates.
 
 - Fix [scheduler provenance in nested handlers](docs/api/execution-v2-inventory.md#scheduler-provenance-in-a-nested-let-sender)
   in Flow 1.7.3. Stop conversion, default bulk loops, launch and synchronous

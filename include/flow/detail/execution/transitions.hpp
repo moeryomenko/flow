@@ -231,8 +231,8 @@ public:
             }
   constexpr auto shared_scheduler(shared_route<First, Rest...>,
                                   const E &e) const noexcept {
-    return get_completion_scheduler<From>(scheduler,
-                                          forwarded_environment<const E &>{e});
+    return detail::read_completion_scheduler<From, true>(
+        scheduler, forwarded_environment<const E &>{e});
   }
 
   // The run_loop stop and replay paths both execute on its driver.
@@ -605,12 +605,11 @@ struct launch_attributes : completion_attrs<Attr, launch_placement<false>> {
     }
   }
 
-  template <class Sig, class E>
-    requires(!std::same_as<decltype(site<Sig, E>()), unknown_site>)
-  constexpr auto query(signature_scheduler_t<Sig>, const E &e) const noexcept {
+private:
+  // Both queries must reconstruct exactly the environment of the child.
+  template <class Sig, class Key, class E>
+  constexpr auto read(const E &e) const noexcept {
     using Tag = typename signature_parts<Sig>::tag;
-
-    using Key = decltype(site<Sig, E>());
 
     const env_of_t<Hop> hop{scheduler};
     const Forward<E> forwarded{e};
@@ -628,10 +627,63 @@ struct launch_attributes : completion_attrs<Attr, launch_placement<false>> {
         return overlay.scheduler;
       else if constexpr (std::same_as<Key, signature_scheduler_t<Sig>>)
         return try_query(this->environment, Key{}, inner);
-      else
+      else if constexpr (std::same_as<Key, get_completion_scheduler_t<Tag>>)
         return detail::read_completion_scheduler<Tag, true>(this->environment,
                                                             inner);
+      else
+        return std::as_const(this->environment).shared_scheduler(Key{}, inner);
     }
+  }
+
+  // An exact key proves only one route. Equal scheduler types do not
+  // establish a common resource for different keys.
+  template <class Sig, class E> using Site = decltype(site<Sig, E>());
+
+  template <class Sig>
+  using Channel =
+      get_completion_scheduler_t<typename signature_parts<Sig>::tag>;
+
+  template <class Sig, class E>
+  static constexpr bool child_site =
+      std::same_as<Site<Sig, E>, Channel<Sig>> ||
+      std::same_as<Site<Sig, E>, signature_scheduler_t<Sig>>;
+
+  template <class E, class First, class... Rest>
+  static consteval auto shared_site() {
+    using Key = Site<First, E>;
+
+    using Group = shared_route<First, Rest...>;
+    if constexpr ((std::same_as<Key, start_site> ||
+                   std::same_as<Key, Channel<First>>) &&
+                  (std::same_as<Key, Site<Rest, E>> && ...)) {
+      return Key{};
+    } else if constexpr (child_site<First, E> && (child_site<Rest, E> && ...) &&
+                         requires(const Attr &attrs, const Inner<E> &inner) {
+                           {
+                             std::as_const(attrs).shared_scheduler(Group{},
+                                                                   inner)
+                           } noexcept -> snapshot_scheduler;
+                         }) {
+      return Group{};
+    } else {
+      return unknown_site{};
+    }
+  }
+
+public:
+  template <class Sig, class E>
+    requires(!std::same_as<Site<Sig, E>, unknown_site>)
+  constexpr auto query(signature_scheduler_t<Sig>, const E &e) const noexcept {
+    return read<Sig, Site<Sig, E>>(e);
+  }
+
+  template <class First, class... Rest, class E>
+    requires(
+        !std::same_as<decltype(shared_site<E, First, Rest...>()), unknown_site>)
+  constexpr auto shared_scheduler(shared_route<First, Rest...>,
+                                  const E &e) const noexcept {
+    using Key = decltype(shared_site<E, First, Rest...>());
+    return read<First, Key>(e);
   }
 
   template <class Sig, class E>

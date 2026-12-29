@@ -17,6 +17,7 @@ def required():
             "flow.execution.contract.effect-routing",
             "flow.execution.contract.site-routing",
             "flow.execution.contract.arrival-routing",
+            "flow.execution.contract.launch-sharing",
             "flow.execution.contract.bulk-input"}
 
 

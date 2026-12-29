@@ -18,6 +18,7 @@ on:
       - 'tests/execution-v2/contracts/effect-routing.cpp'
       - 'tests/execution-v2/contracts/site-routing.cpp'
       - 'tests/execution-v2/contracts/arrival-routing.cpp'
+      - 'tests/execution-v2/contracts/launch-sharing.cpp'
       - 'tests/execution-v2/contracts/bulk-input.cpp'
       - 'tests/execution-v2/routing/**'
       - '.github/ci/execution-routing.*'
