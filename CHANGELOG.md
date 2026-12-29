@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Improve mixed operator discovery. Some previously rejected operands now
+  infer sender signatures. See the [remaining limits](docs/api/execution-v2-inventory.md#installed-parity-audit)
+  for promise lookup and overload resolution.
+
 - Prototype [sequence metadata, bounded composition and asynchronous
   commit](docs/api/bounded-consume.md#experimental-composition). Pull ACKs
   may be error-only or stopped-only. The commit error phases are additive.

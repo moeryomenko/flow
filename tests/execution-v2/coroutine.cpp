@@ -130,21 +130,52 @@ template <class S, class... E>
 concept has_signatures =
     requires { typename ex::completion_signatures_of_t<S, E...>; };
 
-static_assert(!ex::sender_in<mixed_adl_wins, ex::env<>>);
-static_assert(!ex::sender_in<mixed_member_wins, ex::env<>>);
-static_assert(!ex::sender<mixed_adl_wins> && !ex::sender<mixed_member_wins>);
-static_assert(!has_signatures<mixed_adl_wins, ex::env<>>);
-static_assert(!has_signatures<mixed_member_wins, ex::env<>>);
-static_assert(!ex::sender_in<mixed_adl_wins> &&
-              !ex::sender_in<mixed_member_wins>);
+// A by-value non-member ties with the member. Failure to copy an
+// lvalue does not make the xvalue overload a reference parameter.
+struct by_value_tie {
+  by_value_tie() = default;
+  by_value_tie(const by_value_tie &) = delete;
+  by_value_tie(by_value_tie &&) = default;
+  await_int operator co_await() const & noexcept { return {-1}; }
+  [[maybe_unused]] friend await_long operator co_await(by_value_tie) {
+    return {-2};
+  }
+};
+static_assert(!ex::sender<by_value_tie>);
+static_assert(!ex::sender_in<by_value_tie, ex::env<>>);
+static_assert(!has_signatures<by_value_tie, ex::env<>>);
+static_assert(!ex::sender_in<by_value_tie>);
+static_assert(ex::sender<mixed_adl_wins>);
+static_assert(ex::sender_in<mixed_adl_wins, ex::env<>>);
+static_assert(ex::sender_in<mixed_adl_wins>);
+static_assert(!ex::sender_in<ambiguous_awaitable, ex::env<>>);
+static_assert(!ex::sender_in<ambiguous_awaitable>);
+static_assert(!has_signatures<ambiguous_awaitable, ex::env<>>);
+static_assert(!has_signatures<ambiguous_awaitable>);
+static_assert(ex::sender<mixed_member_wins>);
+static_assert(ex::sender_in<mixed_member_wins, ex::env<>>);
+static_assert(ex::sender_in<mixed_member_wins>);
 static_assert(ex::sender_in<explicit_mixed_awaitable, ex::env<>>);
-static_assert(!has_signatures<explicit_mixed_awaitable>);
+static_assert(has_signatures<explicit_mixed_awaitable>);
 
 template <class Value>
 using await_signatures =
     ex::completion_signatures<ex::set_value_t(Value),
                               ex::set_error_t(std::exception_ptr),
                               ex::set_stopped_t()>;
+static_assert(std::same_as<ex::completion_signatures_of_t<mixed_adl_wins>,
+                           await_signatures<long>>);
+static_assert(
+    std::same_as<ex::completion_signatures_of_t<mixed_adl_wins, ex::env<>>,
+                 await_signatures<long>>);
+static_assert(std::same_as<ex::completion_signatures_of_t<mixed_member_wins>,
+                           await_signatures<int>>);
+static_assert(
+    std::same_as<ex::completion_signatures_of_t<mixed_member_wins, ex::env<>>,
+                 await_signatures<int>>);
+static_assert(
+    std::same_as<ex::completion_signatures_of_t<explicit_mixed_awaitable>,
+                 await_signatures<long>>);
 static_assert(
     std::same_as<
         ex::completion_signatures_of_t<explicit_mixed_awaitable, ex::env<>>,
@@ -152,7 +183,7 @@ static_assert(
 #if defined(FLOW_CHECK_CONSTEXPR) || defined(__cpp_constexpr_exceptions) ||    \
     !defined(FLOW_EXECUTION_STRICT_CXX26)
 static_assert(ex::dependent_sender<stopped_awaitable>);
-static_assert(ex::dependent_sender<explicit_mixed_awaitable>);
+static_assert(!ex::dependent_sender<explicit_mixed_awaitable>);
 #endif
 static_assert(
     std::same_as<ex::completion_signatures_of_t<await_int, ex::env<>>,
@@ -183,6 +214,12 @@ static_assert(ex::detail::receiver_of<exact_await_receiver<long>,
                                       await_signatures<long>>);
 static_assert(!ex::detail::receiver_of<exact_await_receiver<int>,
                                        await_signatures<long>>);
+static_assert(await_connects<mixed_adl_wins, exact_await_receiver<long>>);
+static_assert(!await_connects<mixed_adl_wins, exact_await_receiver<int>>);
+static_assert(!await_connects<by_value_tie, exact_await_receiver<long>>);
+static_assert(await_connects<mixed_member_wins, exact_await_receiver<int>>);
+static_assert(!await_connects<mixed_member_wins, exact_await_receiver<long>>);
+static_assert(!await_connects<ambiguous_awaitable, exact_await_receiver<int>>);
 static_assert(
     await_connects<explicit_mixed_awaitable, exact_await_receiver<long>>);
 static_assert(
@@ -264,6 +301,26 @@ bool connect_explicit_awaiters() {
   long value = 0;
 
   unsigned calls = 0;
+  auto adl =
+      ex::connect(mixed_adl_wins{},
+                  exact_await_receiver<long>{&value, &calls, ex::env<>{}});
+  ex::start(adl);
+
+  if (value != 42 || calls != 1)
+    return false;
+
+  value = 0;
+  calls = 0;
+  auto native =
+      ex::connect(mixed_member_wins{},
+                  exact_await_receiver<int>{&value, &calls, ex::env<>{}});
+  ex::start(native);
+
+  if (value != 43 || calls != 1)
+    return false;
+
+  value = 0;
+  calls = 0;
   auto selected =
       ex::connect(explicit_mixed_awaitable{},
                   exact_await_receiver<long>{&value, &calls, ex::env<>{}});

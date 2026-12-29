@@ -36,17 +36,117 @@ concept has_adl_co_await =
 
 struct unresolved_awaiter {};
 
+// A failed member call can mean deleted, inaccessible or ambiguous. As for
+// await_transform, a second base makes the presence of a name observable.
+// A sole addressable member may simply be non-viable for this cvref.
+struct operator_name_fallback {
+  void operator co_await();
+};
+template <class T> struct operator_lookup : T, operator_name_fallback {};
+
+template <class T> consteval bool blocked_await_member() {
+  using U = std::remove_cvref_t<T>;
+  if constexpr (!std::is_class_v<U> || !requires { sizeof(U); })
+    return false;
+  else if constexpr (std::is_final_v<U> || std::has_virtual_destructor_v<U> ||
+                     requires { &U::operator co_await; })
+    return false;
+  else
+    return !requires { &operator_lookup<U>::operator co_await; };
+}
+
+namespace await_adl_probe {
+// Keep this declaration out of ordinary lookup in actual coroutine bodies.
+// A viable ADL candidate with a standard conversion beats this user-defined
+// conversion even if the selected call is deleted or ambiguous.
+struct fallback {
+  template <class T> fallback(T &&);
+};
+struct absent {};
+absent operator co_await(fallback);
+template <class T>
+concept no_candidate = requires(T &&t) {
+  { operator co_await(std::forward<T>(t)) } -> std::same_as<absent>;
+};
+
+// A forwarding reference gives an identity conversion for an xvalue. If
+// this template wins against ADL, a non-template member with exactly the
+// same object parameter also wins. A tie with a non-template free function
+// selects the free function here, so no winner is inferred for that case.
+namespace exact {
+template <class T> absent operator co_await(T &&);
+template <class T>
+concept better = requires(T &&t) {
+  { operator co_await(std::forward<T>(t)) } -> std::same_as<absent>;
+};
+} // namespace exact
+
+template <class T> consteval bool exact_member_wins() {
+  using U = std::remove_cvref_t<T>;
+  if constexpr (!std::same_as<T &&, U &&> ||
+                !requires { &U::operator co_await; }) {
+    return false;
+  } else {
+    using result = decltype(std::declval<T>().operator co_await());
+
+    using member = decltype(&U::operator co_await);
+
+    using rvalue = result (U::*)() &&;
+
+    using nothrow_rvalue = result (U::*)() && noexcept;
+
+    return (std::same_as<member, rvalue> ||
+            std::same_as<member, nothrow_rvalue>) &&
+           exact::better<T>;
+  }
+}
+
+// For an unqualified xvalue and a sole const& member, ADL must match the
+// forwarding probe's identity conversion. Rule out by-value candidates
+// separately, since those would tie the member. Such a candidate also
+// beats the fallback conversion on const U&, even if copying is deleted.
+template <class T> consteval bool exact_adl_wins() {
+  using U = std::remove_cvref_t<T>;
+  if constexpr (!std::same_as<T &&, U &&> ||
+                !requires { &U::operator co_await; }) {
+    return false;
+  } else {
+    using result = decltype(std::declval<T>().operator co_await());
+
+    using member = decltype(&U::operator co_await);
+
+    using qualified = result (U::*)() const &;
+
+    using nothrow_qualified = result (U::*)() const & noexcept;
+
+    return (std::same_as<member, qualified> ||
+            std::same_as<member, nothrow_qualified>) &&
+           !exact::better<T> && no_candidate<const U &>;
+  }
+}
+} // namespace await_adl_probe
+
 template <class T> decltype(auto) get_awaiter(T &&operand) {
-  // A failed explicit probe can hide deleted or inaccessible operators or
-  // ambiguous lookup or overload resolution.
-  if constexpr (has_member_co_await<T> && has_adl_co_await<T>) {
-    // Neither explicit call performs the combined overload resolution of
-    // co_await. Leave that resolution to an actual coroutine expression.
-    return unresolved_awaiter{};
-  } else if constexpr (has_member_co_await<T>) {
-    return std::forward<T>(operand).operator co_await();
+  if constexpr (has_member_co_await<T>) {
+    if constexpr ((!has_adl_co_await<T> && await_adl_probe::no_candidate<T>) ||
+                  (!await_adl_probe::no_candidate<T> &&
+                   await_adl_probe::exact_member_wins<T>()))
+      return std::forward<T>(operand).operator co_await();
+    else if constexpr (has_adl_co_await<T> &&
+                       !await_adl_probe::no_candidate<T> &&
+                       await_adl_probe::exact_adl_wins<T>())
+      return operator co_await(std::forward<T>(operand));
+    else
+      return unresolved_awaiter{};
   } else if constexpr (has_adl_co_await<T>) {
-    return operator co_await(std::forward<T>(operand));
+    if constexpr (blocked_await_member<T>())
+      return unresolved_awaiter{};
+    else
+      return operator co_await(std::forward<T>(operand));
+  } else if constexpr (requires(T &a) { a.await_resume(); } &&
+                       (blocked_await_member<T>() ||
+                        !await_adl_probe::no_candidate<T>)) {
+    return unresolved_awaiter{};
   } else {
     return std::forward<T>(operand);
   }

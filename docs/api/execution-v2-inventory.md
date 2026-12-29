@@ -270,7 +270,7 @@ If that fails, an unambiguous fallback member in a derived probe proves
 absence of the name. An inaccessible, deleted, hidden or ambiguous
 declaration blocks fallback. The resulting awaiter still has to satisfy
 [exec.awaitable](https://timsong-cpp.github.io/cppwp/n5050/exec.awaitable).
-The separate member and ADL operator probes below remain unchanged.
+Operator discovery uses the additional conversion probes below.
 A callable data member satisfies the call probe. In native coroutine
 controls GCC 16.2.1 rejected that form as a call to a non-function in both
 C++23 and C++26. Clang 23.1.7 accepted it. Use a member function when
@@ -301,8 +301,8 @@ remove the conflicting declaration.
 | Domain | Result |
 | --- | --- |
 | Qualified direct awaiters and explicit member `as_awaitable` returning a direct awaiter | Discovery and native connection cover exact value, void and reference results, error and stopped completion, and suspension and frame lifetime. An environment-specific customization must work with both the discovery and concrete promises. |
-| Both explicit-call probes succeed | Automatic discovery remains unresolved. Native overload resolution can choose either result, diagnose ambiguity, or select a result that fails the awaiter requirements. |
-| One or both probes fail | A deleted or inaccessible winner, ambiguous member lookup, or ambiguous overloads can escape the probes. `sender_in` may accept such invalid operands, followed by a hard error in the connection coroutine. A better exact member can also resolve an otherwise ambiguous ADL overload set. |
+| Both explicit-call probes succeed | On an unqualified xvalue Flow compares ADL with a forwarding overload. A sole addressable non-template rvalue member can win when that probe wins. For a const lvalue member the free candidate must match identity rank and the const lvalue fallback must rule out a by-value tie. Other mixed cases, including member templates, can still be unresolved. |
+| One or both probes fail | Additional name and conversion probes reject tested deleted, inaccessible and ambiguous operators. A private operator in a final class can still escape detection. `sender_in` may accept such invalid operands, followed by a hard error in the connection coroutine. A better exact member can also resolve an otherwise ambiguous ADL overload set. |
 | Lookup, category and promise context differ | Caller ordinary lookup can see an operator unavailable to discovery. A copied lvalue is awaited as an xvalue. Customization can observe different promise environment return categories. Public connection and the direct sender fallback in `with_awaitable_senders` reject a predicted mismatch with the advertised inferred value signature. This check uses the same limited awaiter probes. |
 | Sole non-viable member or non-member operator on an xvalue | The native rules use the operand itself. GCC 14.2 and 16.2.1 reject the tested lvalue-only operators. Clang 19.1.7 and 23.1.7 accept those cases. |
 

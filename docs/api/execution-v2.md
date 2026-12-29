@@ -372,9 +372,10 @@ exception. Stopped invokes the promise's `unhandled_stopped` hook.
 
 Native `co_await` resolves member and non-member operators together in the
 coroutine's lookup context. Flow uses separate explicit-call probes
-for automatic sender classification and signature discovery. When both
-probes succeed, discovery leaves the awaiter unresolved even if the native
-expression has a unique winner. A failed probe can hide a deleted or
+and conversion ranking probes for automatic sender classification and
+signature discovery. They resolve certain mixed xvalue calls with a
+non-template member. Other calls can remain unresolved even when the
+native expression has a unique winner. A failed probe can hide a deleted or
 inaccessible winner or ambiguous lookup or overloads. As a result,
 `sender_in` can succeed for an operand that causes a hard error when
 `connect` instantiates the native await.

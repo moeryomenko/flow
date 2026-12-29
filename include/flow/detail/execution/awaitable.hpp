@@ -257,6 +257,14 @@ enum class await_path {
   passthrough,
 };
 
+// Keep explicit mixed senders on the sender protocol in promises that
+// adapt senders, independently of native operator discovery.
+template <class T>
+concept mixed_sender_protocol =
+    has_member_co_await<T> && has_adl_co_await<T> &&
+    std::derived_from<typename std::remove_cvref_t<T>::sender_concept,
+                      sender_tag>;
+
 template <class T, class P> consteval await_path select_awaiter() {
   if constexpr (has_as_awaitable<T, P>) {
     return await_path::member;
@@ -264,7 +272,8 @@ template <class T, class P> consteval await_path select_awaiter() {
     using Adapted = transformed_await_sender<T, P>;
     if constexpr (has_as_awaitable<Adapted, P>) {
       return await_path::transformed_member;
-    } else if constexpr (!awaiter<awaiter_t<T>, P>) {
+    } else if constexpr (!awaiter<awaiter_t<T>, P> ||
+                         mixed_sender_protocol<T>) {
       constexpr bool transform = adapt_awaited_sender<T, P>;
       if constexpr (!transform && direct_await_value_mismatch<Adapted, P>) {
         return await_path::mismatched_completion;

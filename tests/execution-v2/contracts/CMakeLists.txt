@@ -193,3 +193,19 @@ flow_parity_contract(consume P1-12)
 flow_parity_contract(windows P2-05 P2-06 P2-07)
 flow_parity_contract(reduce P2-01 P2-02)
 flow_parity_contract(time P2-09 P2-10)
+
+# Keep the independent language oracles in the installed consumer.
+if(CMAKE_CURRENT_SOURCE_DIR STREQUAL CMAKE_SOURCE_DIR)
+  function(flow_oracle name source)
+    set(target "flow-oracle-${name}")
+    add_executable("${target}" "${source}")
+    target_link_libraries("${target}" PRIVATE flow::execution)
+    target_include_directories("${target}" SYSTEM PRIVATE "${BOOST_UT_INCLUDE_DIR}")
+    set_target_properties("${target}" PROPERTIES
+      CXX_STANDARD ${execution_test_standard} CXX_STANDARD_REQUIRED ON
+      CXX_EXTENSIONS OFF CXX_SCAN_FOR_MODULES OFF COMPILE_WARNING_AS_ERROR ON)
+    add_test(NAME "flow.oracle.${name}" COMMAND "${target}")
+    set_tests_properties("flow.oracle.${name}" PROPERTIES LABELS integration TIMEOUT 120)
+  endfunction()
+  flow_oracle(discovery p0-discovery.cpp)
+endif()
