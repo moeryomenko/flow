@@ -1,5 +1,7 @@
 #include "bounded-support.hpp"
+#include <barrier>
 #include <string_view>
+#include <thread>
 
 namespace {
 using namespace test_support;
@@ -105,6 +107,93 @@ bool commit() {
 
   return hits == 1;
 }
+bool race_and_retire() {
+  ex::async_semaphore permit(1);
+
+  completion_gate gate;
+
+  std::stop_source stop;
+
+  observation result;
+
+  flow::native_detail::detail::child_retirement *tail{};
+
+  auto next = ex::admit_with(permit, [] { return inline_next<int>{1}; });
+  auto work = ex::bounded_consume<int>(
+      next,
+      [&](int &, std::size_t) {
+        return ex::let_value(
+            ex::read_env([&](const auto &env) noexcept {
+              tail = &env.query(ex::detail::retirement_query{});
+              tail->retain();
+
+              return 0;
+            }),
+            [&](int &) { return gated_process{&gate, nullptr, true}; });
+      },
+      1);
+
+  using operation = decltype(ex::connect(std::move(work), sink{}));
+
+  std::optional<operation> owner;
+  owner.emplace(ex::connect(std::move(work), sink{&result, stop.get_token()}));
+  result.owner = &owner;
+  result.destroy_owner = [](void *p) noexcept {
+    static_cast<std::optional<operation> *>(p)->reset();
+  };
+
+  ex::start(*owner);
+
+  if (!tail || gate.pending() != 1 || permit.try_acquire())
+    return false;
+
+  std::barrier ready(2);
+  std::jthread cancel([&] {
+    ready.arrive_and_wait();
+
+    stop.request_stop();
+  });
+  ready.arrive_and_wait();
+
+  const bool completed = gate.complete_one(true);
+
+  cancel.join();
+
+  if (!completed || result.terminals || permit.try_acquire())
+    return false;
+
+  tail->release();
+
+  auto credit = permit.try_acquire();
+
+  return !owner && result.terminals == 1 && result.failure &&
+         result.failure->index == 0 && credit && !permit.try_acquire();
+}
+bool closed_quota() {
+  ex::async_semaphore quota(1);
+  auto held = quota.try_acquire();
+
+  int reads{};
+  auto next = ex::admit_with(quota, [&] {
+    ++reads;
+    return inline_next<int>{std::nullopt};
+  });
+
+  observation result;
+  auto op = ex::connect(ex::bounded_consume<int>(next, process, 1),
+                        sink{&result, {}});
+  ex::start(op);
+
+  if (result.terminals)
+    return false;
+
+  quota.close();
+
+  held.reset();
+
+  return !reads && !quota.try_acquire() && result.terminals == 1 &&
+         result.outcome == observation::kind::stopped;
+}
 bool drain() {
   ex::async_semaphore quota(1);
 
@@ -146,10 +235,10 @@ int main(int argc, char **argv) {
       if (!admission<true>(mode) || !admission<false>(mode))
         return 1;
 
-    return !nested();
+    return !(nested() && closed_quota());
   }
   if (id == "P0-06")
-    return !drain();
+    return !(drain() && race_and_retire());
   if (id == "P2-08")
     return !commit();
 
