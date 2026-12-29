@@ -101,10 +101,17 @@ build/native-format/flow-native-format prepare --clang-dir /usr/lib/cmake/clang
 tools/native-format/ci-ut/contexts.sh
 python3 tests/format/queue-contexts.py --database build/format-main-context/compile_commands.json
 
+contexts=(
+  --build-dir build/format-main-context
+  --build-dir build/format-standalone-context
+  --build-dir build/format-special
+  --build-dir build/native-format-context
+  --build-dir build/format-routing
+)
+python3 tests/format/routing-contexts.py --prepared "${contexts[@]}"
+
 build/native-format/flow-native-format check \
   --formatter "$FLOW_TEST_FORMATTER" \
   --header-tu tests/queue-protocol/probes.hpp=tests/queue-protocol/queue-ut.cpp \
-  --build-dir build/format-main-context \
-  --build-dir build/format-standalone-context \
-  --build-dir build/format-special \
-  --build-dir build/native-format-context
+  --header-tu tests/execution-v2/contracts/route-fixture.hpp=tests/execution-v2/contracts/effect-routing.cpp \
+  "${contexts[@]}"

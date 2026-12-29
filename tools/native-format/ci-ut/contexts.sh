@@ -25,6 +25,27 @@ for variant in product diagnostic; do
   cmake --install "$build/format-$variant" --prefix "$install"
 done
 
+# The routing contracts belong to a separate installed-package consumer.
+# Use its complete database so Clang sees the target's actual usage requirements.
+cmake --fresh -S tests/execution-v2/routing -B "$build/format-routing" -G Ninja \
+  -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_CXX_STANDARD=23 \
+  -DCMAKE_CXX_SCAN_FOR_MODULES=OFF -DCMAKE_EXPORT_COMPILE_COMMANDS=ON \
+  -DCMAKE_PREFIX_PATH="$prefix" -DFLOW_UT_INCLUDE="$ut"
+
+# Only the standalone contracts project declares the discovery oracle.
+# Generate the domain fixtures without compiling their executables.
+for project in contracts domain-expressions domain-expressions/shared-oracles; do
+  cmake --fresh -S "tests/execution-v2/$project" \
+    -B "$build/format-${project##*/}" -G Ninja \
+    -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_CXX_STANDARD=23 \
+    -DCMAKE_CXX_SCAN_FOR_MODULES=OFF -DCMAKE_EXPORT_COMPILE_COMMANDS=ON \
+    -DCMAKE_PREFIX_PATH="$prefix" -DFLOW_EXECUTION_PROFILE=portable \
+    -DBOOST_UT_INCLUDE_DIR="$ut"
+done
+cmake --build "$build/format-domain-expressions" --target \
+  oracles/literal-expressions.inc control/flow/detail/execution/nested-transform-expression.hpp
+cmake --build "$build/format-shared-oracles" --target generated/oracles/literal.inc
+
 for project in cpu-workloads memory io-workloads pressure-workloads scan; do
   cmake -S "benchmarks/$project" -B "$build/format-standalone/$project" -G Ninja \
     -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_EXPORT_COMPILE_COMMANDS=ON \
@@ -80,9 +101,29 @@ jq -s --arg root "$root/" --slurpfile main "$build/format-main-context/compile_c
   "$build/format-standalone/pressure-workloads/compile_commands.json" \
   "$build/format-standalone/scan/compile_commands.json" \
   > "$build/format-standalone-context/compile_commands.json"
-jq --arg file "$root/tests/execution-v2/consumer/deployment-check.cpp" \
-  '[.[] | select(.file == $file)] | if length == 1 then . else error("missing deployment context") end' \
-  "$build/format-consumer-build/compile_commands.json" > "$build/format-special/compile_commands.json"
+
+# Use the actual identity case for the shared probe, which has one command
+# per case and mode. Retain the targets' full argument lists.
+jq -es --arg root "$root/tests/execution-v2/" '
+  def pick($file; $target):
+    [ .[][] | select(.file == ($root + $file))
+      | select(.output | contains("CMakeFiles/" + $target + ".dir/")) ]
+    | if length == 1 then .[0] else error("expected one command for " + $target) end;
+  "domain-expressions/" as $domains
+  | [
+      pick("consumer/deployment-check.cpp"; "deployment-check"),
+      pick("contracts/p0-discovery.cpp"; "flow-oracle-discovery"),
+      pick($domains + "tests/engine.cpp"; "expression-helper"),
+      pick($domains + "tests/literal-capacity.cpp"; "literal-capacity"),
+      pick($domains + "tests/public-domains.cpp"; "public-domains"),
+      pick($domains + "shared-oracles/tests/probe.cpp"; "flow_actual_identity")
+    ]' \
+  "$build/format-consumer-build/compile_commands.json" \
+  "$build/format-contracts/compile_commands.json" \
+  "$build/format-domain-expressions/compile_commands.json" \
+  "$build/format-shared-oracles/compile_commands.json" \
+  > "$build/format-special/compile_commands.json"
+
 jq --arg root "$root/" \
   '[.[] | select((.file | startswith($root + "tools/native-format/")) or
                   (.file | startswith($root + "tests/format/")))]' \

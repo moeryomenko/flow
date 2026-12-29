@@ -220,3 +220,23 @@ Use `--cxx g++` to change the default clang++. Add `--database build/format-main
 after preparing CI inputs to verify the real selection too. Regenerate the
 contexts when changing queue.hpp or either generator. No generated header is
 a formatting input or part of the installed API.
+
+### Routing contexts in format CI
+
+After installing the product, `ci-ut/contexts.sh` configures the standalone
+`tests/execution-v2/routing` consumer in portable C++23 mode. Include
+`--build-dir build/format-routing` alongside the four existing databases
+when reproducing the strict check. Its Ninja database is consumed directly.
+The installed include tree contains the generated version header. The
+registry export header is private to the producer.
+
+Run `python3 tests/format/routing-contexts.py` for isolated regressions.
+Add `--prepared` and the same `--build-dir` arguments as the strict check
+to verify the actual commands, installed headers and cross-database ownership.
+
+The special database also selects the installed discovery oracle and the
+domain fixtures that need Boost.UT. The domain projects generate their
+literal expressions and helper header before snapshot capture. For the
+shared probe, use the actual identity target so the command comes from
+one concrete case. The formatter reads `trace-fixture.hpp` through
+`public-domains.cpp` and `oracles/cases.hpp` through the shared probe.

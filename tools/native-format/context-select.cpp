@@ -70,6 +70,12 @@ auto select_context(fs::path const &path, std::set<std::string> const &known,
   }
 
   std::map<fs::path, fs::path> const header_contexts{
+      {"tests/execution-v2/domain-expressions/tests/trace-fixture.hpp",
+       "tests/execution-v2/domain-expressions/tests/public-domains.cpp"},
+      {"tests/execution-v2/domain-expressions/shared-oracles/"
+       "include/oracles/cases.hpp",
+       "tests/execution-v2/domain-expressions/shared-oracles/"
+       "tests/probe.cpp"},
       {"tests/io/adaptive_cases.hpp", "tests/io/uring_hybrid.cpp"},
       {"benchmarks/support/engines/include/flow_bench/engines.hpp",
        "benchmarks/support/engines/engines.cpp"}};

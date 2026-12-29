@@ -464,6 +464,13 @@ int main(int argc, char **argv) try {
            "/src/benchmarks/support/cli/io-cases.cpp"},
           {"benchmarks/support/cli/cpu-cases.hpp",
            "/src/benchmarks/support/cli/cpu-cases.cpp"},
+          {"tests/execution-v2/domain-expressions/tests/trace-fixture.hpp",
+           "/src/tests/execution-v2/domain-expressions/tests/"
+           "public-domains.cpp"},
+          {"tests/execution-v2/domain-expressions/shared-oracles/"
+           "include/oracles/cases.hpp",
+           "/src/tests/execution-v2/domain-expressions/shared-oracles/"
+           "tests/probe.cpp"},
           {"tests/io/adaptive_cases.hpp", "/src/tests/io/uring_hybrid.cpp"},
           {"benchmarks/support/engines/include/flow_bench/engines.hpp",
            "/src/benchmarks/support/engines/engines.cpp"}}) {
