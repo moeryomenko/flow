@@ -558,6 +558,10 @@ alone leaves inheritance intact, including for synchronous `just`.
   route table and its lowering to `let_stopped`. A converted error follows
   the stop site unless another path can emit the same signature.
   An unrecognized domain rewrite of the lowering blocks inference.
+- **Bulk.** For the default indexed, chunked and unchunked loops, a value
+  stays on its input site. The callback can add an exception at that site.
+  Domain-selected backends keep existing channel guarantees. The default
+  loop cannot prove additional routes for a different backend.
 - **Other senders.** `starts_on` and `on` retain their
   existing channel rules. Flow makes no additional per-signature inference
   through them. A custom sender can provide a channel or an exact key.

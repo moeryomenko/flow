@@ -1,5 +1,6 @@
 #include "route-fixture.hpp"
 
+#include <execution>
 #include <memory>
 #include <stdexcept>
 
@@ -15,6 +16,24 @@ struct throwing_move {
       throw std::runtime_error("stop conversion");
   }
 };
+
+struct step {
+  template <class T> void operator()(int, T &) const noexcept {}
+  template <class T> void operator()(int, int, T &) const noexcept {}
+};
+
+template <class Bulk> void exercise(Bulk bulk) {
+  both([&](branch s, worker &target, worker &) {
+    check(bulk(recover(s), ex::seq, 2, step{}), target, true);
+    auto c = bulk(collision(s), ex::seq, 1, step{});
+    expect(!reads_start<decltype(c)>);
+    check(std::move(c), target, false);
+    auto dynamic = ex::let_value(ex::just(), [q = target.loop.get_scheduler()] {
+      return ex::continues_on(ex::just(7), q);
+    });
+    check(bulk(std::move(dynamic), ex::seq, 0, step{}), target, false);
+  });
+}
 } // namespace
 
 int main() {
@@ -93,5 +112,63 @@ int main() {
     };
     verify(std::make_unique<int>(55));
     verify(throwing_move{b.driver.get_id()});
+  };
+
+  "indexed bulk follows each reachable input"_test = [] { exercise(ex::bulk); };
+  "chunked bulk follows each reachable input"_test = [] {
+    exercise(ex::bulk_chunked);
+  };
+  "unchunked bulk follows each reachable input"_test = [] {
+    exercise(ex::bulk_unchunked);
+  };
+
+  "partitioned bulk keeps only its guaranteed value site"_test = [] {
+    auto verify = [](const auto &resource) {
+      auto work =
+          ex::bulk(ex::schedule(resource), ex::par, 8, [](int) noexcept {});
+      auto value = ex::let_value(std::move(work), [] {
+        return ex::read_env(ex::get_start_scheduler);
+      });
+      auto result = ex::sync_wait(std::move(value));
+      expect(result && std::get<0>(*result) == resource);
+
+      auto failed =
+          ex::bulk_unchunked(ex::schedule(resource), ex::par, 8, [](int i) {
+            if (i == 3)
+              throw std::runtime_error("partition");
+          });
+      auto mapped =
+          ex::then(std::move(failed), []() noexcept { return false; });
+      auto error = ex::let_error(std::move(mapped), [](std::exception_ptr &e) {
+        return ex::read_env([present = bool(e)](const auto &env) noexcept {
+          return present && !requires { ex::get_start_scheduler(env); };
+        });
+      });
+      auto observed = ex::sync_wait(std::move(error));
+      expect(observed && std::get<0>(*observed));
+    };
+    verify(ex::get_parallel_scheduler());
+    verify(ex::task_scheduler{ex::inline_scheduler{}});
+  };
+
+  "bulk exception follows its only throwing input"_test = [] {
+    worker a, b;
+    branch s{{a.loop.get_scheduler(), b.loop.get_scheduler()}, false};
+    auto work = ex::bulk_unchunked(
+        recover(s), ex::seq, 1,
+        []<class T>(int, T &) noexcept(std::same_as<T, long>) {
+          if constexpr (std::same_as<T, int>)
+            throw std::runtime_error("bulk");
+        });
+    auto mapped =
+        ex::then(std::move(work), [](auto) noexcept { return false; });
+    auto result = ex::let_error(std::move(mapped), [&](std::exception_ptr &) {
+      return ex::then(ex::read_env(probe{}), [&](observation o) noexcept {
+        return o.thread == a.driver.get_id() &&
+               o.start == a.loop.get_scheduler();
+      });
+    });
+    auto r = ex::sync_wait(std::move(result));
+    expect(r && std::get<0>(*r));
   };
 }

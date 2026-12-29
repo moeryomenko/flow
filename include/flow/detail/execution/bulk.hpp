@@ -10,6 +10,8 @@
 
 namespace flow::execution {
 
+struct bulk_chunked_t;
+
 namespace detail {
 
 enum class bulk_form { indexed, chunked, unchunked };
@@ -164,11 +166,59 @@ template <class Tag> struct bind_bulk {
   }
 };
 
+template <class Shape, class F> struct index_chunk;
+
+template <class Tag, bulk_form Form, class Data, class Child>
+struct bulk_inputs {
+  using Original = sender_expression<Tag, Data, Child>;
+
+  // Indexed bulk lowers to a chunked loop. A domain can instead select
+  // a backend with ownership, rejection or cancellation paths of its own.
+  template <class E> static consteval bool local_loop() {
+    if constexpr (Form == bulk_form::indexed) {
+      using N = typename Data::shape_type;
+
+      using Chunk = index_chunk<N, typename Data::function_type>;
+
+      using D =
+          bulk_data_for<decltype((std::declval<Data &>().policy)), N, Chunk>;
+
+      using Loop = sender_expression<bulk_chunked_t, D, Child>;
+
+      return uniform_transform<Original, E, Loop>;
+    } else {
+      return uniform_transform<Original, E, Original>;
+    }
+  }
+
+  template <class Out, class E, class... In>
+  static consteval auto inputs(completion_signatures<In...> sigs) {
+    if constexpr (local_loop<E>() &&
+                  valid_signatures<decltype(bulk_signatures<Form, Data>(
+                      sigs))>) {
+      return matching_routes<
+          Out,
+          terminal_paths<typename decay_completion<In>::type,
+                         typename bulk_signature<Form, Data, In>::type>...>{};
+    } else {
+      return route_inputs<types<unknown_site>>{};
+    }
+  }
+};
+
+template <class Tag, bulk_form Form, class Data, class Child>
+struct bulk_placement
+    : bulk_value_placement<Child>,
+      inverse_placement<Child, bulk_inputs<Tag, Form, Data, Child>> {};
+
 template <class Tag, bulk_form Form> struct bulk_adaptor {
   template <class Self>
   static constexpr auto get_attrs(const Self &self) noexcept {
     using Child = std::remove_cvref_t<expression_child_t<const Self &>>;
-    return child_completion_attrs<bulk_value_placement<Child>>(self);
+
+    using Data = std::remove_cvref_t<expression_data_t<const Self &>>;
+
+    return child_completion_attrs<bulk_placement<Tag, Form, Data, Child>>(self);
   }
 
   template <sender S, execution_policy P, std::integral N, bulk_function F>
