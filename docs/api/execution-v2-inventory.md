@@ -467,5 +467,14 @@ opt-in remains available. The long transform test compares move counts
 and live reference-bound arguments, including throwing moves. These
 controls report discrepancies as ordinary failing tests.
 
+The portable workflow runs the relocated consumer in 16 compiler, language
+and sanitizer combinations. Its 75 mandatory names cover 56 parity rows,
+14 generated domain lengths, native discovery, three flatten suites and
+error scheduler placement. CTest also runs the other regressions and
+lengths 130 and 131. The separate domain suite covers 254 through 258.
+A passing name does not override a failing extended control. The error
+scheduler query selects a channel in a receiver environment. The two
+error payload types share that channel.
+
 Sequence metadata, ACK retirement and bounded resource policies are Flow
 extensions. They do not form part of the standard execution audit.

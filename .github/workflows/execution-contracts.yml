@@ -46,4 +46,7 @@ jobs:
           path: |
             contracts.log
             build/contracts-*/**/CMakeConfigureLog.yaml
+            build/contracts-*/**/compile_commands.json
+            build/contracts-*/result.xml
+            build/contracts-*/tests.json
             build/contracts-*/consumer/Testing/Temporary/LastTest.log

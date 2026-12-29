@@ -28,14 +28,17 @@ esac
 export CMAKE_BUILD_PARALLEL_LEVEL=${CMAKE_BUILD_PARALLEL_LEVEL:-3}
 root="$PWD/build/contracts-$preset-$profile-$standard-${sanitizer//,/-}"
 prefix="$root/prefix"
+"$compiler" --version
 options=(-DCMAKE_CXX_STANDARD="$standard" -DCMAKE_CXX_STANDARD_REQUIRED=ON
-  -DCMAKE_BUILD_TYPE="$build_type" -DFLOW_EXECUTION_PROFILE="$profile"
+  -DCMAKE_EXPORT_COMPILE_COMMANDS=ON -DCMAKE_BUILD_TYPE="$build_type" -DFLOW_EXECUTION_PROFILE="$profile"
   -DFLOW_UT_INCLUDE="$FLOW_UT_INCLUDE")
 cmake --preset "$preset" -B "$root/producer" -DBUILD_TESTING=OFF \
-  -DFLOW_ENABLE_EXECUTION=ON -DCMAKE_INSTALL_PREFIX="$prefix" "${options[@]}"
+  -DFLOW_BUILD_URING=ON -DFLOW_LIBURING_VERSION=2.15 -DFLOW_ENABLE_EXECUTION=ON -DCMAKE_INSTALL_PREFIX="$prefix" "${options[@]}"
 cmake --build "$root/producer"
 cmake --install "$root/producer"
 cmake -S tests/execution-v2/contracts -B "$root/consumer" -G Ninja \
   -DCMAKE_CXX_COMPILER="$compiler" -DCMAKE_PREFIX_PATH="$prefix" "${options[@]}"
 cmake --build "$root/consumer"
-ctest --test-dir "$root/consumer" --no-tests=error --output-on-failure
+ctest --test-dir "$root/consumer" --show-only=json-v1 > "$root/tests.json"
+ctest --test-dir "$root/consumer" --no-tests=error --output-on-failure \
+  --output-junit "$root/result.xml"
