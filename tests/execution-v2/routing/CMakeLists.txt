@@ -17,7 +17,7 @@ if(NOT profile STREQUAL "portable" OR found EQUAL -1)
   message(FATAL_ERROR "Expected portable Flow with signature_scheduler_t")
 endif()
 
-foreach(case IN ITEMS transfer-routing signature-routing)
+foreach(case IN ITEMS transfer-routing signature-routing provenance)
   add_executable("${case}" "../contracts/${case}.cpp")
   target_link_libraries("${case}" PRIVATE flow::execution Threads::Threads)
   target_include_directories("${case}" SYSTEM PRIVATE "${BOOST_UT_INCLUDE_DIR}")

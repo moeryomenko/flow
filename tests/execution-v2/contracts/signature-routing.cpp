@@ -316,4 +316,20 @@ int main() {
     verify(std::move(work));
     expect(reads[0] == 1 && reads[1] == 1);
   };
+
+  "recovered keys can share one original error channel"_test = [] {
+    worker a;
+    int queries = 0;
+    auto q = a.loop.get_scheduler();
+    for (bool alt : {false, true}) {
+      auto s = ex::upon_error(source{common{q, q, &queries}, alt},
+                              [](auto x) noexcept { return x; });
+      auto projected = ex::write_env(std::move(s), ex::prop{route{}, q});
+      auto pass = ex::let_error(std::move(projected),
+                                [](auto &) { return ex::just(); });
+      auto merged = ex::then(std::move(pass), [](auto) noexcept { return 7; });
+      verify(ex::let_value(std::move(merged), check(a, false)));
+    }
+    expect(queries == 0);
+  };
 }

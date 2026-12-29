@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Fix [scheduler inheritance](docs/api/execution-v2-inventory.md#scheduler-provenance-in-a-nested-let-sender)
+  in Flow 1.7.1. Mapped completions keep their proven scheduler. When
+  several possible origins collide, a nested `let_*` sender can no longer
+  use an unrelated parent `get_start_scheduler`. Code requiring that query
+  may need an explicit destination or a local `write_env` property.
+  Rebuild consumers of the changed templates.
+
 - Add [`signature_scheduler_t`](docs/api/execution-v2-inventory.md#experimental-signature-scheduler-attributes)
   for senders whose completion scheduler depends on the argument types.
   This addition raises the package minor version to 1.7. Rebuild consumers

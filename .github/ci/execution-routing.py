@@ -1,4 +1,4 @@
-"""Verify the two routing contracts against the relocated installation."""
+"""Verify the routing and provenance contracts against the relocated installation."""
 from collections import Counter
 import json
 import os
@@ -10,7 +10,8 @@ import xml.etree.ElementTree as ET
 
 def required():
     return {"flow.execution.contract.transfer-routing",
-            "flow.execution.contract.signature-routing"}
+            "flow.execution.contract.signature-routing",
+            "flow.execution.contract.provenance"}
 
 
 def validate(tests, results):
@@ -26,7 +27,8 @@ def validate(tests, results):
         test = next(t for t in tests if t["name"] == name)
         props = {p["name"]: p["value"] for p in test.get("properties", [])}
         if any(props.get(k) for k in (
-                "DISABLED", "WILL_FAIL", "PASS_REGULAR_EXPRESSION")):
+                "DISABLED", "WILL_FAIL", "PASS_REGULAR_EXPRESSION",
+                "SKIP_REGULAR_EXPRESSION", "SKIP_RETURN_CODE")):
             errors.append("overridden " + name)
         case = next(c for c in results if c.get("name") == name)
         if case.get("status") != "run" or any(
@@ -54,8 +56,9 @@ def main():
                 or (san != "none" and "-fsanitize=" + san not in line)):
             errors.append("wrong mode or include path " + cmd["file"])
         checked[Path(cmd["file"]).name] += 1
-    if checked != Counter(["transfer-routing.cpp", "signature-routing.cpp"]):
-        errors.append("expected exactly two routing sources")
+    sources = Counter(name.rsplit(".", 1)[-1] + ".cpp" for name in required())
+    if checked != sources:
+        errors.append("expected one compilation per routing contract")
     if errors:
         sys.exit("\n".join(errors))
     print(len(required()), "required contracts passed")

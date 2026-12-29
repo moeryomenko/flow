@@ -505,6 +505,18 @@ A usable result is a scheduler with nonthrowing acquisition, copy and move.
 Without a usable key the ordinary completion-domain and empty fallbacks
 remain in effect. Reading a scheduler does not move work between threads.
 
+#### Scheduler provenance in a nested let sender
+
+Flow uses the same decision for signature discovery, exception analysis,
+connection and delivery. A channel scheduler takes priority over an exact
+key. If both are missing, a known collision hides only the parent's
+`get_start_scheduler`. The query is absent in a `requires` expression.
+A nested sender requiring it then fails `sender_in`. A local `write_env`
+property can supply it explicitly. Completion domains, `get_scheduler`,
+`get_delegation_scheduler`, allocators, stop tokens and custom forwarding
+queries retain their normal precedence. A missing or unsuitable query
+alone leaves inheritance intact, including for synchronous `just`.
+
 - **Transformations.** For `then`, `upon_error` and `upon_stopped`, first
   determine the outputs of each input using its original argument
   categories. Include unchanged completions and every possible mapper
@@ -514,6 +526,24 @@ remain in effect. Reading a scheduler does not move work between threads.
   projections and earlier transformations until they resolve to one query
   on the same object. Equal scheduler types or equal runtime values cannot
   establish that proof.
+- **Projections.** A transparent adapter must project the same environment
+  for scheduler queries and conflict detection. `write_env` projects its
+  local properties. A `let_*` with an unreachable selected channel forwards
+  both kinds of evidence without invoking the handler.
+- **Replacement.** A reachable `let_*` can change resources. Its replacement
+  instance is unavailable when the outer operation snapshots attributes.
+  Flow checks for overlapping outputs across inputs and for overlap between
+  setup failure and a replacement exception. It does not infer a scheduler
+  from the predecessor across this boundary.
+- **Other senders.** `starts_on`, `on` and variant adapters retain their
+  existing channel rules. Flow makes no additional per-signature inference
+  through them. A custom sender can provide a channel or an exact key.
+  Opaque adapters do not automatically forward the internal conflict
+  marker. If usable sender categories disagree on completion signatures,
+  shared attributes cannot establish an exact inverse mapping.
+
+Rebuild consumers of the changed templates. The ordinary scheduler query
+rules and the portable profile's discovery limits remain unchanged.
 
 For continues_on, a captured error is delivered on schedule value.
 A scheduling error can use a separate explicit error route. If both
@@ -525,4 +555,4 @@ Run `bash .github/ci/execution-routing.sh` with `FAMILY=gcc` or `clang`,
 `thread`. Set `FLOW_UT_INCLUDE` to the verified include root of
 [Boost.UT](https://github.com/boost-ext/ut/tree/1e8e7b7608f1c430a5072b1f5289b55a56f6f564)
 (Boost Software License 1.0) and `FLOW_REPORT_DIR` to a separate directory
-per configuration. Each run writes both contract results to `result.xml`.
+per configuration. Each run writes all three contract results to `result.xml`.

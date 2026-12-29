@@ -47,6 +47,29 @@ constexpr auto let_env(const S &source, const E &environment) noexcept {
   }
 }
 
+// A known collision must not advertise the caller's start scheduler.
+// Keep get_scheduler, domain, allocator, stop token and forwarding queries.
+template <class Base> struct conflicted_overlay : Base {};
+
+template <class E> struct without_start_scheduler {
+  E environment;
+  template <forwarding_query_type Q, class... A>
+    requires(!std::same_as<Q, get_start_scheduler_t>) && has_query<E, Q, A...>
+  constexpr decltype(auto) query(const Q &q, A &&...args) const noexcept(
+      noexcept(std::as_const(environment).query(q, std::forward<A>(args)...))) {
+    return std::as_const(environment).query(q, std::forward<A>(args)...);
+  }
+};
+
+template <class Overlay, class E> struct let_parent {
+  using type = forwarded_environment<E>;
+};
+template <class Base, class E> struct let_parent<conflicted_overlay<Base>, E> {
+  using type = without_start_scheduler<E>;
+};
+template <class Overlay, class E>
+using let_parent_t = typename let_parent<Overlay, E>::type;
+
 // Use the same key for discovery, noexcept analysis and completion.
 // All arguments already have to be captured by decay for let_*.
 template <class Channel, class S, class E> struct let_routing {
@@ -54,28 +77,37 @@ template <class Channel, class S, class E> struct let_routing {
   using Parent = std::remove_reference_t<E>;
   using Forward = forwarded_environment<const Parent &>;
   struct common {};
+  struct conflict {};
 
-  template <class Key> static consteval bool usable() {
+  template <class... A> static consteval auto choose() {
+    using Sig = Channel(std::decay_t<A>...);
+
+    using Exact = signature_scheduler_t<Sig>;
     if constexpr (requires(const Source &s, const Forward &e) {
                     get_completion_scheduler<Channel>(get_env(s), e);
                   }) {
-      return false;
+      return common{};
+    } else if constexpr (requires(const Source &s, const Forward &e) {
+                           {
+                             try_query(get_env(s), Exact{}, e)
+                           } noexcept -> snapshot_scheduler;
+                         }) {
+      return Exact{};
+    } else if constexpr (conflicting_route<env_of_t<Source>, Sig, Forward>) {
+      return conflict{};
     } else {
-      return requires(const Source &s, const Forward &e) {
-        { try_query(get_env(s), Key{}, e) } noexcept -> snapshot_scheduler;
-      };
+      return common{};
     }
   }
-
-  template <class... A>
-  using exact = signature_scheduler_t<Channel(std::decay_t<A>...)>;
-  template <class... A>
-  using key = std::conditional_t<usable<exact<A...>>(), exact<A...>, common>;
+  template <class... A> using key = decltype(choose<A...>());
 
   template <class K>
   static constexpr auto read(const Source &s, const Parent &e) noexcept {
     if constexpr (std::same_as<K, common>) {
       return let_env<Channel>(s, e);
+    } else if constexpr (std::same_as<K, conflict>) {
+      using Base = decltype(let_env<Channel>(s, e));
+      return conflicted_overlay<Base>{let_env<Channel>(s, e)};
     } else {
       const auto forwarded = Forward{e};
       // Signature attributes supply a resolved scheduler. Copy the
@@ -185,19 +217,44 @@ private:
   template <class Parent, class... A>
   using nested_environment =
       env<const let_overlay<Selected, Child, Parent, A...> &,
-          forwarded_environment<Parent>>;
+          let_parent_t<let_overlay<Selected, Child, Parent, A...>, Parent>>;
+
+  template <class Nested, class... A>
+  static constexpr bool may_throw =
+      sizeof...(E) == 0 ||
+      !(std::is_nothrow_constructible_v<std::decay_t<A>, A> && ...) ||
+      !std::is_nothrow_invocable_v<Fn, std::decay_t<A> &...> ||
+      (throws_nested_connect<nested_environment<E, A...>, Nested>() || ...);
 
   template <class Nested, class... A, class... Result>
   static consteval auto add_exception(completion_signatures<Result...>) {
-    constexpr bool may_throw =
-        sizeof...(E) == 0 ||
-        !(std::is_nothrow_constructible_v<std::decay_t<A>, A> && ...) ||
-        !std::is_nothrow_invocable_v<Fn, std::decay_t<A> &...> ||
-        (throws_nested_connect<nested_environment<E, A...>, Nested>() || ...);
+    return merge_signatures<
+        completion_signatures<Result...>,
+        std::conditional_t<may_throw<Nested, A...>, exception_signature,
+                           completion_signatures<>>>{};
+  }
 
-    return merge_signatures<completion_signatures<Result...>,
-                            std::conditional_t<may_throw, exception_signature,
-                                               completion_signatures<>>>{};
+public:
+  // A failure before start and an exception delivered by the replacement
+  // are distinct sites even when they share one predecessor signature.
+  template <class Tag, class... A>
+  static consteval bool exception_collision(Tag (*)(A...)) {
+    if constexpr (std::same_as<Tag, Selected>) {
+      using Nested = std::invoke_result_t<Fn, std::decay_t<A> &...>;
+
+      using Result =
+          completion_signatures_of_t<Nested, nested_environment<E, A...>...>;
+
+      return may_throw<Nested, A...> &&
+             (terminal_paths<unknown_site, Result>::template contains_signature<
+                  set_error_t(std::exception_ptr)> ||
+              (std::same_as<
+                   typename let_routing<Selected, Child, E>::template key<A...>,
+                   typename let_routing<Selected, Child, E>::conflict> ||
+               ...));
+    } else {
+      return false;
+    }
   }
 };
 
@@ -208,9 +265,10 @@ template <class R, class Overlay> struct nested_let_receiver {
   const Overlay *overlay;
 
   constexpr auto get_env() const noexcept {
-    return env<const Overlay &, forwarded_environment<env_of_t<R>>>{
-        *overlay,
-        forwarded_environment<env_of_t<R>>{execution::get_env(*receiver)}};
+    using Parent = let_parent_t<Overlay, env_of_t<R>>;
+
+    return env<const Overlay &, Parent>{*overlay,
+                                        Parent{execution::get_env(*receiver)}};
   }
 
   template <class... A> constexpr void set_value(A &&...args) && noexcept {
@@ -404,7 +462,7 @@ private:
   Operations operations_;
 };
 
-template <class Selected, class Child> struct let_placement {
+template <class Selected, class Child, class Fn = void> struct let_placement {
   template <class Channel, class... E> static consteval bool forwards() {
     // A replacement may complete on a different resource on any channel.
     // Forward only when the replacement is unreachable in this environment.
@@ -420,6 +478,72 @@ template <class Selected, class Child> struct let_placement {
       return false;
     }
   }
+
+  // With no selected completion this let is transparent. A reachable
+  // replacement is a boundary: it can move work and emit new signatures.
+  template <class... Sigs, class Attr, class E>
+    requires(forwards<typename signature_parts<Sigs>::tag, const E &>() &&
+             ...) &&
+            requires(const Attr &attrs, const E &e) {
+              attrs.shared_scheduler(shared_route<Sigs...>{},
+                                     forwarded_environment<const E &>{e});
+            }
+  static constexpr auto shared(const Attr &attrs, const E &e) noexcept {
+    return attrs.shared_scheduler(shared_route<Sigs...>{},
+                                  forwarded_environment<const E &>{e});
+  }
+
+  template <class Sig, class Attr, class E>
+    requires(forwards<typename signature_parts<Sig>::tag, const E &>()) &&
+            requires(const Attr &attrs, const E &e) {
+              {
+                try_query(attrs, signature_scheduler_t<Sig>{},
+                          forwarded_environment<const E &>{e})
+              } noexcept -> snapshot_scheduler;
+            }
+  static constexpr auto route(const Attr &attrs, const E &e) noexcept {
+    return try_query(attrs, signature_scheduler_t<Sig>{},
+                     forwarded_environment<const E &>{e});
+  }
+
+  // Replacement instances do not exist at connect time. Their output
+  // types can still prove a collision with a different input path.
+  template <class Sig, class Attr, class E, class... In>
+  static consteval bool collision(completion_signatures<In...>) {
+    using Let = let_signature<Selected, Fn, Child &&, E>;
+
+    using Inputs =
+        matching_routes<Sig,
+                        terminal_paths<typename decay_completion<In>::type,
+                                       decltype(Let::for_channel(
+                                           static_cast<In *>(nullptr)))>...>;
+
+    if constexpr (requires { typename Inputs::single; }) {
+      if constexpr (is_channel<Selected, typename Inputs::single>) {
+        if constexpr (std::same_as<Sig, set_error_t(std::exception_ptr)>)
+          return (Let::exception_collision(static_cast<In *>(nullptr)) || ...);
+        else
+          return false;
+      }
+    }
+
+    return input_conflict<Inputs, Attr, forwarded_environment<const E &>>();
+  }
+
+  template <class Sig, class Attr, class E> static consteval bool conflict() {
+    using Fwd = forwarded_environment<const E &>;
+    if constexpr (uniform_completion_signatures<Child, Fwd>()) {
+      using Sigs = completion_signatures_of_t<Child &&, Fwd>;
+      if constexpr (count_signatures<Selected, Sigs> == 0)
+        return conflicting_route<Attr, Sig, Fwd>;
+      else if constexpr (valid_signatures<
+                             decltype(let_signature<Selected, Fn, Child &&,
+                                                    E>::make(Sigs{}))>)
+        return collision<Sig, Attr, E>(Sigs{});
+    }
+
+    return false;
+  }
 };
 
 template <class Tag, class Selected> struct let_adaptor {
@@ -429,7 +553,9 @@ template <class Tag, class Selected> struct let_adaptor {
 
     using Env = env_of_t<Child>;
 
-    return completion_attrs<Env, let_placement<Selected, Child>>{
+    using Fn = std::remove_cvref_t<expression_data_t<const Self &>>;
+
+    return completion_attrs<Env, let_placement<Selected, Child, Fn>>{
         {get_env(self.template get<1>())}};
   }
 

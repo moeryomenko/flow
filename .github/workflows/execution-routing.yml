@@ -11,6 +11,7 @@ on:
       - 'CMakePresets.json'
       - 'tests/execution-v2/contracts/transfer-routing.cpp'
       - 'tests/execution-v2/contracts/signature-routing.cpp'
+      - 'tests/execution-v2/contracts/provenance.cpp'
       - 'tests/execution-v2/routing/**'
       - '.github/ci/execution-routing.*'
       - '.github/workflows/execution-routing.yml'
@@ -30,7 +31,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-      - name: Install, relocate and verify exported targets
+      - name: Install, relocate and verify scheduler provenance
         shell: bash
         env:
           FAMILY: ${{ matrix.family }}
