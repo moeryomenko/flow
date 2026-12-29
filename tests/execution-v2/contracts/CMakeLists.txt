@@ -93,7 +93,8 @@ check_literal(5 "constraint|no matching|no viable")
 
 foreach(case IN ITEMS routes semaphore handoff bounded bounded-retirement bounded-environment
     await-discovery sequence-senders consumption-limits window
-    parity-commit parity-bridge parity-merge parity-ranges)
+    parity-commit parity-bridge parity-merge parity-ranges
+    p0-scheduler)
   set(target "flow-contract-${case}")
   add_executable("${target}" "${case}.cpp")
   target_link_libraries("${target}" PRIVATE flow::execution flow::extensions flow::memory)

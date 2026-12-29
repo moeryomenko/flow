@@ -1,8 +1,11 @@
 #include "../consumer/signature-fixtures.hpp"
 #include <array>
+#include <concepts>
 #include <execution>
 #include <memory>
+#include <stdexcept>
 #include <string_view>
+#include <utility>
 
 namespace {
 namespace ex = flow::execution;
@@ -38,9 +41,10 @@ bool fifo() {
   return value == 12;
 }
 bool bulk() {
-  int count{};
+  int count{}, calls{};
   auto work =
       ex::bulk(ex::just(), std::execution::seq, 4, [&](int &&index) noexcept {
+        ++calls;
         count = count * 10 + index;
         index = 10;
       });
@@ -48,9 +52,120 @@ bool bulk() {
   using invalid =
       decltype(ex::bulk(ex::just(), std::execution::seq, 1, [](int &) {}));
 
+  using E = ex::env_of_t<event>;
+
+  using S = decltype(work);
+
+  static_assert(std::same_as<E, sig::E>);
+
+  static_assert(ex::sender_in<S, E>);
+
+  static_assert(
+      ex::detail::receiver_of<event, ex::completion_signatures_of_t<S, E>>);
+
+  static_assert(ex::detail::sender_to<S, event> &&
+                std::invocable<ex::connect_t, S, event>);
+
+  static_assert(!ex::detail::sender_to<invalid, event> &&
+                !std::invocable<ex::connect_t, invalid, event>);
+
   return !ex::sender_in<invalid, sig::E> && ex::sync_wait(std::move(work)) &&
-         count == 123;
+         count == 123 && calls == 4;
 }
+template <bool Safe> struct environment {
+  static constexpr bool safe = Safe;
+};
+
+template <class Base, bool Safe> struct contextual : Base {
+  environment<Safe> get_env() const noexcept { return {}; }
+};
+
+struct dependent {
+  using sender_concept = ex::sender_tag;
+  bool fail{};
+
+  template <class Self, class E>
+    requires requires { E::safe; }
+  static consteval auto get_completion_signatures() {
+    return sig::V{};
+  }
+
+  template <class R>
+    requires requires { ex::env_of_t<R>::safe; }
+  auto connect(R r) && noexcept(ex::env_of_t<R>::safe) {
+    if constexpr (!ex::env_of_t<R>::safe)
+      if (fail)
+        throw std::runtime_error("connect");
+
+    return ex::connect(ex::just(7), std::move(r));
+  }
+};
+
+template <bool Safe> bool check_context() {
+  using R = contextual<result, Safe>;
+
+  using Wrong = contextual<event, Safe>;
+
+  using E = ex::env_of_t<R>;
+
+  static_assert(std::same_as<E, ex::env_of_t<Wrong>>);
+
+  static_assert(ex::dependent_sender<dependent> && !ex::sender_in<dependent>);
+
+  static_assert(!ex::sender_in<dependent, ex::env_of_t<result>> &&
+                !ex::detail::sender_to<dependent, result> &&
+                !std::invocable<ex::connect_t, dependent, result>);
+
+  static_assert(ex::sender_in<dependent, E>);
+
+  using Sigs = ex::completion_signatures_of_t<dependent, E>;
+
+  static_assert(std::same_as<Sigs, sig::V>);
+
+  static_assert(ex::detail::receiver_of<R, Sigs> &&
+                ex::detail::sender_to<dependent, R> &&
+                std::invocable<ex::connect_t, dependent, R>);
+
+  static_assert(!ex::detail::receiver_of<Wrong, Sigs> &&
+                !ex::detail::sender_to<dependent, Wrong> &&
+                !std::invocable<ex::connect_t, dependent, Wrong>);
+
+  // An empty signature set is valid and does not imply a connect operation.
+  using Empty = sig::leaf<>;
+
+  static_assert(ex::sender_in<Empty, E>);
+
+  static_assert(
+      std::same_as<ex::completion_signatures_of_t<Empty, E>, sig::Empty>);
+
+  static_assert(ex::detail::receiver_of<R, sig::Empty> &&
+                !ex::detail::sender_to<Empty, R> &&
+                !std::invocable<ex::connect_t, Empty, R>);
+
+  int value{};
+
+  static_assert(noexcept(ex::connect(dependent{}, R{{&value}})) == Safe);
+
+  auto op = ex::connect(dependent{}, R{{&value}});
+  if (value)
+    return false;
+
+  ex::start(op);
+  if (value != 7)
+    return false;
+
+  if constexpr (!Safe) {
+    try {
+      (void)ex::connect(dependent{true}, R{{&value}});
+      return false;
+    } catch (const std::runtime_error &error) {
+      return std::string_view(error.what()) == "connect" && value == 7;
+    }
+  }
+
+  return true;
+}
+
 bool connect() {
   auto s = ex::just(42);
 
@@ -156,7 +271,8 @@ int main(int argc, char **argv) {
 
   const std::string_view id(argv[1]);
   if (id == "P0-07")
-    return !(bulk() && connect());
+    return !(bulk() && connect() && check_context<true>() &&
+             check_context<false>());
   if (id == "EX-036") {
     ex::run_loop loop;
     auto scheduler = loop.get_scheduler();
