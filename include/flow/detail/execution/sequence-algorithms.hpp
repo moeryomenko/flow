@@ -1,5 +1,6 @@
 #pragma once
 
+#include <chrono>
 #include <flow/detail/execution/sequence-batches.hpp>
 #include <flow/detail/execution/sequence-composition.hpp>
 
@@ -44,6 +45,56 @@ template <std::ranges::forward_range R>
                                    std::ranges::range_reference_t<R>>
 auto batch(R range, std::size_t width) {
   return execution::window(std::move(range), width, width, true);
+}
+
+namespace detail {
+template <std::size_t N, class Factory> auto attempt_sequence_item(Factory &f) {
+  if constexpr (N == 1) {
+    return std::invoke(f);
+  } else {
+    return execution::let_error(std::invoke(f), [&f](auto &) {
+      return attempt_sequence_item<N - 1>(f);
+    });
+  }
+}
+template <class Sch, class D, class N> struct paced_factory {
+  Sch scheduler;
+  D delay;
+  N next;
+  auto operator()() & {
+    auto wait = execution::then(std::as_const(scheduler).schedule_after(delay),
+                                []() noexcept {});
+
+    return execution::let_value(std::move(wait),
+                                [this] { return admitted_pull(next); });
+  }
+};
+} // namespace detail
+
+// N includes the initial attempt. A stopped operation is never retried.
+template <std::size_t N, class Factory>
+  requires(N > 0) && std::invocable<Factory &> &&
+          sender<std::invoke_result_t<Factory &>>
+auto retry(Factory f) {
+  return execution::let_value(
+      execution::just(std::move(f)), [](Factory &factory) {
+        return detail::attempt_sequence_item<N>(factory);
+      });
+}
+
+// Fixed minimum delay before each serialized pull, including the first.
+// A separate source has a separate clock. The scheduler owns the timer.
+template <scheduler Sch, class Rep, class Period, class Next>
+  requires requires(const Sch &s, std::chrono::duration<Rep, Period> d) {
+    { s.schedule_after(d) } -> sender;
+  }
+auto rate_limit(Sch scheduler, std::chrono::duration<Rep, Period> delay,
+                Next next) {
+  if (!(delay > decltype(delay)::zero()))
+    throw std::invalid_argument("positive interval required");
+
+  return detail::paced_factory<Sch, decltype(delay), Next>{
+      std::move(scheduler), delay, std::move(next)};
 }
 } // namespace flow::execution
 
@@ -454,5 +505,104 @@ template <detail::lowerable S>
 auto batch(S source, std::size_t width, bool partial = true,
            std::size_t bytes = std::numeric_limits<std::size_t>::max()) {
   return execution::window(std::move(source), width, width, partial, bytes);
+}
+} // namespace flow::execution
+
+namespace flow::execution {
+// An error classifier is mandatory. Only the producer can know whether
+// a failed attempt can safely be replayed.
+template <detail::consumption_owner T, class Factory, class Safe, class Delay>
+auto retry(std::size_t attempts, Factory factory, Safe replayable,
+           Delay backoff) {
+  if (!attempts)
+    throw std::invalid_argument("empty retry budget");
+
+  return execution::let_value(
+      execution::just(std::optional<T>{}),
+      [attempts, f = std::move(factory), safe = std::move(replayable),
+       delay = std::move(backoff)](std::optional<T> &result) mutable {
+        auto next = [&result] {
+          std::optional<int> ticket;
+          if (!result)
+            ticket.emplace();
+
+          return execution::just(ticket);
+        };
+        auto process = [&result, &f, &safe, &delay,
+                        attempts](int &, std::size_t index) {
+          auto work = execution::then(std::invoke(f), [&result](T v) noexcept {
+            result.emplace(std::move(v));
+          });
+
+          return execution::let_error(std::move(work), [&safe, &delay, index,
+                                                        attempts](auto &error) {
+            using failure = decltype(execution::just_error(std::move(error)));
+
+            detail::optional_ack<failure> decision{{}, false};
+            if (index + 1 >= attempts ||
+                !std::invoke(safe, std::as_const(error)))
+              decision.ack.emplace(execution::just_error(std::move(error)));
+
+            return execution::let_value(std::move(decision), [&delay, index] {
+              return std::invoke(delay, index + 1);
+            });
+          });
+        };
+        auto pump = execution::bounded_consume<int>(std::move(next),
+                                                    std::move(process), 1);
+
+        return execution::then(std::move(pump),
+                               [&result](consumption_report) noexcept {
+                                 return std::move(result.value());
+                               });
+      });
+}
+
+template <class Duration> class rate_quota {
+  using rep = typename Duration::rep;
+  static_assert(std::signed_integral<rep>);
+  std::mutex mutex_;
+  Duration interval_;
+  Duration allowance_;
+  Duration next_{};
+
+public:
+  explicit rate_quota(Duration interval, std::size_t burst = 1)
+      : interval_(interval) {
+    if (interval <= Duration::zero() || !burst ||
+        std::cmp_greater(burst - 1, Duration::max().count() / interval.count()))
+      throw std::invalid_argument("invalid rate quota");
+
+    allowance_ = interval * static_cast<rep>(burst - 1);
+  }
+  Duration reserve(Duration now) {
+    std::lock_guard lock(mutex_);
+    if (now < Duration::zero())
+      throw std::invalid_argument("negative clock");
+
+    auto due = std::max(next_, now);
+    if (due > Duration::max() - interval_)
+      throw std::overflow_error("rate quota clock");
+
+    next_ = due + interval_;
+
+    return std::max(Duration::zero(), due - now - allowance_);
+  }
+};
+
+template <scheduler Sch, class Duration, class Next>
+auto rate_limit(Sch scheduler, rate_quota<Duration> &quota, Next next) {
+  return [s = std::move(scheduler), &quota, f = std::move(next)]() mutable {
+    auto wait = quota.reserve(std::as_const(s).now().time_since_epoch());
+
+    using timer = decltype(std::as_const(s).schedule_after(wait));
+
+    detail::optional_ack<timer> gate{{}, false};
+    if (wait != Duration::zero())
+      gate.ack.emplace(std::as_const(s).schedule_after(wait));
+
+    return execution::let_value(std::move(gate),
+                                [&f] { return detail::admitted_pull(f); });
+  };
 }
 } // namespace flow::execution

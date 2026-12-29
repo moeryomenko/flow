@@ -31,6 +31,28 @@ template <class S> std::vector<int> collect(S source) {
   return values;
 }
 
+struct manual_clock {
+  using scheduler_concept = ex::scheduler_tag;
+  completion_gate *ticks;
+  bool operator==(const manual_clock &) const noexcept = default;
+  auto schedule() const noexcept { return gated_process{ticks, nullptr, true}; }
+  auto schedule_after(std::chrono::milliseconds d) const noexcept {
+    if (d != 4ms)
+      std::terminate();
+    return schedule();
+  }
+  auto query(ex::get_forward_progress_guarantee_t) const noexcept {
+    return ex::forward_progress_guarantee::weakly_parallel;
+  }
+};
+struct outcome {
+  using receiver_concept = ex::receiver_tag;
+  int *result;
+  void set_value(int x) && noexcept { *result = x; }
+  void set_error(auto &&) && noexcept { *result = -1; }
+  void set_stopped() && noexcept { *result = -2; }
+};
+
 int main() {
   "filter, take and exclusive take_until own the input"_test = [] {
     int calls = 0;
@@ -53,5 +75,43 @@ int main() {
            std::vector{123, 234});
     expect(throws<std::invalid_argument>(
         [] { (void)ex::window(std::vector{1}, 2, 0); }));
+  };
+  "retry is lazy and counts total attempts"_test = [] {
+    for (int succeeds : {2, 5}) {
+      int calls = 0, result = 0;
+      auto work = ex::retry<3>([&] {
+        return ex::then(ex::just(), [&] {
+          if (++calls < succeeds)
+            throw std::runtime_error("attempt");
+          return 42;
+        });
+      });
+      auto op = ex::connect(std::move(work), outcome{&result});
+      expect(!calls);
+      ex::start(op);
+      expect(calls == (succeeds == 2 ? 2 : 3));
+      expect(result == (succeeds == 2 ? 42 : -1));
+    }
+  };
+  "fixed-delay admission waits even for EOF"_test = [] {
+    completion_gate ticks;
+    int pulls = 0;
+    observation out;
+    auto factory = ex::rate_limit(manual_clock{&ticks}, 4ms, [&] {
+      std::optional<int> item;
+      if (++pulls == 1)
+        item = 1;
+      return inline_next<int>{item};
+    });
+    auto s = ex::bounded_consume<int>(
+        std::move(factory), [](int &, std::size_t) { return inline_process{}; },
+        2);
+    auto op = ex::connect(std::move(s), sink{&out, {}});
+    ex::start(op);
+    expect(pulls == 0 && ticks.pending() == 1u);
+    expect(ticks.complete_one());
+    expect(pulls == 1 && ticks.pending() == 1u);
+    expect(ticks.complete_one());
+    expect(out.report.completed == 1u && pulls == 2);
   };
 }

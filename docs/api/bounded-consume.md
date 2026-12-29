@@ -321,6 +321,12 @@ rules apply unless specified below.
   drains the active commit and discards pending slots. The completed field
   counts successful processing exactly once. buffer(source, deliver, K)
   uses this path to prefetch up to K items including the active delivery.
+* retry<N>(factory) is lazy. N counts all attempts. Only error completion
+  triggers another attempt. The caller must ensure replay is safe. The
+  prototype instantiates N levels and is intended for small bounds.
+  rate_limit(scheduler, delay, next) delays each pull, including the first
+  and EOF. It requires schedule_after, borrows a stable factory during
+  execution and does not share rate state between consumers.
 
 ### Nested admission
 
@@ -456,3 +462,30 @@ allocations and the producer are outside that charge. Invalid sizes or
 budgets throw before start. Allocation and copy failures during processing
 use the operation error channel. None of these algorithms waits on a
 thread or changes scheduler unless a supplied sender does.
+
+### Timers and retries
+
+`retry<T>(attempts, factory, replayable, backoff)` returns a sender
+of T. The positive runtime budget includes the first call. The factory
+runs once per attempt and returns a sender of T. On error the classifier
+receives the cause by const reference. Return true only if repeating
+the operation is safe, including after any externally visible effects.
+A stopped completion never retries. The backoff factory receives the
+one-based number of the failed attempt and returns a void sender, for
+example a virtual scheduler timer. Its own failure ends the operation.
+Only one attempt or timer is active. The bounded driver releases it
+before advancing, also for inline completions. Final errors use the
+indexed consumption error channels. The operation owns the result and
+callables. Exceptions during setup follow the ordinary pump rules.
+
+`rate_quota<Duration>(interval, burst)` is a shared, noncopyable
+reservation clock. Use positive intervals, a positive burst and a
+signed integral duration representation. `rate_limit(scheduler, quota,
+next)` borrows that quota. Keep it alive until all consumers retire.
+The scheduler supplies a nonnegative monotonic time via `now()` and
+a cancellable `schedule_after` sender. Use one clock domain per quota.
+Each read, including the EOF probe, reserves one start under a short
+mutex. Available burst credit runs immediately. A cancelled timer does
+not refund its reservation. Overflow or negative clock readings fail
+setup. This admission policy neither sleeps nor limits processing
+concurrency. Use a separate consumption window for that bound.

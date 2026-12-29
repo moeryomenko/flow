@@ -5,9 +5,9 @@
 - Prototype [sequence metadata, bounded composition and asynchronous
   commit](docs/api/bounded-consume.md#experimental-composition). Pull ACKs
   may be error-only or stopped-only. The commit error phases are additive.
-  Add nested quotas, erased sources, serial subscription adaptors,
-  shared merge limits, owned reduction, asynchronous windows. Existing
-  overloads remain available.
+  Add serial subscription adaptors, erased sources, nested quotas,
+  shared merge limits, asynchronous windows, owned reduction and
+  scheduler-driven retries. Existing overloads remain available.
   See the [installed audit](docs/api/execution-v2-inventory.md#installed-parity-audit)
   for the portable discovery and domain lifetime limitations.
 

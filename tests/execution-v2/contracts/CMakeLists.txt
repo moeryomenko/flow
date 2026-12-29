@@ -26,12 +26,12 @@ if(CMAKE_CURRENT_SOURCE_DIR STREQUAL CMAKE_SOURCE_DIR)
   foreach(name IN ITEMS consumption_limits consumption_layout consumption_storage
       admit_on admit_with sequence_sender sequence_sender_tag set_next subscribe sequence_one
       from_next iterate transform_each promise_without_await_transform
-      any_sequence_of merge_limits merge merge_each
+      any_sequence_of merge_limits merge merge_each rate_quota
       item_types sequence_traits item_types_of_t get_item_types sequence_sender_in
       sequence_receiver_of sequence_sender_to adapt_each empty_sequence ignore_all_values
       async_commit bounded_transform bounded_reduce bounded_merge bounded_merge_each
       buffer batch window take take_until
-      filter_each
+      filter_each retry rate_limit
       bounded_consume async_semaphore async_acquire async_semaphore::permit deliver_on_preserving)
     string(FIND "${facilities}" "\"${name}\"" index)
     if(index EQUAL -1)
@@ -192,3 +192,4 @@ flow_parity_contract(fanin P1-11 P2-03 P2-04)
 flow_parity_contract(consume P1-12)
 flow_parity_contract(windows P2-05 P2-06 P2-07)
 flow_parity_contract(reduce P2-01 P2-02)
+flow_parity_contract(time P2-09 P2-10)
