@@ -300,7 +300,9 @@ rules apply unless specified below.
   borrowed backing alive through retirement. Rvalue owners permit
   moving a noncopyable element. Proxy references are excluded.
 * filter_each, take and take_until accept ranges or serial sequences. The stop predicate excludes the boundary
-  element.
+  element. batch keeps a partial tail. window uses width, stride and an
+  optional partial flag, default false. Each window owns a vector and may
+  overlap the previous one. Counts must be positive for width and stride.
 * bounded_transform composes a synchronous transform with a consumer.
   bounded_reduce calls a nonthrowing ordered reducer after preparation.
   Its accumulator is borrowed until terminal entry. Already committed
@@ -317,7 +319,8 @@ rules apply unless specified below.
   a time. A slot retains bytes and permits through commit retirement.
   An exception at setup is commit_setup, a child error is commit. A stop
   drains the active commit and discards pending slots. The completed field
-  counts successful processing exactly once.
+  counts successful processing exactly once. buffer(source, deliver, K)
+  uses this path to prefetch up to K items including the active delivery.
 
 ### Nested admission
 
@@ -433,3 +436,23 @@ owns the accumulator and returns it by value on success. A nonthrowing
 reducer modifies it in input order after each preparation retires. Empty
 input returns the initial value. An lvalue accumulator remains borrowed
 and that overload returns the report.
+
+The range overloads of `window` and `batch` require a viewable decayed
+range and copy elements from its references. An initializer list cannot
+own the backing array for a deferred read. Use an owning vector instead.
+A view still borrows its underlying elements for the entire subscription.
+
+`buffer(source, capacity)` uses the ordered asynchronous commit path to
+offer one item at a time. At most capacity slots can be occupied, including
+the outstanding ACK. `batch(source, n, partial, bytes)` and
+`window(source, width, stride, partial, bytes)` accept lowerable pulls,
+including asynchronous factories. They serialize reads, offer owning
+vectors and wait for ACK retirement. Batch flushes by default. Window
+drops incomplete tails by default. Only normal EOF can flush a tail.
+Overlap requires copyable values. Disjoint groups permit move-only values.
+The optional logical byte ceiling counts width elements and one retained
+overlap suffix, using sizeof(T) per element. Vector capacity, external
+allocations and the producer are outside that charge. Invalid sizes or
+budgets throw before start. Allocation and copy failures during processing
+use the operation error channel. None of these algorithms waits on a
+thread or changes scheduler unless a supplied sender does.

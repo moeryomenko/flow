@@ -557,6 +557,17 @@ auto bounded_merge(std::vector<S> sources, Process process, std::size_t limit) {
                                        std::move(process), limit);
 }
 
+// A terminal prefetch buffer. The oldest slot is delivered asynchronously
+// while later reads can fill the remaining slots. No independent queue.
+template <sequence_sender S, class Deliver>
+  requires detail::lowerable<S>
+auto buffer(S source, Deliver deliver, std::size_t capacity) {
+  return execution::bounded_consume(
+      std::move(source), [](auto &, std::size_t) { return execution::just(); },
+      consumption_limits{capacity}, detail::fixed_reservation{},
+      execution::async_commit(std::move(deliver)));
+}
+
 // A single, input-ordered reducer after parallel in-place preparation.
 // The accumulator belongs to the caller and must survive the operation.
 template <sequence_sender S, class Process, class Acc, class Reduce>

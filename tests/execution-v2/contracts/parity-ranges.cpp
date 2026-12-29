@@ -46,4 +46,12 @@ int main() {
              return i == 2;
            })) == std::vector{1});
   };
+  "batch flushes the tail and window drops it by default"_test = [] {
+    expect(collect(ex::batch(std::vector{1, 2, 3, 4, 5}, 2)) ==
+           std::vector{12, 34, 5});
+    expect(collect(ex::window(std::vector{1, 2, 3, 4}, 3)) ==
+           std::vector{123, 234});
+    expect(throws<std::invalid_argument>(
+        [] { (void)ex::window(std::vector{1}, 2, 0); }));
+  };
 }

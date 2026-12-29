@@ -204,8 +204,8 @@ if(TARGET flow-execution)
                    "any_sequence_of", "item_types", "sequence_traits", "item_types_of_t", "get_item_types",
                    "sequence_sender_in", "sequence_receiver_of", "sequence_sender_to", "adapt_each",
                    "empty_sequence", "ignore_all_values", "async_commit", "bounded_transform",
-                   "merge_limits", "merge", "merge_each", "bounded_reduce", "bounded_merge", "bounded_merge_each",
-                   "take", "take_until",
+                   "merge_limits", "merge", "merge_each", "bounded_reduce", "bounded_merge", "bounded_merge_each", "buffer",
+                   "batch", "window", "take", "take_until",
                    "filter_each",
                    "bounded_consume", "async_semaphore", "async_acquire", "async_semaphore::permit",
                    "deliver_on_preserving", "any_sender", "static_connection"]

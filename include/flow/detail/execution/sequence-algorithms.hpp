@@ -1,5 +1,6 @@
 #pragma once
 
+#include <flow/detail/execution/sequence-batches.hpp>
 #include <flow/detail/execution/sequence-composition.hpp>
 
 namespace flow::execution {
@@ -22,6 +23,27 @@ template <std::ranges::forward_range R, class Pred>
 auto take_until(R range, Pred pred) {
   return execution::iterate(
       std::views::take_while(std::move(range), std::not_fn(std::move(pred))));
+}
+
+template <std::ranges::forward_range R>
+  requires std::ranges::viewable_range<R> &&
+           std::constructible_from<std::ranges::range_value_t<R>,
+                                   std::ranges::range_reference_t<R>>
+auto window(R range, std::size_t width, std::size_t stride = 1,
+            bool partial = false) {
+  using cursor = detail::batch_cursor<R>;
+
+  return execution::from_next<typename cursor::value_type>(
+      [c = cursor(std::move(range), width, stride, partial)]() mutable {
+        return execution::just(c.read());
+      });
+}
+template <std::ranges::forward_range R>
+  requires std::ranges::viewable_range<R> &&
+           std::constructible_from<std::ranges::range_value_t<R>,
+                                   std::ranges::range_reference_t<R>>
+auto batch(R range, std::size_t width) {
+  return execution::window(std::move(range), width, width, true);
 }
 } // namespace flow::execution
 
@@ -304,5 +326,133 @@ auto bounded_reduce(S source, Process prepare, Acc &&initial, Reduce reduce,
             std::move(work),
             [&value](consumption_report) noexcept { return std::move(value); });
       });
+}
+
+namespace detail {
+template <class S, class State> struct window_source {
+  using sequence_sender_concept = sequence_sender_tag;
+  using value = typename State::value;
+  template <class> using item_types_for = item_types<materialized<value>>;
+  S source;
+  State initial;
+  template <class R> struct operation {
+    using operation_state_concept = operation_state_tag;
+    R target;
+    State state;
+    using work = decltype(std::declval<State &>().consume(std::declval<S>(),
+                                                          std::declval<R &>()));
+    connect_result_t<work, sequence_terminal<R>> inner;
+    operation(window_source &&s, R &&r)
+        : target(std::move(r)), state(std::move(s.initial)),
+          inner(execution::connect(state.consume(std::move(s.source), target),
+                                   sequence_terminal<R>{&target})) {}
+    operation(operation &&) = delete;
+    void start() & noexcept { execution::start(inner); }
+  };
+  template <sequence_receiver R>
+    requires std::invocable<set_next_t, R &, materialized<value>>
+  auto subscribe(R r) && {
+    return operation<R>(std::move(*this), std::move(r));
+  }
+};
+template <class S, class State, class E>
+struct sequence_errors<window_source<S, State>, E> : sequence_errors<S, E> {};
+template <class T> struct prefetch {
+  using value = T;
+  std::size_t capacity;
+  template <class S, class R> auto consume(S source, R &target) {
+    return execution::buffer(
+        std::move(source),
+        [&target](T &item, std::size_t) {
+          return execution::set_next(target, execution::just(std::move(item)));
+        },
+        capacity);
+  }
+};
+template <class T> struct grouping {
+  using value = std::vector<T>;
+  std::size_t width, stride;
+  bool partial;
+  std::size_t skip{};
+  value items{};
+
+  value extract() {
+    if (stride >= items.size()) {
+      skip = stride - items.size();
+      return std::exchange(items, {});
+    }
+    if constexpr (std::copy_constructible<T>) {
+      value output = std::move(items);
+      items = value(output.begin() +
+                        static_cast<typename value::difference_type>(stride),
+                    output.end());
+
+      return output;
+    } else
+      std::terminate();
+  }
+
+  template <class S, class R> auto consume(S source, R &target) {
+    using ack = acknowledgement_t<materialized<value>, R>;
+
+    auto full = execution::bounded_consume(
+        std::move(source),
+        [this, &target](T &v, std::size_t) -> optional_ack<ack> {
+          if (skip) {
+            --skip;
+            return {{}, false};
+          }
+
+          items.push_back(std::move(v));
+          if (items.size() != width)
+            return {{}, false};
+
+          return {execution::set_next(target, execution::just(extract())),
+                  false};
+        },
+        1u);
+    // Only successful EOF enters this phase. Reuse the same serial pump
+    // for the remaining overlapping windows, including delayed ACKs.
+    return execution::let_value(
+        std::move(full), [this, &target](consumption_report &) {
+          auto next = [this] {
+            std::optional<value> tail;
+            if (partial && !items.empty())
+              tail.emplace(extract());
+
+            return execution::just(std::move(tail));
+          };
+
+          return execution::bounded_consume<value>(
+              std::move(next), offer_item<value, R>{&target}, 1u);
+        });
+  }
+};
+} // namespace detail
+template <detail::lowerable S> auto buffer(S source, std::size_t capacity) {
+  detail::validate_consumption(consumption_limits{capacity});
+
+  using state = detail::prefetch<typename detail::lower_sequence<S>::item>;
+
+  return detail::window_source<S, state>{std::move(source), {capacity}};
+}
+template <detail::lowerable S>
+auto window(S source, std::size_t width, std::size_t stride = 1,
+            bool partial = false,
+            std::size_t bytes = std::numeric_limits<std::size_t>::max()) {
+  using T = typename detail::lower_sequence<S>::item;
+  if (!width || !stride || (stride < width && !std::copy_constructible<T>))
+    throw std::invalid_argument("invalid sequence window");
+  if (width > bytes / sizeof(T) ||
+      (stride < width && width - stride > bytes / sizeof(T) - width))
+    throw std::length_error("sequence window exceeds payload budget");
+
+  return detail::window_source<S, detail::grouping<T>>{
+      std::move(source), {width, stride, partial}};
+}
+template <detail::lowerable S>
+auto batch(S source, std::size_t width, bool partial = true,
+           std::size_t bytes = std::numeric_limits<std::size_t>::max()) {
+  return execution::window(std::move(source), width, width, partial, bytes);
 }
 } // namespace flow::execution

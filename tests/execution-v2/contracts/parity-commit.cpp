@@ -20,6 +20,30 @@ inline constexpr auto immediate = [](int &, std::size_t) {
 };
 
 int main() {
+  "buffer prefetches up to capacity while one delivery waits"_test = [] {
+    int pulls = 0, delivered = 0;
+    completion_gate gate;
+    observation out;
+    auto s = ex::buffer(
+        ex::from_next<int>(finite_items(pulls, 5)),
+        [&](int &item, std::size_t i) {
+          if (item != delivered || i != std::size_t(delivered))
+            std::terminate();
+          ++delivered;
+          return gated_process{&gate, nullptr};
+        },
+        3);
+    auto op = ex::connect(std::move(s), sink{&out, {}});
+    ex::start(op);
+    expect(pulls == 3 && delivered == 1 && gate.pending() == 1u);
+    expect(gate.complete_one());
+    expect(pulls == 4 && delivered == 2 && gate.pending() == 1u);
+    while (gate.complete_one()) {
+    }
+    expect(delivered == 5 && out.report.peak_occupied == 3u &&
+           out.terminals == 1);
+  };
+
   "stop between shared grant and scheduler completion suppresses next"_test =
       [] {
         struct gate_scheduler {
