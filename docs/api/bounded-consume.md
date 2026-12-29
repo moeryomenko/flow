@@ -301,6 +301,13 @@ rules apply unless specified below.
   moving a noncopyable element. Proxy references are excluded.
 * filter_each, take and take_until accept ranges or serial sequences. The stop predicate excludes the boundary
   element.
+* bounded_merge_each(outer, process, K) consumes up to K pull children at
+  once, one active process per child. A push outer source stays serial.
+  The copied processor receives item, outer index and inner index. The
+  report counts child sequences. Child errors retain nested indices on
+  the typed pull path. Child lifetimes and quotas must be independent.
+  Reacquiring an exhausted outer quota inside the child can stall progress.
+  bounded_merge takes a homogeneous vector of sources.
 * async_commit(factory) replaces the synchronous commit callback. It must
   return a sender with void success, error or stop. One commit may run at
   a time. A slot retains bytes and permits through commit retirement.
@@ -373,6 +380,33 @@ allocator. Subscription and ACK operations use the receiver allocator
 and stay at stable addresses. Construction and setup can throw. The
 allocator resource must outlive all owners. Destroying an unstarted
 operation discards its work. A moved-from source cannot be subscribed.
+
+`merge_each(outer, k)` and `merge(vector, k)` accept lowerable pull
+sources. They are lazy and use one global offer credit through ACK
+retirement. The default k is one. The bounded overloads taking
+`merge_limits{k, l, bytes, reservation}` keep at most k children,
+one pending item per child and at most l globally. A fixed positive
+reservation limits the global count further to floor(bytes/reservation).
+This bounds logical charges, excluding producer storage. The shared
+semaphore is allocated at construction. Its rank is after all outer
+permits and before all child permits, independent of the address of
+that private semaphore. Public child permits must follow the outer
+permits in address order. Reusing an outer permit or reversing the
+order fails child setup before waiting. The last held public permit travels
+through the processing environment, including nested merge ACKs.
+Custom producers must forward queries and avoid reacquiring permits
+outside the bounded driver. Each inner pull acquires
+before reading and releases after retirement. Queued waiters are FIFO.
+A child failure or cancellation closes the private window before it
+releases its credit and requests cancellation of its siblings. The outer
+driver waits for child retirement and gives errors priority over stop.
+Progress requires each admitted pull and ACK to finish, and each
+inline child to yield or finish so the outer driver can subscribe the
+next child. There is no fairness guarantee against an infinite inline
+source. Callbacks for distinct children may overlap. The outer report
+counts children. Inner errors retain their own phase and index inside
+the outer indexed error. Parent cancellation and errors drain both
+levels before the single terminal.
 
 For chains of `adapt_each` over a lowerable pull sequence, the count or
 `consumption_limits` overload of `bounded_consume` runs the adapted

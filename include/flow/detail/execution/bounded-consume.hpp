@@ -87,6 +87,7 @@ template <class Next> auto admitted_pull(Next &next) {
 template <class Next> struct shared_admission {
   async_semaphore *quota;
   Next next;
+  bool private_window{};
 };
 
 struct no_quota {};
@@ -181,17 +182,59 @@ concept consumption_owner =
     ::flow::ext::handoff_detail::owns_payload<T> &&
     std::is_nothrow_move_constructible_v<T> && std::destructible<T>;
 
+// A processing sender can itself start another bounded operation. Carry
+// the last public quota through forwarding environments, including an
+// ACK from a dynamically selected child. A private window has no public
+// address rank. No permit is acquired while inspecting the environment.
+struct permit_query : forwarding_query_t {};
+template <class E> async_semaphore *held_permit(const E &e) noexcept {
+  if constexpr (requires {
+                  {
+                    e.query(permit_query{})
+                  } noexcept -> std::same_as<async_semaphore *>;
+                })
+    return e.query(permit_query{});
+  else
+    return nullptr;
+}
+template <class N> struct first_quota;
+template <class N> async_semaphore *last_permit(const N &n) noexcept {
+  if constexpr (requires { n.next; } &&
+                !std::same_as<typename pull_access<N>::grant, no_quota>) {
+    if (auto *inner = last_permit(n.next))
+      return inner;
+  }
+
+  return first_quota<N>::get(n);
+}
+struct consumption_cancel {
+  void *owner;
+  void (*stop)(void *) noexcept;
+  void operator()() const noexcept { stop(owner); }
+};
+
+struct cancel_merge_query : forwarding_query_t {};
+
 template <class E> struct consumption_env {
   inplace_stop_token token;
   native::detail::child_retirement &retirement;
   forwarded_environment<E> parent;
+  async_semaphore *held{};
+  consumption_cancel cancel{};
+  auto query(cancel_merge_query) const noexcept { return cancel; }
+
+  async_semaphore *query(permit_query) const noexcept {
+    return held ? held : held_permit(parent);
+  }
 
   auto query(get_stop_token_t) const noexcept { return token; }
   auto &query(retirement_query) const noexcept { return retirement; }
 
   template <forwarding_query_type Q, class... A>
     requires(!std::same_as<Q, get_stop_token_t> &&
-             !std::same_as<Q, retirement_query>) &&
+             !std::same_as<Q, retirement_query> &&
+             !std::same_as<Q, permit_query> &&
+             !std::same_as<Q, cancel_merge_query>) &&
             has_query<forwarded_environment<E>, Q, A...>
   decltype(auto) query(const Q &q, A &&...args) const
       noexcept(noexcept(parent.query(q, std::forward<A>(args)...))) {
@@ -286,12 +329,6 @@ struct consumption_receiver {
   void set_stopped() && noexcept {
     entry->publish(*entry, consumption_event::stopped);
   }
-};
-
-struct consumption_cancel {
-  void *owner;
-  void (*stop)(void *) noexcept;
-  void operator()() const noexcept { stop(owner); }
 };
 
 template <class E>
@@ -395,6 +432,7 @@ class consumption_control final
 
   R receiver_;
   N next_;
+  async_semaphore *held_{};
   P process_;
   inplace_stop_source stop_;
   std::optional<consumption_registration<E>> registration_;
@@ -630,6 +668,34 @@ class consumption_control final
     --occupied_;
   }
 
+  consumption_cancel cancellation() noexcept {
+    return {this, [](void *p) noexcept {
+              static_cast<consumption_control *>(p)->notify(nullptr,
+                                                            Event::stopped);
+            }};
+  }
+
+  // A failed child can retain payloads past its terminal. Stop its siblings
+  // now, before recycling a slot can wake the next queued pull. The outer
+  // driver still waits for the child's indexed error and retirement.
+  template <class Source> void cancel_merge(const Source &) noexcept {}
+  template <class Next>
+  void cancel_merge(const shared_admission<Next> &source) noexcept {
+    if (!source.private_window)
+      return;
+
+    source.quota->close();
+    if constexpr (requires {
+                    {
+                      execution::get_env(receiver_).query(cancel_merge_query{})
+                    } noexcept -> std::same_as<consumption_cancel>;
+                  }) {
+      auto cancel = execution::get_env(receiver_).query(cancel_merge_query{});
+      if (cancel.stop)
+        cancel();
+    }
+  }
+
   void pump() noexcept {
     for (;;) {
       slot *s = nullptr;
@@ -670,6 +736,7 @@ class consumption_control final
       }
 
       if (cancel) {
+        cancel_merge(next_);
         stop_.request_stop();
         if constexpr (ordered_window<P>)
           for (std::size_t i = 0; i != slots_.size(); ++i)
@@ -725,6 +792,12 @@ public:
       : receiver_(std::forward<Receiver>(receiver)), next_(std::move(next)),
         process_(std::move(process)),
         slots_(make_slots(limits, Storage(allocator))), budget_(limits) {
+    auto *outer = held_permit(execution::get_env(receiver_));
+    if (auto *first = first_quota<N>::get(next_);
+        outer && first && !std::less<async_semaphore *>{}(outer, first))
+      throw std::invalid_argument("child quotas must follow outer quotas");
+
+    held_ = last_permit(next_);
     this->register_retirement(native_poll_environment<R>{&receiver_});
     for (std::size_t i = 0; i != limits.max_inflight; ++i) {
       auto &s = slots_[i];
@@ -734,7 +807,9 @@ public:
 
         return {self.stop_.get_token(),
                 *static_cast<slot &>(e).retirement,
-                {execution::get_env(self.receiver_)}};
+                {execution::get_env(self.receiver_)},
+                self.held_,
+                self.cancellation()};
       };
       s.publish = [](Entry &e, Event event) noexcept {
         owner(e).notify(&static_cast<slot &>(e), event);
@@ -754,12 +829,7 @@ public:
     }
 
     const auto token = get_stop_token(execution::get_env(receiver_));
-    registration_.emplace(
-        token,
-        consumption_cancel{this, [](void *p) noexcept {
-                             static_cast<consumption_control *>(p)->notify(
-                                 nullptr, Event::stopped);
-                           }});
+    registration_.emplace(token, cancellation());
     pump();
   }
 };
@@ -913,7 +983,8 @@ template <class N> struct first_quota {
 };
 template <class N> struct first_quota<shared_admission<N>> {
   static async_semaphore *get(const shared_admission<N> &source) noexcept {
-    return source.quota;
+    return source.private_window ? first_quota<N>::get(source.next)
+                                 : source.quota;
   }
 };
 template <class Sch, class N> struct first_quota<admission_factory<Sch, N>> {

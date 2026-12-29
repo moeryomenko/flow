@@ -522,4 +522,151 @@ template <sequence_sender S> auto ignore_all_values(S source) {
                                                           {}};
 }
 
+// Each child has one processing credit. K subscribed children imply at most
+// K active process operations. The returned report counts outer sequences.
+template <sequence_sender Outer, std::copy_constructible Process>
+auto bounded_merge_each(Outer outer, Process process, std::size_t limit) {
+  return execution::bounded_consume(
+      std::move(outer),
+      [process = std::move(process)](auto &inner, std::size_t outer_index) {
+        auto consumed = execution::bounded_consume(
+            std::move(inner),
+            [fn = Process(process),
+             outer_index](auto &item, std::size_t inner_index) mutable {
+              return std::invoke(fn, item, std::size_t(outer_index),
+                                 inner_index);
+            },
+            1u);
+
+        return execution::then(std::move(consumed),
+                               [](consumption_report) noexcept {});
+      },
+      limit);
+}
+
+template <sequence_sender S, class Process>
+auto bounded_merge(std::vector<S> sources, Process process, std::size_t limit) {
+  return execution::bounded_merge_each(execution::iterate(std::move(sources)),
+                                       std::move(process), limit);
+}
+
+} // namespace flow::execution
+
+namespace flow::execution {
+struct merge_limits {
+  std::size_t max_sources;
+  std::size_t max_inflight;
+  std::size_t max_bytes = std::numeric_limits<std::size_t>::max();
+  std::size_t reserve_per_pull = 0;
+};
+namespace detail {
+template <class T, class N>
+auto share_window(pull_sequence<T, N> s, async_semaphore &quota) {
+  // This semaphore is private to the merge. Every child acquires it
+  // before its public permits, independently of allocation addresses.
+  return execution::from_next<T>(
+      shared_admission<N>{&quota, std::move(s.next), true});
+}
+template <class Process> struct merge_process {
+  std::shared_ptr<async_semaphore> quota;
+  Process process;
+  template <lowerable S> auto operator()(S &source, std::size_t outer) {
+    auto child =
+        share_window(lower_sequence<S>::run(std::move(source)), *quota);
+    auto s = execution::bounded_consume(
+        std::move(child),
+        [fn = Process(process), outer](auto &value, std::size_t index) mutable {
+          return std::invoke(fn, value, std::size_t(outer), std::size_t(index));
+        },
+        1u);
+
+    return execution::then(std::move(s), [](consumption_report) noexcept {});
+  }
+};
+} // namespace detail
+template <sequence_sender Outer, std::copy_constructible Process>
+auto bounded_merge_each(Outer outer, Process process, merge_limits limits) {
+  detail::validate_consumption(consumption_limits{limits.max_sources});
+
+  detail::validate_consumption(consumption_limits{
+      limits.max_inflight, limits.max_bytes, limits.reserve_per_pull});
+
+  auto count = limits.max_inflight;
+  if (limits.reserve_per_pull)
+    count = std::min(count, limits.max_bytes / limits.reserve_per_pull);
+
+  return execution::bounded_consume(
+      std::move(outer),
+      detail::merge_process<Process>{std::make_shared<async_semaphore>(count),
+                                     std::move(process)},
+      limits.max_sources);
+}
+template <sequence_sender S, class Process>
+auto bounded_merge(std::vector<S> sources, Process process,
+                   merge_limits limits) {
+  return execution::bounded_merge_each(execution::iterate(std::move(sources)),
+                                       std::move(process), limits);
+}
+
+namespace detail {
+template <class Outer> struct merged_source {
+  using sequence_sender_concept = sequence_sender_tag;
+  using child = typename lower_sequence<Outer>::item;
+  using value = typename lower_sequence<child>::item;
+  template <class>
+  using item_types_for =
+      item_types<decltype(execution::just(std::declval<value>()))>;
+  Outer source;
+  std::size_t active;
+
+  template <class R> struct offer {
+    R *target;
+    auto operator()(value &item, std::size_t, std::size_t) {
+      return execution::set_next(*target, execution::just(std::move(item)));
+    }
+  };
+  template <class R> struct operation {
+    using operation_state_concept = operation_state_tag;
+    R target;
+    using work = decltype(execution::bounded_merge_each(
+        std::declval<Outer>(), offer<R>{}, merge_limits{1, 1}));
+    connect_result_t<work, sequence_terminal<R>> inner;
+    operation(Outer &&s, std::size_t k, R &&r)
+        : target(std::move(r)),
+          inner(execution::connect(
+              execution::bounded_merge_each(std::move(s), offer<R>{&target},
+                                            merge_limits{k, 1}),
+              sequence_terminal<R>{&target})) {}
+    operation(operation &&) = delete;
+    void start() & noexcept { execution::start(inner); }
+  };
+  template <sequence_receiver R>
+    requires std::invocable<set_next_t, R &,
+                            decltype(execution::just(std::declval<value>()))>
+  auto subscribe(R r) && {
+    return operation<R>(std::move(source), active, std::move(r));
+  }
+};
+template <class Outer>
+inline constexpr bool nested_ack<merged_source<Outer>> = true;
+template <class Outer, class E>
+struct sequence_errors<merged_source<Outer>, E> {
+  using inner = typename lower_sequence<Outer>::item;
+  using causes = typename sequence_errors<inner, consumption_env<E>>::type;
+  using type =
+      typename concatenate<typename sequence_errors<Outer, E>::type,
+                           types<consumption_error<std::exception_ptr>>,
+                           rebind_t<inner_errors, causes>>::type;
+};
+} // namespace detail
+template <detail::lowerable Outer>
+  requires detail::lowerable<typename detail::lower_sequence<Outer>::item>
+auto merge_each(Outer source, std::size_t active = 1) {
+  detail::validate_consumption(consumption_limits{active});
+  return detail::merged_source<Outer>{std::move(source), active};
+}
+template <detail::lowerable S>
+auto merge(std::vector<S> children, std::size_t active = 1) {
+  return execution::merge_each(execution::iterate(std::move(children)), active);
+}
 } // namespace flow::execution
