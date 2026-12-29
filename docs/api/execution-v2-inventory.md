@@ -467,9 +467,14 @@ opt-in remains available. The long transform test compares move counts
 and live reference-bound arguments, including throwing moves. These
 controls report discrepancies as ordinary failing tests.
 
-The portable workflow runs the relocated consumer in 16 compiler, language
-and sanitizer combinations. Its 75 mandatory names cover 56 parity rows,
-14 generated domain lengths, native discovery, three flatten suites and
+Run `bash .github/ci/sequence-parity.sh` locally for each of the 16
+portable configurations. Set `FAMILY` to `gcc` or `clang`, `STANDARD` to
+`23` or `26` and `SANITIZER` to `none`, `address`, `undefined` or `thread`.
+Set `FLOW_UT_INCLUDE` to the verified Boost.UT include root and use a
+separate `FLOW_REPORT_DIR` per configuration.
+
+The relocated consumer's 75 required tests cover 56 parity rows, 14
+generated domain lengths, native discovery, three flatten suites and
 error scheduler placement. CTest also runs the other regressions and
 lengths 130 and 131. The separate domain suite covers 254 through 258.
 A passing name does not override a failing extended control. The error
