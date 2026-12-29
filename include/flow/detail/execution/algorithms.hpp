@@ -644,14 +644,22 @@ consteval bool mapped_error_present() {
 }
 
 template <class Inputs, class Attr, class E> consteval bool input_conflict() {
-  if constexpr (requires { typename Inputs::single; })
-    return conflicting_route<Attr, typename Inputs::single, E>;
-  else
+  if constexpr (requires { typename Inputs::single; }) {
+    if constexpr (std::same_as<typename Inputs::single, unknown_site>)
+      return true;
+    else
+      return conflicting_route<Attr, typename Inputs::single, E>;
+  } else {
     return Inputs::multiple;
+  }
 }
 
-template <class Selected, class Fn, class Child> struct mapped_placement {
+// Map inverts one step. A dynamic site is never a signature key and
+// cannot participate in a proof of a shared predecessor resource.
+template <class Child, class Map> struct inverse_placement {
   template <class Attr, class E, class First, class... Rest>
+    requires(!std::same_as<First, unknown_site> &&
+             (!std::same_as<Rest, unknown_site> && ...))
   static consteval auto select(route_inputs<types<First, Rest...>>) {
     using Channel = typename signature_parts<First>::tag;
     if constexpr ((std::same_as<Channel, typename signature_parts<Rest>::tag> &&
@@ -706,14 +714,12 @@ template <class Selected, class Fn, class Child> struct mapped_placement {
   template <class Out, class E> static consteval auto sources() {
     using Fwd = forwarded_environment<const E &>;
     if constexpr (uniform_completion_signatures<Child, Fwd>()) {
-      using Table = mapped_effects<Selected, Fn,
-                                   completion_signatures_of_t<Child &&, Fwd>>;
-      if constexpr (requires { typename Table::template inputs<Out>; })
-        return typename Table::template inputs<Out>{};
-      else
-        return route_inputs<types<>>{};
+      return Map::template inputs<Out, E>(
+          completion_signatures_of_t<Child &&, Fwd>{});
     } else {
-      return route_inputs<types<>>{};
+      // Shared attributes cannot choose one sender category. An empty
+      // inverse here would restore inheritance across a dynamic child.
+      return route_inputs<types<unknown_site>>{};
     }
   }
 
@@ -747,7 +753,21 @@ template <class Selected, class Fn, class Child> struct mapped_placement {
     else
       return input_conflict<Inputs, Attr, forwarded_environment<const E &>>();
   }
+};
 
+template <class Selected, class Fn> struct mapper_inputs {
+  template <class Out, class E, class Sigs> static consteval auto inputs(Sigs) {
+    using Table = mapped_effects<Selected, Fn, Sigs>;
+    if constexpr (requires { typename Table::template inputs<Out>; })
+      return typename Table::template inputs<Out>{};
+    else
+      return route_inputs<types<>>{};
+  }
+};
+
+template <class Selected, class Fn, class Child>
+struct mapped_placement
+    : inverse_placement<Child, mapper_inputs<Selected, Fn>> {
   template <class Channel, class... E> static consteval bool forwards() {
     if constexpr (!child_channel_can_be_present<
                       Channel, Child, forwarded_environment<E>...>()) {

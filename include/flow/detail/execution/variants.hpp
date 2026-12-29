@@ -155,7 +155,38 @@ template <class Tag> struct unary_adaptor : sender_adaptor_closure<Tag> {
   }
 };
 
-template <class Child, bool ConvertsStop> struct variant_placement {
+// Attribute packing failures to the input that constructs the payload.
+// Compute paths before decaying keys or merging the output signatures.
+template <bool Optional> struct packing_inputs {
+  template <class Out, class E, class... In>
+  static consteval auto inputs(completion_signatures<In...> sigs) {
+    using Sigs = completion_signatures<In...>;
+    if constexpr (Optional) {
+      if constexpr (valid_signatures<decltype(optional_signatures(sigs))>) {
+        using V = single_value_of<Sigs>;
+
+        return matching_routes<
+            Out, terminal_paths<typename decay_completion<In>::type,
+                                typename optional_signature<V, In>::type>...>{};
+      } else {
+        return route_inputs<types<unknown_site>>{};
+      }
+    } else if constexpr (valid_signatures<decltype(variant_signatures(sigs))>) {
+      using V = rebind_t<variant_or_empty,
+                         gather_t<set_value_t, decayed_tuple, Sigs>>;
+
+      return matching_routes<
+          Out, terminal_paths<typename decay_completion<In>::type,
+                              typename variant_signature<V, In>::type>...>{};
+    } else {
+      return route_inputs<types<unknown_site>>{};
+    }
+  }
+};
+
+template <class Child, bool ConvertsStop>
+struct variant_placement
+    : inverse_placement<Child, packing_inputs<ConvertsStop>> {
   template <class Channel, class... E> static consteval bool forwards() {
     if constexpr (std::same_as<Channel, set_error_t>) {
       // Storing a value may introduce an error on the value resource.

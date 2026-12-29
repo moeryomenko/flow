@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Fix [scheduler inheritance through packing](docs/api/execution-v2-inventory.md#scheduler-provenance-in-a-nested-let-sender)
+  in Flow 1.7.2. `into_variant` and `stopped_as_optional` preserve proven
+  completion sites. Rebuild consumers of the changed templates.
+
 - Fix [scheduler inheritance](docs/api/execution-v2-inventory.md#scheduler-provenance-in-a-nested-let-sender)
   in Flow 1.7.1. Mapped completions keep their proven scheduler. When
   several possible origins collide, a nested `let_*` sender can no longer

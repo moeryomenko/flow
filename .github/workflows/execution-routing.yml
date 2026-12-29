@@ -1,4 +1,4 @@
-name: Flow transfer and signature routing
+name: Flow transfer and packing scheduler routing
 on:
   workflow_dispatch:
   push:
@@ -12,6 +12,8 @@ on:
       - 'tests/execution-v2/contracts/transfer-routing.cpp'
       - 'tests/execution-v2/contracts/signature-routing.cpp'
       - 'tests/execution-v2/contracts/provenance.cpp'
+      - 'tests/execution-v2/contracts/dynamic-routing.cpp'
+      - 'tests/execution-v2/contracts/packing-discovery.cpp'
       - 'tests/execution-v2/routing/**'
       - '.github/ci/execution-routing.*'
       - '.github/workflows/execution-routing.yml'

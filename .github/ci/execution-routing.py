@@ -11,7 +11,9 @@ import xml.etree.ElementTree as ET
 def required():
     return {"flow.execution.contract.transfer-routing",
             "flow.execution.contract.signature-routing",
-            "flow.execution.contract.provenance"}
+            "flow.execution.contract.provenance",
+            "flow.execution.contract.dynamic-routing",
+            "flow.execution.contract.packing-discovery"}
 
 
 def validate(tests, results):

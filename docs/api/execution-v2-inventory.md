@@ -525,11 +525,18 @@ alone leaves inheritance intact, including for synchronous `just`.
   as a common incoming channel scheduler. Follow the keys together through
   projections and earlier transformations until they resolve to one query
   on the same object. Equal scheduler types or equal runtime values cannot
-  establish that proof.
+  establish that proof. When usable sender categories disagree on the
+  input signatures, mapping and packing block implicit
+  inheritance unless a channel scheduler already covers the output.
 - **Projections.** A transparent adapter must project the same environment
   for scheduler queries and conflict detection. `write_env` projects its
   local properties. A `let_*` with an unreachable selected channel forwards
   both kinds of evidence without invoking the handler.
+- **Packing.** `into_variant` groups all value alternatives. For
+  `stopped_as_optional` both a value and a stop can construct the same
+  optional. Include the input of each potentially throwing construction
+  in the routes for `set_error_t(std::exception_ptr)`. A preexisting
+  collision survives even when there is only one matching input key.
 - **Replacement.** A reachable `let_*` can change resources. Its replacement
   instance is unavailable when the outer operation snapshots attributes.
   Flow checks for overlapping outputs across inputs and for overlap between
@@ -540,7 +547,7 @@ alone leaves inheritance intact, including for synchronous `just`.
   exceptions. Direct errors and stops use their own explicit schedule
   routes. Overlap with replay is ambiguous unless the resource guarantees
   a common site, as `run_loop` does for stopped delivery.
-- **Other senders.** `starts_on`, `on` and variant adapters retain their
+- **Other senders.** `starts_on` and `on` retain their
   existing channel rules. Flow makes no additional per-signature inference
   through them. A custom sender can provide a channel or an exact key.
   Opaque adapters do not automatically forward the internal conflict
@@ -557,4 +564,4 @@ Run `bash .github/ci/execution-routing.sh` with `FAMILY=gcc` or `clang`,
 `thread`. Set `FLOW_UT_INCLUDE` to the verified include root of
 [Boost.UT](https://github.com/boost-ext/ut/tree/1e8e7b7608f1c430a5072b1f5289b55a56f6f564)
 (Boost Software License 1.0) and `FLOW_REPORT_DIR` to a separate directory
-per configuration. Each run writes all three contract results to `result.xml`.
+per configuration. Each run writes all five contract results to `result.xml`.
