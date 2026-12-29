@@ -28,6 +28,7 @@ SANITIZERS = ('none', 'address', 'undefined', 'thread')
 LONG_TESTS = (
     'public-long-chain-calls33', 'public-long-chain-calls35', 'public-long-chain-calls36',
     'public-long-chain-calls67', 'public-long-unwind-calls36',
+    *(f'public-long-chain-calls{n}' for n in range(254, 259)),
 )
 
 def selected_sanitizers(mode):
@@ -68,7 +69,8 @@ def include_paths(args, directory):
 def audit_commands(producer_file, consumer_file, prefix, source, kit, producer, mode, standard, oracles=False):
     producer_records = json.loads(producer_file.read_text())
     consumer_records = json.loads(consumer_file.read_text())
-    required_sources = {'public-domains.cpp', 'public-calls35.cpp'}
+    required_sources = {'public-domains.cpp', 'public-calls35.cpp',
+                        *(f'domain-{n}.cpp' for n in range(254, 259))}
     if oracles:
         required_sources = {'probe.cpp', *(f'{name}.cpp' for name in REDUCTIONS)}
     public_records = [r for r in consumer_records if Path(r['file']).name in required_sources]

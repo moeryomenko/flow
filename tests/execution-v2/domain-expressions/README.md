@@ -55,8 +55,8 @@ Read `result.json` first. The command logs and JUnit show the first failed
 phase and all executed cases. The trace pairs in `traces/` use integer
 event kinds in the order declared in `tests/trace-fixture.hpp`. A trace
 mismatch fails CTest. The 33, 36 and 67 call cases include both fixed
-points. The 36 call unwind case throws at step 31. The 36 and 67 call
-normal cases currently expose an extra move at a prvalue boundary.
+points. The 36-call unwind trace throws at step 31. The public suite also
+compares throws at steps 30 through 35 and an immovable 36-call chain.
 
 The [35-call counterexample](tests/public-calls35.cpp) builds directly
 against the installed package without generated inputs. Both move
@@ -65,7 +65,22 @@ The literal expression observes zero moves and 33 live default arguments
 before the last fixed point. Both counts must agree with the public call,
 and all guards must be gone after each expression. Run
 `ctest --test-dir <consumer> -R public-long-chain-calls35 -V` to see
-both comparisons. This test remains red on the segmented evaluator.
+both comparisons.
+
+The installed evaluator builds a type-only plan of domains and tags for
+both phases. It emits their calls in one expression through 255 calls.
+Forwarding the initial argument uses one more level of parentheses. This
+fits the default Clang parser depth. The plan pads shorter expressions
+on the input side so no extra function receives an intermediate prvalue.
+
+At 256 calls and above Flow retains the segmented fallback. A split can
+add a move or retire a default argument early. CMake generates independent
+literal controls for 254 through 258 calls using
+[`p0-domain.cpp.in`](../contracts/p0-domain.cpp.in). Only these controls
+use extra Clang parser depth to compile the literal and its surrounding
+`noexcept`. Failures remain visible in CTest, including the first split
+at 256. Passing the shorter cases cannot establish arbitrary-length
+expression equivalence.
 
 ## Portable literal comparisons
 
@@ -79,8 +94,8 @@ Each of the 13 cases runs once as a literal control and once against the
 public API. The actual probe also evaluates the literal expression with
 the same toolchain. It records both traces in a JSON report. CTest fails
 on differences in event order, move count, copy count, result type,
-exception specification or cleanup. The 36 and 67 call cases still expose
-extra moves. The driver checks the revision 3 literal digest and retains
+exception specification or cleanup.
+The driver checks the revision 3 literal digest and retains
 the reports and JUnit output even when these comparisons fail.
 
 The three standalone programs in [repro](shared-oracles/repro/) check the

@@ -1,0 +1,108 @@
+#include <array>
+#include <boost/ut.hpp>
+#include <cstdio>
+#include <flow/execution.hpp>
+
+namespace {
+namespace ex = flow::execution;
+using namespace boost::ut;
+constexpr int length = @length@;
+constexpr int last = length - 3;
+struct trace {
+  int moves{}, live{}, seen{}, created{}, destroyed{};
+  bool threw{};
+  std::array<int, length> order{};
+  bool operator==(const trace &) const = default;
+};
+trace t;
+struct guard {
+  int id;
+  guard() noexcept : id(++t.created) { ++t.live; }
+  guard(const guard &) = delete;
+  ~guard() {
+    --t.live;
+    if (t.destroyed >= length)
+      std::terminate();
+    t.order[t.destroyed++] = id;
+  }
+};
+struct sender {
+  using sender_concept = ex::sender_tag;
+  using completion_signatures = ex::completion_signatures<ex::set_value_t()>;
+};
+template <int I, bool Safe, bool Fail> struct stage : sender {
+  stage() = default;
+  stage(stage &&) noexcept(Safe) { ++t.moves; }
+};
+struct end_value : sender {};
+struct domain {
+  template <int I, bool Safe, bool Fail>
+    requires (I < last)
+  stage<I + 1, Safe, Fail> transform_sender(
+      ex::start_t, stage<I, Safe, Fail>, const auto &,
+      const guard & = {}) const noexcept {
+    return {};
+  }
+  template <bool Safe, bool Fail>
+  end_value transform_sender(ex::start_t, stage<last, Safe, Fail>,
+                             const auto &, const guard & = {}) const
+      noexcept(!Fail) {
+    t.seen = t.live;
+    if constexpr (Fail)
+      throw 17;
+    return {};
+  }
+  end_value transform_sender(ex::start_t, end_value d,
+                             const auto &) const noexcept { return d; }
+};
+// The seed is separate: the default-domain decay-copy must not count
+// as an intermediate move or affect the noexcept observation.
+template <bool Safe, bool Fail> struct seed : sender {};
+struct start_domain : domain {
+  using domain::transform_sender;
+  template <bool Safe, bool Fail>
+  stage<1, Safe, Fail> transform_sender(ex::start_t, const seed<Safe, Fail> &,
+                                       const auto &, const guard & = {}) const noexcept {
+    return {};
+  }
+};
+struct environment {
+  start_domain query(ex::get_domain_t) const noexcept { return {}; }
+};
+
+template <bool Safe, bool Fail> void compare() {
+  using initial = seed<Safe, Fail>;
+  const environment e{};
+#define LITERAL @prefix@ex::default_domain().transform_sender(ex::set_value_t(), initial{}, e)@suffix@
+  constexpr bool literal_noexcept = noexcept(LITERAL);
+  constexpr bool actual_noexcept = noexcept(ex::transform_sender(initial{}, e));
+  expect(literal_noexcept == !Fail);
+  expect(literal_noexcept == actual_noexcept);
+  t = {};
+  try {
+    (void)LITERAL;
+  } catch (int n) {
+    t.threw = n == 17;
+  }
+#undef LITERAL
+  const auto expected = t;
+  expect(expected.moves == 0 && expected.seen == length - 2 &&
+         expected.live == 0 && expected.threw == Fail &&
+         expected.destroyed == length - 2);
+  t = {};
+  try {
+    (void)ex::transform_sender(initial{}, e);
+  } catch (int n) {
+    t.threw = n == 17;
+  }
+  std::printf("N=%d safe=%d fail=%d moves/live %d/%d vs %d/%d\n",
+              length, Safe, Fail, t.moves, t.seen, expected.moves, expected.seen);
+  expect(t == expected);
+}
+} // namespace
+
+int main() {
+  "nothrow moves"_test = [] { compare<true, false>(); };
+  "potentially throwing moves"_test = [] { compare<false, false>(); };
+  "unwind"_test = [] { compare<false, true>(); };
+}

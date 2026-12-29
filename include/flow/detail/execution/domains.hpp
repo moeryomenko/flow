@@ -5,6 +5,7 @@
 #include <concepts>
 #include <cstddef>
 #include <memory>
+#include <tuple>
 #include <type_traits>
 #include <utility>
 
@@ -244,6 +245,103 @@ struct transformation<Tag, Domain, S, E, History> {
   }
 };
 
+// Keep the call plan independent of the lifetimes of runtime objects. Append
+// each discovered step after its continuation so index zero is the outermost
+// call. The plan holds types only, including for nonmovable domains.
+template <class Domain, class Tag> struct transform_call {
+  using domain = Domain;
+  using tag = Tag;
+};
+
+template <class... Calls> struct transform_plan {
+  template <class D, class T>
+  using append = transform_plan<Calls..., transform_call<D, T>>;
+
+  // Any unused slots are on the input side, before the first actual call.
+  // Only the original forwarding reference passes through them.
+  struct identity {
+    template <class S, class E>
+    static constexpr S &&transform_sender(int, S &&s, const E &) noexcept {
+      return std::forward<S>(s);
+    }
+  };
+
+  template <std::size_t I>
+  using entry =
+      std::tuple_element_t<(I < sizeof...(Calls) ? I : sizeof...(Calls)),
+                           std::tuple<Calls..., transform_call<identity, int>>>;
+  template <std::size_t I> using domain = typename entry<I>::domain;
+  template <std::size_t I> using tag = typename entry<I>::tag;
+
+  // One level for forwarding the input, plus the call parentheses. This
+  // fits the default Clang parser depth without flags in consumer builds.
+  static constexpr std::size_t capacity = 256 - 1;
+  template <class S, class E>
+  static constexpr decltype(auto) evaluate(S &&s, const E &env) {
+    constexpr auto count = sizeof...(Calls);
+
+    static_assert(count <= capacity);
+
+    // Every domain is constructed in the postfix expression of its own
+    // call. Even a function returning an elided prvalue between two calls
+    // would end the lifetimes of its inner default argument temporaries.
+#define FLOW_DETAIL_CALL(I, X) domain<I>().transform_sender(tag<I>(), X, env)
+#define FLOW_DETAIL_PAIR(I, X) FLOW_DETAIL_CALL(I, FLOW_DETAIL_CALL(I + 1, X))
+#define FLOW_DETAIL_FOUR(I, X) FLOW_DETAIL_PAIR(I, FLOW_DETAIL_PAIR(I + 2, X))
+#define FLOW_DETAIL_EIGHT(I, X) FLOW_DETAIL_FOUR(I, FLOW_DETAIL_FOUR(I + 4, X))
+#define FLOW_DETAIL_16(I, X) FLOW_DETAIL_EIGHT(I, FLOW_DETAIL_EIGHT(I + 8, X))
+#define FLOW_DETAIL_32(I, X) FLOW_DETAIL_16(I, FLOW_DETAIL_16(I + 16, X))
+#define FLOW_DETAIL_64(I, X) FLOW_DETAIL_32(I, FLOW_DETAIL_32(I + 32, X))
+#define FLOW_DETAIL_128(I, X) FLOW_DETAIL_64(I, FLOW_DETAIL_64(I + 64, X))
+#define FLOW_DETAIL_LAST_15(X)                                                 \
+  FLOW_DETAIL_EIGHT(                                                           \
+      240,                                                                     \
+      FLOW_DETAIL_FOUR(248, FLOW_DETAIL_PAIR(252, FLOW_DETAIL_CALL(254, X))))
+#define FLOW_DETAIL_LAST_63(X)                                                 \
+  FLOW_DETAIL_32(192, FLOW_DETAIL_16(224, FLOW_DETAIL_LAST_15(X)))
+#define FLOW_DETAIL_255(X)                                                     \
+  FLOW_DETAIL_128(0, FLOW_DETAIL_64(128, FLOW_DETAIL_LAST_63(X)))
+    if constexpr (count == 2)
+      return FLOW_DETAIL_PAIR(0, std::forward<S>(s));
+    else if constexpr (count <= 4)
+      return FLOW_DETAIL_FOUR(0, std::forward<S>(s));
+    else if constexpr (count <= 8)
+      return FLOW_DETAIL_EIGHT(0, std::forward<S>(s));
+    else if constexpr (count <= 16)
+      return FLOW_DETAIL_16(0, std::forward<S>(s));
+    else if constexpr (count <= 32)
+      return FLOW_DETAIL_32(0, std::forward<S>(s));
+    else if constexpr (count <= 64)
+      return FLOW_DETAIL_64(0, std::forward<S>(s));
+    else if constexpr (count <= 128)
+      return FLOW_DETAIL_128(0, std::forward<S>(s));
+    else
+      return FLOW_DETAIL_255(std::forward<S>(s));
+#undef FLOW_DETAIL_255
+#undef FLOW_DETAIL_LAST_63
+#undef FLOW_DETAIL_LAST_15
+#undef FLOW_DETAIL_128
+#undef FLOW_DETAIL_64
+#undef FLOW_DETAIL_32
+#undef FLOW_DETAIL_16
+#undef FLOW_DETAIL_EIGHT
+#undef FLOW_DETAIL_FOUR
+#undef FLOW_DETAIL_PAIR
+#undef FLOW_DETAIL_CALL
+  }
+};
+
+template <class Step> struct collect_transforms {
+  using tail = typename collect_transforms<typename Step::continuation>::type;
+  using type =
+      typename tail::template append<typename Step::domain, typename Step::tag>;
+};
+template <class T> struct collect_transforms<transform_terminal<T>> {
+  using type = transform_plan<>;
+};
+
+// Keep the segmented evaluator for expressions that exceed the portable
+// nesting budget. A split can still affect elision or argument lifetime.
 // Split only when a chain needs another expression. Prefer a reference
 // edge: a forwarding frame then preserves both category and lifetime.
 // A prvalue edge is usable only if forwarding preserves viability and
@@ -294,6 +392,7 @@ template <class Step, std::size_t Direct> struct transform_stack {
 
   transform_stack<typename Step::continuation, Direct == 0 ? 0 : Direct - 1>
       outer;
+  static constexpr bool binds = !direct || decltype(outer)::binds;
   using storage = std::conditional_t<direct, std::type_identity<void>, domain>;
   std::conditional_t<direct, std::type_identity<void>, domain *> current{};
 
@@ -313,7 +412,9 @@ template <class Step, std::size_t Direct> struct transform_stack {
 };
 
 template <class Result, std::size_t Direct>
-struct transform_stack<transform_terminal<Result>, Direct> {};
+struct transform_stack<transform_terminal<Result>, Direct> {
+  static constexpr bool binds = false;
+};
 
 template <std::size_t I, class Stack>
 constexpr auto &transform_at(Stack &stack) noexcept {
@@ -338,17 +439,29 @@ template <class Step> struct transform_expression {
   static constexpr auto call(S &&source,
                              const E &env) noexcept(Step::is_nothrow())
       -> result {
+    if constexpr (Step::count <= transform_plan<>::capacity) {
+      using plan = typename collect_transforms<Step>::type;
+      return plan::evaluate(std::forward<S>(source), env);
+    } else {
+      return segmented(std::forward<S>(source), env);
+    }
+  }
+
+  template <class S, class E>
+  static constexpr auto segmented(S &&source, const E &env) -> result {
     transform_stack<Step, size> stack;
 
     // Construct the outer domains in reverse step order. Keep both the
     // domains and any temporaries bound to constructor default arguments
     // alive until evaluation finishes, including during unwinding.
+    constexpr auto bindings = decltype(stack)::binds ? Step::count - size : 0;
+
     return [&]<std::size_t... I>(std::index_sequence<I...>) -> result {
       return (
           transform_at<Step::count - 1 - I>(stack).bind(), ...,
           evaluate([&]() noexcept -> S && { return std::forward<S>(source); },
                    env, stack));
-    }(std::make_index_sequence<Step::count - size>{});
+    }(std::make_index_sequence<bindings>{});
   }
 
   // Pad on the source side with the producer itself, never a materialized
@@ -411,20 +524,7 @@ template <class Step> struct transform_expression {
       // domain() ends the lifetime of constructor default arguments.
 #define FLOW_DETAIL_DOMAIN(I)                                                  \
   typename std::remove_cvref_t<decltype(slot<I>(stack))>::domain()
-      if constexpr (Step::count != size) {
-        FLOW_DETAIL_CONTINUE
-      } else if constexpr (size == 1)
-        return FLOW_DETAIL_CALL(0, produce());
-      else if constexpr (size == 2)
-        return FLOW_DETAIL_PAIR(0, produce());
-      else if constexpr (size <= 4)
-        return FLOW_DETAIL_FOUR(0, FLOW_DETAIL_CALL(4, produce));
-      else if constexpr (size <= 8)
-        return FLOW_DETAIL_EIGHT(0, FLOW_DETAIL_CALL(8, produce));
-      else if constexpr (size <= 16)
-        return FLOW_DETAIL_SIXTEEN(0, FLOW_DETAIL_CALL(16, produce));
-      else
-        return FLOW_DETAIL_BLOCK;
+      FLOW_DETAIL_CONTINUE
 #undef FLOW_DETAIL_DOMAIN
     } else {
 #define FLOW_DETAIL_DOMAIN(I) slot<I>(stack).get()

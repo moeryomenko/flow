@@ -2,9 +2,10 @@
 
 ## Unreleased
 
-- Improve mixed operator discovery. Some previously rejected operands now
-  infer sender signatures. See the [remaining limits](docs/api/execution-v2-inventory.md#installed-parity-audit)
-  for promise lookup and overload resolution.
+- Improve mixed operator discovery and evaluate domain chains through 255
+  calls in one expression. Some previously rejected operands now infer sender
+  signatures. See the [remaining limits](docs/api/execution-v2-inventory.md#installed-parity-audit)
+  for promise lookup, overload resolution and longer chains.
 
 - Prototype [sequence metadata, bounded composition and asynchronous
   commit](docs/api/bounded-consume.md#experimental-composition). Pull ACKs

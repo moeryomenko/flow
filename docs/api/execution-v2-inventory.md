@@ -170,15 +170,17 @@ within one phase makes the chain unavailable. Terminating chains have no
 library step limit.
 
 Evaluation uses the discovered calls from both phases, including both
-fixed points. One block nests up to 32 real calls in a single expression.
-It constructs the first block's domains directly in their postfix
+fixed points. A type-only plan records each domain and tag in reverse
+order and emits one full expression for up to 255 calls. Padding passes
+only the original reference through identity calls. The plan constructs
+domains directly in their postfix
 expressions, outermost first. This also keeps temporaries created by
 default arguments of domain constructors alive. Within the block a class
 prvalue directly initializes a by-value parameter, including a const or
 immovable intermediate. A reference keeps its category. Exception
 specifications include destruction and construction as well as invocation.
 
-For longer chains the evaluator repeats the same operation. It prefers a
+At 256 calls the evaluator falls back to groups of up to 32 calls. It prefers a
 reference boundary, then the last usable forwarding boundary. The outer
 call runs before the forwarding argument is destroyed. For an outer
 domain that can be stored, a comma fold constructs the temporary and
@@ -196,7 +198,7 @@ returned by a separate producer or to defaults of calls inside it.
 **Open differences from the literal expression**
 
 * Forwarding a class prvalue as an xvalue can add a move. In the installed
-  consumer, 36 and 67 calls each introduce one move on GCC and Clang.
+  consumer, 256 calls introduce seven moves on GCC and Clang.
 * If forwarding would reject every possible split or make a nonthrowing
   call potentially throwing, the inner block returns a prvalue. This keeps
   direct initialization but ends a full-expression. Parameters or hidden
@@ -225,11 +227,12 @@ and receiver teardown. `flow.execution.domain-transform` covers discovery,
 diagnostics and chain lengths up to 64 steps. The separate
 [installed expression suite](../../tests/execution-v2/domain-expressions/)
 compares full event traces against literal calls compiled with the same
-compiler and flags. The 36 and 67 call traces each show an extra move.
-The [35-call case](../../tests/execution-v2/domain-expressions/tests/public-calls35.cpp)
-exposes both differences. A nonthrowing move adds one transfer. With a
-potentially throwing move, only one of 33 default arguments remains alive
-when the consumer observes the chain.
+compiler and flags. The 35, 36 and 67 call controls now match. The
+[35-call case](../../tests/execution-v2/domain-expressions/tests/public-calls35.cpp)
+checks zero intermediate moves and 33 live default arguments independently
+of the exception specification of the move constructor. At 256 calls
+the separate literal oracle still finds 30 live guards instead of 254
+for a potentially throwing move.
 The [portable literal comparisons](../../tests/execution-v2/domain-expressions/#portable-literal-comparisons)
 also check the returned move count, the lifetime of a default argument
 at start and the exception specification independently.

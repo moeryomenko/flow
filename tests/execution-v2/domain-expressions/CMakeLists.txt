@@ -58,3 +58,26 @@ set_tests_properties(literal-capacity helper-expression PROPERTIES TIMEOUT 60 LA
 set_tests_properties(public-domain-expression public-long-chain-calls33
   public-long-chain-calls35 public-long-chain-calls36 public-long-chain-calls67 public-long-unwind-calls36
   PROPERTIES TIMEOUT 120 LABELS public)
+
+# Probe both sides of the nested expression budget. The oracle is a literal
+# call tree, including a surrounding noexcept expression. Only this test
+# needs additional Clang parser depth for the largest expressions.
+foreach(length IN ITEMS 254 255 256 257 258)
+  math(EXPR calls "${length} - 1")
+  string(REPEAT "start_domain().transform_sender(ex::start_t(), " ${calls} prefix)
+  string(REPEAT ", e)" ${calls} suffix)
+  set(source "${CMAKE_CURRENT_BINARY_DIR}/oracles/domain-${length}.cpp")
+  configure_file(../contracts/p0-domain.cpp.in "${source}" @ONLY)
+
+  set(target "public-long-chain-calls${length}")
+  add_executable("${target}" "${source}")
+  target_link_libraries("${target}" PRIVATE flow::execution)
+  target_include_directories("${target}" SYSTEM PRIVATE "${BOOST_UT_INCLUDE_DIR}")
+  set_target_properties("${target}" PROPERTIES CXX_EXTENSIONS OFF CXX_SCAN_FOR_MODULES OFF)
+  target_compile_options("${target}" PRIVATE
+    "$<$<CXX_COMPILER_ID:Clang,GNU>:-Wall;-Wextra;-Wpedantic>"
+    "$<$<CXX_COMPILER_ID:Clang>:-fbracket-depth=512>")
+
+  add_test(NAME "${target}" COMMAND "${target}")
+  set_tests_properties("${target}" PROPERTIES TIMEOUT 120 LABELS public)
+endforeach()

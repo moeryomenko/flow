@@ -179,10 +179,14 @@ int main(int argc, char **argv) {
   };
   "public CPO immovable class prvalues"_test = [] {
     compare_public<4, false, true>();
+    compare_public<33, false, true>();
   };
   "public CPO call exceptions and unwinding"_test = [] {
     for (int i = 0; i <= 6; ++i)
       compare_public<4, true>(i);
+
+    for (int i : {30, 31, 32, 33, 34, 35})
+      compare_public<33, true>(i);
   };
   "constructor arguments survive across expression boundaries"_test = [] {
     using S = guarded_chain;

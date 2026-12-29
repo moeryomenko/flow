@@ -22,7 +22,8 @@ class EvidenceGate(unittest.TestCase):
         self.cons = [{'directory': str(self.root), 'file': source,
                       'arguments': ['g++', '-std=c++26', '-fsanitize=thread', '-isystem',
                                     str(self.prefix / 'include'), '-c', source]}
-                     for source in ('public-domains.cpp', 'public-calls35.cpp')]
+                     for source in ('public-domains.cpp', 'public-calls35.cpp',
+                                    *(f'domain-{n}.cpp' for n in range(254, 259)))]
     def audit(self):
         self.prod_file.write_text(json.dumps(self.prod))
         self.cons_file.write_text(json.dumps(self.cons))
@@ -38,10 +39,18 @@ class EvidenceGate(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, missing):
                 ci.audit_oracles(names, self.root)
     def test_instrumented_installed_consumer_is_accepted(self):
-        self.assertEqual(self.audit()['public_translation_units'], 2)
+        self.assertEqual(self.audit()['public_translation_units'], 7)
     def test_missing_counterexample_is_rejected(self):
+        self.cons.pop(1)
+        with self.assertRaisesRegex(ValueError, 'missing real public'):
+            self.audit()
+    def test_missing_boundary_is_rejected(self):
         self.cons.pop()
         with self.assertRaisesRegex(ValueError, 'missing real public'):
+            self.audit()
+    def test_uninstrumented_boundary_is_rejected(self):
+        self.cons[-1]['arguments'].remove('-fsanitize=thread')
+        with self.assertRaisesRegex(ValueError, 'sanitizer mismatch'):
             self.audit()
     def test_uninstrumented_counterexample_is_rejected(self):
         self.cons[1]['arguments'].remove('-fsanitize=thread')
