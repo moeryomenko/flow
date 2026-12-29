@@ -17,6 +17,58 @@ struct worker {
   ~worker() { loop.finish(); }
 };
 
+using scheduler = decltype(std::declval<ex::run_loop &>().get_scheduler());
+
+struct dispatch {
+  using sender_concept = ex::sender_tag;
+  scheduler target;
+  bool reject;
+  template <class Self, class... E>
+  static consteval auto get_completion_signatures() {
+    return ex::completion_signatures<ex::set_value_t(),
+                                     ex::set_error_t(long)>{};
+  }
+  template <class R> struct signal {
+    using receiver_concept = ex::receiver_tag;
+    R r;
+    bool reject;
+    void set_value() && noexcept {
+      if (reject)
+        ex::set_error(std::move(r), 42L);
+      else
+        ex::set_value(std::move(r));
+    }
+  };
+  template <class R> auto connect(R r) && {
+    return ex::connect(ex::schedule(target), signal<R>{std::move(r), reject});
+  }
+};
+
+struct split_scheduler {
+  using scheduler_concept = ex::scheduler_tag;
+  scheduler value, error;
+  bool reject;
+  bool operator==(const split_scheduler &) const = default;
+  auto schedule() const noexcept {
+    return dispatch{reject ? error : value, reject};
+  }
+  auto query(ex::get_forward_progress_guarantee_t) const noexcept {
+    return ex::forward_progress_guarantee::weakly_parallel;
+  }
+  auto query(ex::get_completion_scheduler_t<ex::set_value_t>) const noexcept {
+    return value;
+  }
+  auto query(ex::get_completion_scheduler_t<ex::set_error_t>) const noexcept {
+    return error;
+  }
+};
+
+template <class S, class T>
+concept error_route = requires(const S &s) {
+  ex::get_env(s).query(ex::signature_scheduler_t<ex::set_error_t(T)>{},
+                       ex::env<>{});
+};
+
 struct marker : ex::forwarding_query_t {
   template <class E> int operator()(const E &e) const noexcept {
     return e.query(*this);
@@ -107,5 +159,34 @@ int main() {
     verify(std::move(v));
     verify(std::move(e));
     verify(std::move(s));
+  };
+
+  "captured error and rejection select different resources"_test = [] {
+    worker a, b;
+    for (bool reject : {false, true}) {
+      split_scheduler sch{a.loop.get_scheduler(), b.loop.get_scheduler(),
+                          reject};
+      auto child = ex::continues_on(ex::just_error(7), sch);
+      static_assert(error_route<decltype(child), int>);
+      static_assert(error_route<decltype(child), long>);
+      static_assert(!error_route<decltype(child), float>);
+      auto &target = reject ? b : a;
+      auto expected = target.loop.get_scheduler();
+      auto id = target.driver.get_id();
+      auto s = ex::let_error(std::move(child), [=]<class E>(E &e) {
+        const bool right = reject == std::same_as<E, long> &&
+                           e == (reject ? 42 : 7) &&
+                           std::this_thread::get_id() == id;
+        return ex::then(ex::read_env(ex::get_start_scheduler),
+                        [=](auto selected) noexcept {
+                          return right && selected == expected;
+                        });
+      });
+      auto r = ex::sync_wait(std::move(s));
+      expect(r && std::get<0>(*r));
+
+      auto collision = ex::continues_on(ex::just_error(7L), sch);
+      static_assert(!error_route<decltype(collision), long>);
+    }
   };
 }

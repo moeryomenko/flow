@@ -3,6 +3,7 @@
 #include <flow/detail/execution/protocol.hpp>
 
 #include <concepts>
+#include <type_traits>
 #include <utility>
 
 namespace flow::execution::detail {
@@ -16,6 +17,11 @@ template <class Channel> struct schedule_site {};
 
 template <class E> using forwarded_environment = forwarding_env<E>;
 
+template <class Signature> struct decay_completion;
+template <class Tag, class... A> struct decay_completion<Tag(A...)> {
+  using type = Tag(std::decay_t<A>...);
+};
+
 template <class Site, class Signatures> struct terminal_paths;
 
 template <class Site, class... Sigs>
@@ -25,6 +31,10 @@ struct terminal_paths<Site, completion_signatures<Sigs...>> {
 
   template <class Channel>
   static constexpr bool contains = count_signatures<Channel, signatures> != 0;
+
+  template <class Signature>
+  static constexpr bool contains_signature =
+      (std::same_as<Signature, typename decay_completion<Sigs>::type> || ...);
 
   // Check the actual forwarding categories, including reference results.
   // T and T&& have the same route through a forwarding completion CPO.
@@ -44,6 +54,15 @@ template <class... Paths> struct effect_table {
                                   ((!Paths::template contains<Channel> ||
                                     std::same_as<Site, typename Paths::site>) &&
                                    ...);
+
+  // Same scheduler type is not evidence that two paths share a resource.
+  template <class Signature, class Site>
+  static constexpr bool uniform_signature =
+      !std::same_as<Site, unknown_site> &&
+      (Paths::template contains_signature<Signature> || ...) &&
+      ((!Paths::template contains_signature<Signature> ||
+        std::same_as<Site, typename Paths::site>) &&
+       ...);
 
   template <class Site, class Channel, class R, class... A>
     requires((std::same_as<Site, typename Paths::site> &&

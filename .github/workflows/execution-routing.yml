@@ -1,0 +1,48 @@
+name: Flow transfer and signature routing
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'include/flow/**'
+      - 'src/**'
+      - 'cmake/**'
+      - 'CMakeLists.txt'
+      - 'CMakePresets.json'
+      - 'tests/execution-v2/contracts/transfer-routing.cpp'
+      - 'tests/execution-v2/contracts/signature-routing.cpp'
+      - 'tests/execution-v2/routing/**'
+      - '.github/ci/execution-routing.*'
+      - '.github/workflows/execution-routing.yml'
+permissions:
+  contents: read
+jobs:
+  installed:
+    runs-on: [self-hosted, linux, flow-qualified]
+    timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      matrix:
+        family: [gcc, clang]
+        standard: ['23', '26']
+        sanitizer: [none, address, undefined, thread]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Install, relocate and verify exported targets
+        shell: bash
+        env:
+          FAMILY: ${{ matrix.family }}
+          STANDARD: ${{ matrix.standard }}
+          SANITIZER: ${{ matrix.sanitizer }}
+        run: |
+          set -euo pipefail
+          mkdir -p reports
+          bash .github/ci/execution-routing.sh 2>&1 | tee reports/build.log
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: routing-${{ matrix.family }}-${{ matrix.standard }}-${{ matrix.sanitizer }}
+          path: reports/
+          if-no-files-found: error

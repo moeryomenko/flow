@@ -478,3 +478,47 @@ error payload types share that channel.
 
 Sequence metadata, ACK retirement and bounded resource policies are Flow
 extensions. They do not form part of the standard execution audit.
+
+### Experimental signature scheduler attributes
+
+The [let environment](https://timsong-cpp.github.io/cppwp/n5050/exec.let)
+uses a channel query. The existing channel scheduler always wins.
+Flow additionally accepts a sender attribute such as
+
+```cpp
+auto query(flow::execution::signature_scheduler_t<
+               flow::execution::set_error_t(long)>) const noexcept {
+  return long_error_scheduler;
+}
+```
+
+Use `signature_scheduler_t<Tag(std::decay_t<A>...)>` for the resolved
+scheduler of a completion. The stopped key is `signature_scheduler_t<set_stopped_t()>`.
+The query with the forwarded environment takes precedence over the form
+without an environment. Only publish a key when every matching path uses
+that resource. During connect, `let_value`, `let_error` and `let_stopped`
+copy each distinct applicable scheduler once before moving the source.
+The operation owns the snapshots. Keep the underlying resources alive
+through completion. Queries must be safe for concurrent readers and for
+keys that are never selected. Flow adds no allocation or wait for lookup.
+A usable result is a scheduler with nonthrowing acquisition, copy and move.
+Without a usable key the ordinary completion-domain and empty fallbacks
+remain in effect. Reading a scheduler does not move work between threads.
+
+The mapper can derive a route from a unique incoming channel or preserve
+an unchanged path with an exact query. Origin collisions suppress the
+derived route. The extension cannot distinguish two instances that emit
+the same decayed signature on different resources. It is independent of
+the standard channel query. Rebuild consumers of the changed templates.
+
+For continues_on, a captured error is delivered on schedule value.
+A scheduling error can use a separate explicit error route. If both
+sites can produce the same decayed error, neither is inferred for it.
+The standalone `tests/execution-v2/routing` consumer exercises this
+extension and `transfer_operation` against a relocated installation.
+Run `bash .github/ci/execution-routing.sh` with `FAMILY=gcc` or `clang`,
+`STANDARD=23` or `26`, and `SANITIZER=none`, `address`, `undefined` or
+`thread`. Set `FLOW_UT_INCLUDE` to the verified include root of
+[Boost.UT](https://github.com/boost-ext/ut/tree/1e8e7b7608f1c430a5072b1f5289b55a56f6f564)
+(Boost Software License 1.0) and `FLOW_REPORT_DIR` to a separate directory
+per configuration. Each run writes both contract results to `result.xml`.

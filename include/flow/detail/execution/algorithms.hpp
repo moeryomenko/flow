@@ -13,6 +13,11 @@
 
 namespace flow::execution {
 
+// Flow extension. A sender may advertise a unique scheduler for a
+// decayed signature when the entire channel has no uniform scheduler.
+// This tag must not be forwarded through an arbitrary transformation.
+template <class Signature> struct signature_scheduler_t {};
+
 namespace detail {
 
 template <class S>
@@ -39,8 +44,25 @@ template <class Query>
 concept completion_query =
     requires { typename completion_query_channel<Query>::type; };
 
+// A route can refer into a temporary attribute object. Materialize its
+// scheduler before leaving the query and keep let_* snapshots nonthrowing.
+template <class T>
+concept snapshot_scheduler =
+    scheduler<T> &&
+    std::is_nothrow_constructible_v<std::remove_cvref_t<T>, T> &&
+    std::is_nothrow_copy_constructible_v<std::remove_cvref_t<T>> &&
+    std::is_nothrow_move_constructible_v<std::remove_cvref_t<T>>;
+
 template <class Env, class Policy>
 struct completion_attrs : forwarding_env<Env> {
+  template <class Sig, class E>
+    requires requires(const Env &attrs, const E &e) {
+      Policy::template route<Sig>(attrs, e);
+    }
+  constexpr auto query(signature_scheduler_t<Sig>, const E &e) const noexcept {
+    return Policy::template route<Sig>(this->environment, e);
+  }
+
   template <class Query, class Fn, class... E>
   constexpr decltype(auto)
   with_projected_completion_environments(const Query &query, Fn &&fn,
@@ -587,6 +609,59 @@ consteval bool mapped_error_present() {
 }
 
 template <class Selected, class Fn, class Child> struct mapped_placement {
+  // A mapper can introduce errors on a different resource than the
+  // original error path. Infer a site only when all matching paths agree.
+  template <class Sig, class E> static consteval auto origin() {
+    using Input = forwarded_environment<const E &>;
+    if constexpr (uniform_completion_signatures<Child, Input>()) {
+      using Sigs = completion_signatures_of_t<Child &&, Input>;
+
+      using Table = mapped_effects<Selected, Fn, Sigs>;
+
+      using Out = typename signature_parts<Sig>::tag;
+      if constexpr (requires { typename Table::signatures; }) {
+        if constexpr (Table::template uniform_signature<Sig,
+                                                        predecessor_site<Out>>)
+          return Out{};
+        else if constexpr (Table::template uniform_signature<
+                               Sig, predecessor_site<Selected>>)
+          return Selected{};
+      }
+    }
+  }
+
+  template <class Sig, class Attr, class E,
+            class From = decltype(origin<Sig, E>())>
+    requires(!std::is_void_v<From>) && requires(const Attr &attrs, const E &e) {
+      {
+        get_completion_scheduler<From>(attrs,
+                                       forwarded_environment<const E &>{e})
+      } noexcept -> snapshot_scheduler;
+    }
+  static constexpr auto route(const Attr &attrs, const E &e) noexcept {
+    return get_completion_scheduler<From>(attrs,
+                                          forwarded_environment<const E &>{e});
+  }
+
+  // An unchanged path may already carry a finer route. Never reuse
+  // an input key after invoking the mapper, even if the types coincide.
+  template <class Sig, class Attr, class E,
+            class From = decltype(origin<Sig, E>())>
+    requires(!std::is_void_v<From> && !std::same_as<From, Selected>) &&
+            (!requires(const Attr &attrs, const E &e) {
+              get_completion_scheduler<From>(
+                  attrs, forwarded_environment<const E &>{e});
+            }) && requires(const Attr &attrs, const E &e) {
+              {
+                try_query(attrs, signature_scheduler_t<Sig>{},
+                          forwarded_environment<const E &>{e})
+              } noexcept -> snapshot_scheduler;
+            }
+  static constexpr auto route(const Attr &attrs, const E &e) noexcept {
+    return try_query(attrs, signature_scheduler_t<Sig>{},
+                     forwarded_environment<const E &>{e});
+  }
+
   template <class Channel, class... E> static consteval bool forwards() {
     if constexpr (!child_channel_can_be_present<
                       Channel, Child, forwarded_environment<E>...>()) {
@@ -681,6 +756,19 @@ template <class Local> struct written_completion_environment {
 
 template <class Env, class Projection>
 struct projected_completion_attrs : forwarding_env<Env>, Projection {
+  template <class Sig, class E>
+    requires requires(const Env &attrs, const Projection &p, const E &e) {
+      {
+        try_query(attrs, signature_scheduler_t<Sig>{},
+                  p.project_completion_environment(e))
+      } noexcept -> snapshot_scheduler;
+    }
+  constexpr auto query(signature_scheduler_t<Sig> tag,
+                       const E &e) const noexcept {
+    return try_query(this->environment, tag,
+                     this->project_completion_environment(e));
+  }
+
   template <class Query, class Fn, class... E>
     requires(requires(const Projection &projection) {
       projection.project_completion_environment(std::declval<E>());

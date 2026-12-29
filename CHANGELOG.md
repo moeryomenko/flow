@@ -2,8 +2,11 @@
 
 ## Unreleased
 
-- Fix receiver environment access when connecting `continues_on` around
-  nested `write_env` and `let_error` senders.
+- Add [`signature_scheduler_t`](docs/api/execution-v2-inventory.md#experimental-signature-scheduler-attributes)
+  for senders whose completion scheduler depends on the argument types.
+  This addition raises the package minor version to 1.7. Rebuild consumers
+  of the changed templates. Fix receiver environment access when connecting
+  `continues_on` around nested `write_env` and `let_error` senders.
 
 - Add [subscription-based flattening](docs/api/bounded-consume.md#flattening-through-subscribe),
   `flat_map`, the `merge_each` pipe closure and explicit `sequence_env`

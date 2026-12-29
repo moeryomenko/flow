@@ -47,10 +47,67 @@ constexpr auto let_env(const S &source, const E &environment) noexcept {
   }
 }
 
-template <class Channel, class S, class E>
-using let_overlay = decltype(let_env<Channel>(
-    std::declval<const std::remove_reference_t<S> &>(),
-    std::declval<const std::remove_reference_t<E> &>()));
+// Use the same key for discovery, noexcept analysis and completion.
+// All arguments already have to be captured by decay for let_*.
+template <class Channel, class S, class E> struct let_routing {
+  using Source = std::remove_reference_t<S>;
+  using Parent = std::remove_reference_t<E>;
+  using Forward = forwarded_environment<const Parent &>;
+  struct common {};
+
+  template <class Key> static consteval bool usable() {
+    if constexpr (requires(const Source &s, const Forward &e) {
+                    get_completion_scheduler<Channel>(get_env(s), e);
+                  }) {
+      return false;
+    } else {
+      return requires(const Source &s, const Forward &e) {
+        { try_query(get_env(s), Key{}, e) } noexcept -> snapshot_scheduler;
+      };
+    }
+  }
+
+  template <class... A>
+  using exact = signature_scheduler_t<Channel(std::decay_t<A>...)>;
+  template <class... A>
+  using key = std::conditional_t<usable<exact<A...>>(), exact<A...>, common>;
+
+  template <class K>
+  static constexpr auto read(const Source &s, const Parent &e) noexcept {
+    if constexpr (std::same_as<K, common>) {
+      return let_env<Channel>(s, e);
+    } else {
+      const auto forwarded = Forward{e};
+      // Signature attributes supply a resolved scheduler. Copy the
+      // value before the predecessor or its attributes can be destroyed.
+      return start_environment{try_query(get_env(s), K{}, forwarded)};
+    }
+  }
+  template <class K>
+  using overlay = decltype(read<K>(std::declval<const Source &>(),
+                                   std::declval<const Parent &>()));
+
+  // Snapshot before predecessor connect moves the source. Store each
+  // distinct key once, even when two signatures have the same decay.
+  template <class K> struct slot {
+    [[no_unique_address]] overlay<K> value;
+  };
+  template <class... Keys> struct table : slot<Keys>... {
+    constexpr table(const Source &s, const Parent &e) noexcept
+        : slot<Keys>{read<Keys>(s, e)}... {}
+    template <class... A> constexpr const auto &select() const noexcept {
+      return static_cast<const slot<key<A...>> &>(*this).value;
+    }
+  };
+
+  template <class Sigs>
+  using storage =
+      rebind_t<table, typename unique_list<gather_t<Channel, key, Sigs>>::type>;
+};
+
+template <class Channel, class S, class E, class... A>
+using let_overlay = typename let_routing<Channel, S, E>::template overlay<
+    typename let_routing<Channel, S, E>::template key<A...>>;
 
 template <class E> struct signature_receiver {
   using receiver_concept = receiver_tag;
@@ -85,7 +142,7 @@ struct let_signature {
 
       return map_signatures(
           [](auto nested) { return add_exception<Nested, A...>(nested); },
-          discover_signatures<Nested, nested_environment<E>...>());
+          discover_signatures<Nested, nested_environment<E, A...>...>());
     } else {
       return unavailable_signatures{};
     }
@@ -125,9 +182,10 @@ private:
     }
   }
 
-  template <class Parent>
-  using nested_environment = env<const let_overlay<Selected, Child, Parent> &,
-                                 forwarded_environment<Parent>>;
+  template <class Parent, class... A>
+  using nested_environment =
+      env<const let_overlay<Selected, Child, Parent, A...> &,
+          forwarded_environment<Parent>>;
 
   template <class Nested, class... A, class... Result>
   static consteval auto add_exception(completion_signatures<Result...>) {
@@ -135,7 +193,7 @@ private:
         sizeof...(E) == 0 ||
         !(std::is_nothrow_constructible_v<std::decay_t<A>, A> && ...) ||
         !std::is_nothrow_invocable_v<Fn, std::decay_t<A> &...> ||
-        (throws_nested_connect<nested_environment<E>, Nested>() || ...);
+        (throws_nested_connect<nested_environment<E, A...>, Nested>() || ...);
 
     return merge_signatures<completion_signatures<Result...>,
                             std::conditional_t<may_throw, exception_signature,
@@ -241,16 +299,19 @@ public:
 
 private:
   using E = env_of_t<R>;
-  using Overlay = let_overlay<Selected, Child, E>;
+  using Routing = let_routing<Selected, Child, E>;
   using Predecessor = let_predecessor_receiver<let_operation, R, E>;
   using PredecessorOp = connect_result_t<Child, Predecessor>;
-  using Nested = nested_let_receiver<R, Overlay>;
+  template <class... A>
+  using nested_receiver =
+      nested_let_receiver<R, let_overlay<Selected, Child, E, A...>>;
   using SourceSigs =
       completion_signatures_of_t<Child, forwarded_environment<E>>;
 
   template <class... A>
   using nested_operation =
-      connect_result_t<std::invoke_result_t<Fn, std::decay_t<A> &...>, Nested>;
+      connect_result_t<std::invoke_result_t<Fn, std::decay_t<A> &...>,
+                       nested_receiver<A...>>;
 
   template <class... Types>
   using arguments_variant = variant_or_empty<std::monostate, Types...>;
@@ -276,7 +337,7 @@ public:
                                   Predecessor{nullptr})))
       : let_receiver_storage<R>(std::forward<Receiver>(receiver)),
         fn_(receiver_capture(std::forward<F>(fn), this->value)),
-        overlay_(let_env<Selected>(source, get_env(this->value))),
+        routes_(source, get_env(this->value)),
         operations_(std::in_place_type<PredecessorOp>,
                     emplace_operation{
                         [&]() noexcept(noexcept(execution::connect(
@@ -298,6 +359,8 @@ public:
 
       using Operation = nested_operation<A...>;
 
+      using Nested = nested_receiver<A...>;
+
       using Next = std::invoke_result_t<Fn, std::decay_t<A> &...>;
 
       Operation *operation;
@@ -310,8 +373,9 @@ public:
             operations_.template emplace<Operation>(emplace_operation{
                 [&]() noexcept(noexcept(execution::connect(
                     std::forward<Next>(next), Nested{nullptr, nullptr}))) {
-                  return execution::connect(std::forward<Next>(next),
-                                            Nested{&this->value, &overlay_});
+                  return execution::connect(
+                      std::forward<Next>(next),
+                      Nested{&this->value, &routes_.template select<A...>()});
                 }}));
       } catch (...) {
         if constexpr (!std::is_nothrow_constructible_v<Args, A...> ||
@@ -335,7 +399,7 @@ public:
 
 private:
   [[no_unique_address]] Fn fn_;
-  [[no_unique_address]] Overlay overlay_;
+  [[no_unique_address]] typename Routing::template storage<SourceSigs> routes_;
   Arguments arguments_;
   Operations operations_;
 };

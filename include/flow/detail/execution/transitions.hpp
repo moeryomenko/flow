@@ -41,7 +41,7 @@ namespace detail {
 
 template <class Sig> struct captured_completion;
 template <class Tag, class... A> struct captured_completion<Tag(A...)> {
-  using signature = Tag(std::decay_t<A>...);
+  using signature = typename decay_completion<Tag(A...)>::type;
   using packet = std::tuple<Tag, std::decay_t<A>...>;
   static constexpr bool nothrow =
       (std::is_nothrow_constructible_v<std::decay_t<A>, A> && ...);
@@ -184,7 +184,43 @@ private:
   static constexpr bool has_explicit_schedule_stop =
       queries_completion<Sch, set_stopped_t, forwarded_environment<E>>;
 
+  // Packet replay (including capture failure) and scheduling rejection
+  // have different origins even though both can emit set_error.
+  template <class Error, class E> static consteval auto error_origin() {
+    using Fwd = forwarded_environment<const E &>;
+
+    using Scheduled = decltype(schedule(std::declval<Sch &>()));
+    if constexpr (uniform_completion_signatures<Child, Fwd>() &&
+                  sender_in<Scheduled, Fwd>) {
+      using Effects =
+          transfer_effects<completion_signatures_of_t<Child &&, Fwd>,
+                           completion_signatures_of_t<Scheduled, Fwd>>;
+
+      using Sig = set_error_t(Error);
+      if constexpr (Effects::template uniform_signature<
+                        Sig, schedule_site<set_value_t>>)
+        return set_value_t{};
+      else if constexpr (Effects::template uniform_signature<
+                             Sig, schedule_site<set_error_t>> &&
+                         queries_completion<Sch, set_error_t, Fwd>)
+        return set_error_t{};
+    }
+  }
+
 public:
+  template <class Error, class E,
+            class From = decltype(error_origin<Error, E>())>
+    requires(!std::is_void_v<From>) && requires(const Sch &sch, const E &e) {
+      {
+        get_completion_scheduler<From>(sch, forwarded_environment<const E &>{e})
+      } noexcept -> snapshot_scheduler;
+    }
+  constexpr auto query(signature_scheduler_t<set_error_t(Error)>,
+                       const E &e) const noexcept {
+    return get_completion_scheduler<From>(scheduler,
+                                          forwarded_environment<const E &>{e});
+  }
+
   template <class E>
     requires(uses_schedule_stop<E>() && has_explicit_schedule_stop<E>)
   constexpr decltype(auto) query(get_completion_scheduler_t<set_stopped_t>,
