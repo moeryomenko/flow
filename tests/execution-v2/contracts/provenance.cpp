@@ -362,6 +362,15 @@ int main() {
         });
       };
 
+  "recovery after transfer preserves the single replay site"_test = [] {
+    both([](branch s, worker &, worker &other) {
+      auto replay = ex::continues_on(s, other.loop.get_scheduler());
+      auto recover_on_target =
+          ex::upon_error(std::move(replay), [](long) noexcept { return 7; });
+      check(std::move(recover_on_target), other, true);
+    });
+  };
+
   "an exception before replacement keeps the input conflict"_test = [] {
     both([](branch s, worker &target, worker &) {
       auto c = ex::upon_error(s, [](long) noexcept { return 7; });

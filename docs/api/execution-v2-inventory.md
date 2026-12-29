@@ -535,6 +535,11 @@ alone leaves inheritance intact, including for synchronous `just`.
   Flow checks for overlapping outputs across inputs and for overlap between
   setup failure and a replacement exception. It does not infer a scheduler
   from the predecessor across this boundary.
+- **Transfer.** `continues_on` starts a new analysis at the destination.
+  The schedule value site replays captured packets, including capture
+  exceptions. Direct errors and stops use their own explicit schedule
+  routes. Overlap with replay is ambiguous unless the resource guarantees
+  a common site, as `run_loop` does for stopped delivery.
 - **Other senders.** `starts_on`, `on` and variant adapters retain their
   existing channel rules. Flow makes no additional per-signature inference
   through them. A custom sender can provide a channel or an exact key.
@@ -545,9 +550,6 @@ alone leaves inheritance intact, including for synchronous `just`.
 Rebuild consumers of the changed templates. The ordinary scheduler query
 rules and the portable profile's discovery limits remain unchanged.
 
-For continues_on, a captured error is delivered on schedule value.
-A scheduling error can use a separate explicit error route. If both
-sites can produce the same decayed error, neither is inferred for it.
 The standalone `tests/execution-v2/routing` consumer exercises this
 extension and `transfer_operation` against a relocated installation.
 Run `bash .github/ci/execution-routing.sh` with `FAMILY=gcc` or `clang`,

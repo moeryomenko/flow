@@ -186,7 +186,7 @@ private:
 
   // Packet replay (including capture failure) and scheduling rejection
   // have different origins even though both can emit set_error.
-  template <class Error, class E> static consteval auto error_origin() {
+  template <class Sig, class E> static consteval auto origins() {
     using Fwd = forwarded_environment<const E &>;
 
     using Scheduled = decltype(schedule(std::declval<Sch &>()));
@@ -196,29 +196,62 @@ private:
           transfer_effects<completion_signatures_of_t<Child &&, Fwd>,
                            completion_signatures_of_t<Scheduled, Fwd>>;
 
-      using Sig = set_error_t(Error);
-      if constexpr (Effects::template uniform_signature<
-                        Sig, schedule_site<set_value_t>>)
+      return typename Effects::template sites<Sig>{};
+    } else {
+      return route_inputs<types<>>{};
+    }
+  }
+
+  template <class Sig, class E> static consteval auto origin() {
+    using Sites = decltype(origins<Sig, E>());
+    if constexpr (uniform_transfer_stops<Sch> &&
+                  is_channel<set_stopped_t, Sig>) {
+      return set_value_t{};
+    } else if constexpr (requires { typename Sites::single; }) {
+      using Site = typename Sites::single;
+      if constexpr (std::same_as<Site, schedule_site<set_value_t>>)
         return set_value_t{};
-      else if constexpr (Effects::template uniform_signature<
-                             Sig, schedule_site<set_error_t>> &&
-                         queries_completion<Sch, set_error_t, Fwd>)
+      else if constexpr (std::same_as<Site, schedule_site<set_error_t>> &&
+                         queries_completion<Sch, set_error_t,
+                                            forwarded_environment<const E &>>)
         return set_error_t{};
     }
   }
 
 public:
-  template <class Error, class E,
-            class From = decltype(error_origin<Error, E>())>
-    requires(!std::is_void_v<From>) && requires(const Sch &sch, const E &e) {
-      {
-        get_completion_scheduler<From>(sch, forwarded_environment<const E &>{e})
-      } noexcept -> snapshot_scheduler;
+  template <class First, class... Rest, class E,
+            class From = decltype(origin<First, E>())>
+    requires(!std::is_void_v<From>) &&
+            (std::same_as<From, decltype(origin<Rest, E>())> && ...) &&
+            requires(const Sch &sch, const E &e) {
+              {
+                get_completion_scheduler<From>(
+                    sch, forwarded_environment<const E &>{e})
+              } noexcept -> snapshot_scheduler;
+            }
+  constexpr auto shared_scheduler(shared_route<First, Rest...>,
+                                  const E &e) const noexcept {
+    return get_completion_scheduler<From>(scheduler,
+                                          forwarded_environment<const E &>{e});
+  }
+
+  // The run_loop stop and replay paths both execute on its driver.
+  template <class Sig, class E>
+    requires(is_channel<set_error_t, Sig> || (is_channel<set_stopped_t, Sig> &&
+                                              !uniform_transfer_stops<Sch>)) &&
+            (decltype(origins<Sig, E>())::multiple)
+  constexpr std::true_type query(route_conflict<Sig>,
+                                 const E &) const noexcept {
+    return {};
+  }
+
+  template <class Error, class E>
+    requires requires(const transfer_attributes &attrs, const E &e) {
+      attrs.shared_scheduler(shared_route<set_error_t(Error)>{}, e);
     }
   constexpr auto query(signature_scheduler_t<set_error_t(Error)>,
                        const E &e) const noexcept {
-    return get_completion_scheduler<From>(scheduler,
-                                          forwarded_environment<const E &>{e});
+    return shared_scheduler(shared_route<set_error_t(Error)>{}, e);
   }
 
   template <class E>
