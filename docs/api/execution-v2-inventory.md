@@ -568,6 +568,10 @@ alone leaves inheritance intact, including for synchronous `just`.
   operation copies a delegated scheduler while its owner is alive.
   A launch failure that overlaps a child outcome, a potentially throwing
   scheduler snapshot or an opaque migration blocks implicit inheritance.
+- **Fan-in.** In `when_all` and `when_all_with_variant` the last arrival
+  can belong to a child, the startup frame or an external cancellation
+  callback. Only all-inline children with an unstoppable parent permit
+  inheritance. A following `continues_on` can establish a known destination.
 - **Other senders.** `on` retains its existing channel rules. Flow makes no
   additional per-signature inference through it. A custom sender can
   provide a channel or an exact key.
@@ -585,4 +589,4 @@ Run `bash .github/ci/execution-routing.sh` with `FAMILY=gcc` or `clang`,
 `thread`. Set `FLOW_UT_INCLUDE` to the verified include root of
 [Boost.UT](https://github.com/boost-ext/ut/tree/1e8e7b7608f1c430a5072b1f5289b55a56f6f564)
 (Boost Software License 1.0) and `FLOW_REPORT_DIR` to a separate directory
-per configuration. Each run writes all seven contract results to `result.xml`.
+per configuration. Each run writes all eight contract results to `result.xml`.

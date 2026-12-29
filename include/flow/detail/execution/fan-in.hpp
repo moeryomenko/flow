@@ -385,9 +385,75 @@ private:
       children_;
 };
 
+// The startup frame, each child, and an external stop callback can all
+// own the final arrival. One asynchronous child is already sufficient to
+// lose a unique site. A fully inline tree is local with unstoppable input.
+template <class Self, class Fan>
+struct fan_placement : no_completion_placement {
+  template <class S, class E> static consteval bool local() {
+    if constexpr (!sender<S>) {
+      return true;
+    } else if constexpr (transforms_to<S, E, Fan>) {
+      using Actual = typename transformed_sender<S, E>::type;
+
+      return []<std::size_t... I>(std::index_sequence<I...>) {
+        return (completes_inline<expression_child_t<Actual, I>,
+                                 fan_environment<E>>() &&
+                ...);
+      }(std::make_index_sequence<Fan::child_count>{});
+    } else {
+      return false;
+    }
+  }
+
+  template <class Sig, class Attr, class E> static consteval bool conflict() {
+    if constexpr (!unstoppable_token<stop_token_of_t<E>>)
+      return true;
+    else
+      return !(local<Self &&, E>() && local<Self &, E>() &&
+               local<const Self &&, E>() && local<const Self &, E>());
+  }
+};
+
+// A unary join used to expose the forwarded child's domain. Preserve
+// that transformation hook without promising the child's delivery site.
+template <class Attr, class Policy>
+struct unary_fan_attrs : completion_attrs<Attr, Policy> {
+  using completion_attrs<Attr, Policy>::query;
+
+  template <class Tag, class... E>
+  constexpr auto query(get_completion_domain_t<Tag> key,
+                       E &&...env) const noexcept
+      -> decltype(key(std::declval<const forwarding_env<Attr> &>(),
+                      std::forward<E>(env)...)) {
+    return key(static_cast<const forwarding_env<Attr> &>(*this),
+               std::forward<E>(env)...);
+  }
+};
+
+template <class Attr, class Policy, class Q>
+inline constexpr bool
+    permits_query_without_arguments<unary_fan_attrs<Attr, Policy>, Q> =
+        permits_query_without_arguments<forwarding_env<Attr>, Q>;
+
+template <class Fan, class Self>
+constexpr auto fan_attrs(const Self &self) noexcept {
+  using Policy = fan_placement<Self, Fan>;
+  if constexpr (Self::child_count == 1) {
+    using Attr = decltype(get_env(self.template get<1>()));
+    return unary_fan_attrs<Attr, Policy>{child_completion_attrs<Policy>(self)};
+  } else
+    return completion_attrs<env<>, Policy>{{env<>{}}};
+}
+
 } // namespace detail
 
 struct when_all_t {
+  template <class Self>
+  static constexpr auto get_attrs(const Self &self) noexcept {
+    return detail::fan_attrs<Self>(self);
+  }
+
   template <sender... S>
     requires(sizeof...(S) > 0)
   constexpr auto operator()(S &&...sources) const
@@ -434,6 +500,14 @@ struct when_all_t {
 inline constexpr when_all_t when_all{};
 
 struct when_all_with_variant_t {
+  template <class Self>
+  static constexpr auto get_attrs(const Self &self) noexcept {
+    using Fan = decltype(lower(std::declval<Self>(),
+                               std::make_index_sequence<Self::child_count>{}));
+
+    return detail::fan_attrs<Fan>(self);
+  }
+
   template <sender... S>
     requires(sizeof...(S) > 0)
   constexpr auto operator()(S &&...sources) const
