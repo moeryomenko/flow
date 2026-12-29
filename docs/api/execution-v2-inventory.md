@@ -554,6 +554,10 @@ alone leaves inheritance intact, including for synchronous `just`.
   exceptions. Direct errors and stops use their own explicit schedule
   routes. Overlap with replay is ambiguous unless the resource guarantees
   a common site, as `run_loop` does for stopped delivery.
+- **Stop conversion.** `stopped_as_error` uses the same factory for its
+  route table and its lowering to `let_stopped`. A converted error follows
+  the stop site unless another path can emit the same signature.
+  An unrecognized domain rewrite of the lowering blocks inference.
 - **Other senders.** `starts_on` and `on` retain their
   existing channel rules. Flow makes no additional per-signature inference
   through them. A custom sender can provide a channel or an exact key.
@@ -571,4 +575,4 @@ Run `bash .github/ci/execution-routing.sh` with `FAMILY=gcc` or `clang`,
 `thread`. Set `FLOW_UT_INCLUDE` to the verified include root of
 [Boost.UT](https://github.com/boost-ext/ut/tree/1e8e7b7608f1c430a5072b1f5289b55a56f6f564)
 (Boost Software License 1.0) and `FLOW_REPORT_DIR` to a separate directory
-per configuration. Each run writes all six contract results to `result.xml`.
+per configuration. Each run writes all seven contract results to `result.xml`.

@@ -14,6 +14,7 @@ def required():
             "flow.execution.contract.provenance",
             "flow.execution.contract.dynamic-routing",
             "flow.execution.contract.packing-discovery",
+            "flow.execution.contract.effect-routing",
             "flow.execution.contract.site-routing"}
 
 

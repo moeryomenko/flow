@@ -4,6 +4,14 @@ using namespace routing;
 using namespace boost::ut;
 
 namespace {
+struct rewrite : ex::default_domain {
+  template <class S, class E>
+    requires std::same_as<ex::tag_of_t<S>, ex::let_stopped_t>
+  static auto transform_sender(ex::start_t, S &&, const E &e) {
+    return ex::continues_on(ex::just_error(7), ex::get_scheduler(e));
+  }
+};
+
 struct token {};
 struct migrate : ex::default_domain {
   template <class E>
@@ -37,6 +45,19 @@ int main() {
       return ex::upon_stopped(ex::just_stopped(), [] { return 7L; });
     });
     check(std::move(t), b, true);
+  };
+
+  "a domain can move the lowered stop conversion"_test = [] {
+    using E =
+        decltype(ex::env{ex::prop{ex::get_domain, rewrite{}},
+                         ex::prop{ex::get_scheduler, std::declval<scheduler>()},
+                         std::declval<parent_env>(),
+                         ex::prop{ex::get_stop_token, ex::never_stop_token{}}});
+    using Converted = decltype(ex::stopped_as_error(ex::just_stopped(), 7));
+    using Handled =
+        decltype(ex::let_error(std::declval<Converted>(), inspect_start{}));
+    static_assert(ex::sender_in<Converted, E>);
+    expect(!ex::sender_in<Handled, E>);
   };
 
   "a nested transform can invalidate the inline proof"_test = [] {

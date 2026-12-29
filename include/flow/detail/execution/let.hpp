@@ -610,6 +610,15 @@ template <class Tag, class Selected> struct let_adaptor {
   }
 };
 
+// The lowering and its route table must agree on setup exceptions.
+template <class Error> struct convert_stop {
+  Error error;
+  constexpr auto
+  operator()() noexcept(std::is_nothrow_move_constructible_v<Error>) {
+    return just_error(std::move(error));
+  }
+};
+
 } // namespace detail
 
 struct let_value_t : detail::let_adaptor<let_value_t, set_value_t> {};
@@ -619,6 +628,22 @@ struct let_stopped_t : detail::let_adaptor<let_stopped_t, set_stopped_t> {};
 inline constexpr let_value_t let_value{};
 inline constexpr let_error_t let_error{};
 inline constexpr let_stopped_t let_stopped{};
+
+namespace detail {
+template <class Self, class Child, class Error> struct stop_inputs {
+  using Factory = convert_stop<Error>;
+  using Lowered = sender_expression<let_stopped_t, Factory, Child>;
+
+  template <class Out, class E, class Sigs>
+  static consteval auto inputs(Sigs sigs) {
+    if constexpr (uniform_transform<Self, E, Lowered>)
+      return let_inputs<set_stopped_t, Child, Factory>::template inputs<Out, E>(
+          sigs);
+    else
+      return route_inputs<types<unknown_site>>{};
+  }
+};
+} // namespace detail
 
 struct stopped_as_error_t {
   template <class Child> struct placement {
@@ -636,7 +661,15 @@ struct stopped_as_error_t {
   template <class Self>
   static constexpr auto get_attrs(const Self &self) noexcept {
     using Child = std::remove_cvref_t<detail::expression_child_t<const Self &>>;
-    return detail::child_completion_attrs<placement<Child>>(self);
+
+    using Error = std::remove_cvref_t<detail::expression_data_t<const Self &>>;
+
+    using Inputs = detail::stop_inputs<Self, Child, Error>;
+
+    struct Policy : placement<Child>,
+                    detail::inverse_placement<Child, Inputs> {};
+
+    return detail::child_completion_attrs<Policy>(self);
   }
 
   template <sender S, detail::movable_value E>
@@ -669,10 +702,7 @@ struct stopped_as_error_t {
 
     return let_stopped(
         std::forward<S>(source).template get<1>(),
-        [error = std::forward<S>(source).template get<0>()]() mutable noexcept(
-            std::is_nothrow_move_constructible_v<Error>) {
-          return just_error(std::move(error));
-        });
+        detail::convert_stop<Error>{std::forward<S>(source).template get<0>()});
   }
 
   template <class Self, class... E> static consteval auto signatures() {

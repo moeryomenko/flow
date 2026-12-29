@@ -18,7 +18,8 @@ if(NOT profile STREQUAL "portable" OR found EQUAL -1)
 endif()
 
 foreach(case IN ITEMS transfer-routing signature-routing provenance
-                      dynamic-routing packing-discovery site-routing)
+                      dynamic-routing packing-discovery effect-routing
+                      site-routing)
   add_executable("${case}" "../contracts/${case}.cpp")
   target_link_libraries("${case}" PRIVATE flow::execution Threads::Threads)
   target_include_directories("${case}" SYSTEM PRIVATE "${BOOST_UT_INCLUDE_DIR}")

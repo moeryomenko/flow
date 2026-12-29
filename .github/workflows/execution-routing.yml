@@ -15,6 +15,7 @@ on:
       - 'tests/execution-v2/contracts/dynamic-routing.cpp'
       - 'tests/execution-v2/contracts/packing-discovery.cpp'
       - 'tests/execution-v2/contracts/route-fixture.hpp'
+      - 'tests/execution-v2/contracts/effect-routing.cpp'
       - 'tests/execution-v2/contracts/site-routing.cpp'
       - 'tests/execution-v2/routing/**'
       - '.github/ci/execution-routing.*'

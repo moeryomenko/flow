@@ -564,6 +564,21 @@ template <class Selected, class Child> struct then_policy : forwarding_policy {
   }
 };
 
+// Attributes are shared by every usable category. Only invert a known
+// lowering when each of those categories selects it in this environment.
+template <class S, class E, class Expected>
+concept transforms_to = requires {
+  requires std::same_as<
+      std::remove_cvref_t<typename transformed_sender<S, E>::type>, Expected>;
+};
+
+template <class S, class E, class Expected>
+concept uniform_transform =
+    transforms_to<S &&, E, Expected> &&
+    (!sender<S &> || transforms_to<S &, E, Expected>) &&
+    (!sender<const S &> || transforms_to<const S &, E, Expected>) &&
+    (!sender<const S &&> || transforms_to<const S &&, E, Expected>);
+
 template <class Expected, class S, class Env>
 consteval bool same_completion_signatures() {
   if constexpr (!sender<S>) {
