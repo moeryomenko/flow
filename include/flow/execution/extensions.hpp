@@ -4,6 +4,7 @@
 #include <flow/detail/execution/semaphore.hpp>
 #include <flow/detail/execution/sequence-algorithms.hpp>
 #include <flow/detail/execution/sequence-composition.hpp>
+#include <flow/detail/execution/sequence-erasure.hpp>
 #include <flow/detail/execution/sequence.hpp>
 #include <flow/execution.hpp>
 #include <flow/ext/cleanup.hpp>

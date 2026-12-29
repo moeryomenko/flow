@@ -26,6 +26,7 @@ if(CMAKE_CURRENT_SOURCE_DIR STREQUAL CMAKE_SOURCE_DIR)
   foreach(name IN ITEMS consumption_limits consumption_layout consumption_storage
       admit_on admit_with sequence_sender sequence_sender_tag set_next subscribe sequence_one
       from_next iterate transform_each promise_without_await_transform
+      any_sequence_of
       item_types sequence_traits item_types_of_t get_item_types sequence_sender_in
       sequence_receiver_of sequence_sender_to adapt_each empty_sequence ignore_all_values
       async_commit
@@ -171,6 +172,16 @@ if(CMAKE_CURRENT_SOURCE_DIR STREQUAL CMAKE_SOURCE_DIR)
   flow_parity_fixture(P0-03 domain-expressions/tests/public-calls35)
   if(TARGET flow::execution_runtime)
     flow_parity_fixture(EX-102 ../../examples/managed flow::execution_runtime)
+  endif()
+endif()
+flow_parity_contract(erasure P1-10)
+# GCC can emit a speculative call to oneTBB's cache_aligned_resource
+# for a polymorphic_allocator when libstdc++ uses the TBB PSTL backend.
+# Only this consumer exercises that memory resource at optimization.
+if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
+  find_package(TBB CONFIG QUIET COMPONENTS tbb)
+  if(TARGET TBB::tbb)
+    target_link_libraries(flow-parity-erasure PRIVATE TBB::tbb)
   endif()
 endif()
 

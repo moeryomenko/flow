@@ -348,6 +348,21 @@ to the two-argument forms. Use sender adaptors inside the function to
 select schedulers and environment. None of these adaptors creates a
 thread. Share mutable state only with external synchronization.
 
+### Erased and merged sources
+
+`any_sequence_of<item_types<I...>, Terminals, E>` consumes its source
+and is move-only. Supply `completion_signatures<set_value_t(),
+set_stopped_t(), set_error_t(consumption_error<T>)...>` in that order.
+Include each ACK error type. Setup also requires the exception_ptr
+error channel. The receiver environment must be exactly E (default
+`env<>`). This keeps forwarding queries, the stop token and retirement
+context intact. Small nothrow-movable sources fit inline. Larger or
+over-aligned sources use allocate_shared with the optional constructor
+allocator. Subscription and ACK operations use the receiver allocator
+and stay at stable addresses. Construction and setup can throw. The
+allocator resource must outlive all owners. Destroying an unstarted
+operation discards its work. A moved-from source cannot be subscribed.
+
 For chains of `adapt_each` over a lowerable pull sequence, the count or
 `consumption_limits` overload of `bounded_consume` runs the adapted
 sender inside the admitted process slot. The original factory,

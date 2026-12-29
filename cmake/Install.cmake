@@ -201,7 +201,7 @@ if(TARGET flow-execution)
                    "admit_on", "admit_with", "promise_without_await_transform", "sequence_sender_tag",
                    "sequence_sender", "set_next", "subscribe", "sequence_one",
                    "iterate", "from_next", "transform_each",
-                   "item_types", "sequence_traits", "item_types_of_t", "get_item_types",
+                   "any_sequence_of", "item_types", "sequence_traits", "item_types_of_t", "get_item_types",
                    "sequence_sender_in", "sequence_receiver_of", "sequence_sender_to", "adapt_each",
                    "empty_sequence", "ignore_all_values", "async_commit",
                    "bounded_consume", "async_semaphore", "async_acquire", "async_semaphore::permit",
