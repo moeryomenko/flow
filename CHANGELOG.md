@@ -2,8 +2,9 @@
 
 ## Unreleased
 
-- Add explicit `sequence_env` query projection for erased sequences.
-  This extension raises the package minor version to 1.6.
+- Add [subscription-based flattening](docs/api/bounded-consume.md#flattening-through-subscribe),
+  `flat_map`, the `merge_each` pipe closure and explicit `sequence_env`
+  query projection. These extensions raise the package minor version to 1.6.
   Rebuild consumers of the changed header templates together.
 - Improve mixed operator discovery and evaluate domain chains through 255
   calls in one expression. Some previously rejected operands now infer sender

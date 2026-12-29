@@ -294,6 +294,15 @@ struct serial_receiver {
     state->retained.reset();
     if constexpr (std::constructible_from<typename Errors::storage, E>) {
       execution::set_error(std::move(state->receiver), std::forward<E>(e));
+    } else if constexpr (consumption_owner<std::decay_t<E>> &&
+                         std::is_nothrow_constructible_v<std::decay_t<E>, E> &&
+                         std::constructible_from<
+                             typename Errors::storage,
+                             consumption_error<std::decay_t<E>>>) {
+      execution::set_error(
+          std::move(state->receiver),
+          consumption_error<std::decay_t<E>>{
+              consumption_phase::process, std::forward<E>(e), {}});
     } else {
       auto phase = consumption_phase::process;
 
@@ -314,6 +323,20 @@ struct serial_receiver {
     }
   }
 };
+// Producers can declare non-indexed terminal errors separately from
+// failures of an item sender or of the downstream ACK.
+template <class C, class E, class = void> struct direct_errors {
+  using type = types<>;
+};
+template <class C, class E>
+struct direct_errors<
+    C, E, std::void_t<typename C::template terminal_signatures_for<E>>> {
+  using type = gather_t<set_error_t, std::decay_t,
+                        typename C::template terminal_signatures_for<E>>;
+};
+template <class S, class F, class E>
+struct direct_errors<mapped_sequence<S, F>, E> : direct_errors<S, E> {};
+
 template <class S, class E, class = void> struct sequence_errors {
   using type = types<>;
 };
@@ -336,6 +359,13 @@ template <class S, class List>
 using ack_errors =
     std::conditional_t<nested_ack<S>, rebind_t<inner_errors, List>, List>;
 
+template <class S, class E, class List> struct sequence_ack_errors {
+  using type = ack_errors<S, List>;
+};
+template <class S, class F, class E, class List>
+struct sequence_ack_errors<mapped_sequence<S, F>, E, List>
+    : sequence_ack_errors<S, E, List> {};
+
 template <class S, class P, class E, class Items = item_types_of_t<S, E>>
 struct serial_errors;
 template <class S, class P, class E, class... I>
@@ -347,11 +377,13 @@ struct serial_errors<S, P, E, item_types<I...>> {
   using type = rebind_t<
       consumption_errors,
       typename concatenate<
-          types<std::exception_ptr>, typename sequence_errors<S, E>::type,
-          ack_errors<S, gather_t<set_error_t, std::decay_t,
-                                 completion_signatures_of_t<
-                                     acknowledgement_t<I, probe>,
-                                     ack_env>>>...>::type>;
+          types<std::exception_ptr>, typename direct_errors<S, E>::type,
+          typename sequence_errors<S, E>::type,
+          typename sequence_ack_errors<
+              S, E,
+              gather_t<set_error_t, std::decay_t,
+                       completion_signatures_of_t<acknowledgement_t<I, probe>,
+                                                  ack_env>>>::type...>::type>;
 };
 template <class S, class P, class E>
 using serial_errors_t = typename serial_errors<S, P, E>::type;

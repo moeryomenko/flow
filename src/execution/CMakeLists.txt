@@ -145,6 +145,7 @@ target_sources(flow-execution
       "${PROJECT_SOURCE_DIR}/include/flow/detail/execution/sequence-composition.hpp"
       "${PROJECT_SOURCE_DIR}/include/flow/detail/execution/sequence-erasure.hpp"
       "${PROJECT_SOURCE_DIR}/include/flow/detail/execution/sequence-algorithms.hpp"
+      "${PROJECT_SOURCE_DIR}/include/flow/detail/execution/sequence-flatten.hpp"
       "${PROJECT_SOURCE_DIR}/include/flow/detail/execution/sequence-batches.hpp"
       "${PROJECT_SOURCE_DIR}/include/flow/detail/execution/await-transform-discovery.hpp"
       "${PROJECT_SOURCE_DIR}/include/flow/detail/execution/semaphore.hpp"

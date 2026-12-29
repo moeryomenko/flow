@@ -222,6 +222,10 @@ template <class Item, class R> struct offer_item {
 template <class Item, class Next, class R>
 using pull_work = consumption_sender<Item, Next, offer_item<Item, R>>;
 
+template <class R> struct pull_credits {
+  static constexpr std::size_t count(const R &) noexcept { return 1; }
+};
+
 template <class Item, class Next, class R> struct subscription {
   using operation_state_concept = operation_state_tag;
   R target;
@@ -230,7 +234,8 @@ template <class Item, class Next, class R> struct subscription {
       : target(std::move(r)),
         inner(execution::connect(
             execution::bounded_consume<Item>(std::move(next),
-                                             offer_item<Item, R>{&target}, 1),
+                                             offer_item<Item, R>{&target},
+                                             pull_credits<R>::count(target)),
             sequence_terminal<R>{&target})) {}
   subscription(subscription &&) = delete;
   void start() & noexcept { execution::start(inner); }

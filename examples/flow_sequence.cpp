@@ -7,6 +7,7 @@
 #include <stop_token>
 #include <thread>
 #include <utility>
+#include <vector>
 
 namespace {
 namespace ex = flow::execution;
@@ -106,4 +107,19 @@ bool run(bool cancel) {
 }
 } // namespace
 
-int main() { return run(false) && run(true) ? 0 : 1; }
+int main() {
+  auto nested = ex::iterate(std::vector{1, 2, 3}) | ex::flat_map([](int v) {
+                  return ex::sequence_one(ex::just(v * 10));
+                });
+
+  int sum{};
+  auto result = ex::sync_wait(ex::bounded_consume(
+      std::move(nested),
+      [&](int &value, std::size_t) {
+        sum += value;
+        return ex::just();
+      },
+      1));
+
+  return result && sum == 60 && run(false) && run(true) ? 0 : 1;
+}

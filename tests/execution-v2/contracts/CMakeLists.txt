@@ -26,7 +26,7 @@ if(CMAKE_CURRENT_SOURCE_DIR STREQUAL CMAKE_SOURCE_DIR)
   foreach(name IN ITEMS consumption_limits consumption_layout consumption_storage
       admit_on admit_with sequence_sender sequence_sender_tag set_next subscribe sequence_one
       from_next iterate transform_each promise_without_await_transform
-      any_sequence_of merge_limits merge merge_each sequence_env rate_quota
+      any_sequence_of merge_limits merge merge_each flat_map sequence_env rate_quota
       item_types sequence_traits item_types_of_t get_item_types sequence_sender_in
       sequence_receiver_of sequence_sender_to adapt_each empty_sequence ignore_all_values
       async_commit bounded_transform bounded_reduce bounded_merge bounded_merge_each
@@ -94,7 +94,7 @@ check_literal(5 "constraint|no matching|no viable")
 foreach(case IN ITEMS routes semaphore handoff bounded bounded-retirement bounded-environment
     await-discovery sequence-senders consumption-limits window
     parity-commit parity-bridge parity-merge parity-ranges
-    p0-scheduler)
+    flatten flatten-ack flatten-compose p0-scheduler)
   set(target "flow-contract-${case}")
   add_executable("${target}" "${case}.cpp")
   target_link_libraries("${target}" PRIVATE flow::execution flow::extensions flow::memory)

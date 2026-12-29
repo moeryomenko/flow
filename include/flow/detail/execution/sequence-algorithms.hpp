@@ -297,12 +297,18 @@ template <class E, class... I> struct selected_errors<E, item_types<I...>> {
 };
 template <class S, class P, bool Until>
 inline constexpr bool nested_ack<selection<S, P, Until>> = nested_ack<S>;
+template <class S, class P, bool Until, class E, class List>
+struct sequence_ack_errors<selection<S, P, Until>, E, List>
+    : sequence_ack_errors<S, E, List> {};
+template <class S, class P, bool Until, class E>
+struct direct_errors<selection<S, P, Until>, E> : direct_errors<S, E> {};
 template <class S, class P, bool Until, class E>
 struct sequence_errors<selection<S, P, Until>, E> {
   using type = typename concatenate<
       typename sequence_errors<S, E>::type,
-      ack_errors<S, typename selected_errors<E, item_types_of_t<S, E>>::type>>::
-      type;
+      typename sequence_ack_errors<
+          S, E, typename selected_errors<E, item_types_of_t<S, E>>::type>::
+          type>::type;
 };
 } // namespace detail
 

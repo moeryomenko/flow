@@ -405,9 +405,74 @@ are visible to the erased producer. Omitting the allocator selects standard
 allocation inside that producer. Include all properties the producer
 depends on. A copied allocator still borrows its resource.
 
-`merge_each(outer, k)` and `merge(vector, k)` accept lowerable pull
-sources. They are lazy and use one global offer credit through ACK
-retirement. The default k is one. The bounded overloads taking
+### Flattening through subscribe
+
+`merge_each(outer, k)` and `outer | merge_each(k)` expect each successful
+outer item to supply one sequence. `merge(vector, k)` consumes a vector of
+children. `flat_map(source, factory, k)` and `source | flat_map(factory, k)`
+pass the successful values of each item to a factory returning a sequence.
+The factory may take zero or several arguments. All forms default to one
+child and reject a zero bound before reading. Each result is itself a
+sequence. Discovery takes the unique union of child item senders.
+
+```cpp
+namespace ex = flow::execution;
+auto stream = ex::iterate(std::vector{1, 2, 3})
+            | ex::flat_map([](int v) {
+                return ex::sequence_one(ex::just(10 * v));
+              })
+            | ex::take(2);
+auto work = ex::ignore_all_values(std::move(stream));
+```
+
+The general path subscribes to the outer source. Starting its ACK queues
+the offered sender for a child credit. A grant admits one item. Its
+successful completion subscribes to the child. A separate FIFO semaphore
+admits one call to downstream `set_next` and holds that credit through ACK
+retirement. The child forwards the leaf sender without starting it.
+Releasing a credit transfers it directly to the oldest waiter. No user
+code runs under the semaphore lock. Synchronous grants to queued waiters
+use an iterative dispatch loop.
+
+A direct pull outer can have k children active even if they only support
+subscription. Each child can be waiting for its own next item. A pull source in
+`flat_map` can also fill k child slots. A pending downstream ACK delays
+admission to the factory until the receiver returns its offer credit.
+A source issuing one offer at a time retains that limit.
+The outer ACK returns after its child's terminal and registered holds.
+A custom producer owns outstanding offers, must drain all started ACKs
+before its unique terminal and must propagate errors ahead of stop.
+A producer that can issue concurrent offers must synchronize its own
+bookkeeping. Its callbacks and factory invocations can overlap. Use a
+thread-safe factory in this case. No total order across children is
+promised. The child count does not bound bytes or storage already held by
+a push producer.
+
+The subscription owns the receiver at a stable address. The mapper is
+shared by dependent item senders and may be move-only. Its shared
+allocation occurs when constructing the adaptor result. Subscription and
+operation storage use the receiver allocator when available. Setup can
+throw. After start, exceptions during item connection, mapping, child
+subscription or offer setup reach the error channel. An internal stop
+source links outstanding work to parent cancellation. Stop or failure
+requests cancellation before returning credit. A grant checks stop before
+starting its work. The upstream driver selects the first published error,
+drains outstanding ACKs and then delivers a single terminal. The operation
+can be destroyed on terminal entry. Exact-environment children that
+cannot accept an overlay retain their original environment and can delay
+drain if their own work ignores cancellation.
+
+Each indexed driver adds its own error index. A custom source with
+additional direct errors can declare `terminal_signatures_for<E>` as
+completion signatures containing those error types. Serial consumers report
+a direct outer error with an empty index. Use owned, nonthrowing
+movable causes. Undeclared causes outside the known channels travel as
+`std::exception_ptr`. The general path provides a count bound. For logical
+bytes and commit policies use the corresponding bounded pull algorithms.
+
+When both levels are lowerable pulls, `merge_each` and `merge` retain the
+specialized pull implementation. They use one global offer credit through ACK
+retirement. The bounded overloads taking
 `merge_limits{k, l, bytes, reservation}` keep at most k children,
 one pending item per child and at most l globally. A fixed positive
 reservation limits the global count further to floor(bytes/reservation).
