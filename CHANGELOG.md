@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Fix receiver environment access when connecting `continues_on` around
+  nested `write_env` and `let_error` senders.
+
 - Add [subscription-based flattening](docs/api/bounded-consume.md#flattening-through-subscribe),
   `flat_map`, the `merge_each` pipe closure and explicit `sequence_env`
   query projection. These extensions raise the package minor version to 1.6.

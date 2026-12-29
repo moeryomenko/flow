@@ -276,7 +276,10 @@ template <class R, class Packet, class Effects> struct transfer_delivery {
   }
 };
 
-template <class R, class Sch, class Child> class transfer_operation {
+template <class R, class Sch, class Child>
+class transfer_operation : private let_receiver_storage<R> {
+  // get_env may be instantiated before transfer_operation is complete.
+  template <class, class, class> friend struct let_predecessor_receiver;
   using E = env_of_t<R>;
   using Schedule = decltype(schedule(std::declval<Sch &>()));
   using Sigs = completion_signatures_of_t<Child, forwarded_environment<E>>;
@@ -284,7 +287,7 @@ template <class R, class Sch, class Child> class transfer_operation {
   using Effects = transfer_effects<
       Sigs, completion_signatures_of_t<Schedule, forwarded_environment<E>>>;
   using Delivery = transfer_delivery<R, Packets, Effects>;
-  using Predecessor = predecessor_receiver<transfer_operation, E>;
+  using Predecessor = let_predecessor_receiver<transfer_operation, R, E>;
 
 public:
   using operation_state_concept = operation_state_tag;
@@ -301,15 +304,15 @@ public:
                              noexcept(
                                  execution::connect(std::forward<Child>(source),
                                                     Predecessor{nullptr})))
-      : receiver_(std::forward<Receiver>(receiver)),
+      : let_receiver_storage<R>(std::forward<Receiver>(receiver)),
         delivery_(make_delivery(Sch(std::forward<Scheduler>(scheduler)),
-                                Delivery{&receiver_, &packet_})),
+                                Delivery{&this->value, &packet_})),
         predecessor_(execution::connect(std::forward<Child>(source),
                                         Predecessor{this})) {}
 
   transfer_operation(transfer_operation &&) = delete;
 
-  constexpr const R &receiver() const noexcept { return receiver_; }
+  constexpr const R &receiver() const noexcept { return this->value; }
 
   constexpr void start() & noexcept { execution::start(predecessor_); }
 
@@ -338,7 +341,6 @@ private:
     return execution::connect(schedule(scheduler), std::move(receiver));
   }
 
-  [[no_unique_address]] R receiver_;
   Packets packet_;
   connect_result_t<Schedule, Delivery> delivery_;
   connect_result_t<Child, Predecessor> predecessor_;
