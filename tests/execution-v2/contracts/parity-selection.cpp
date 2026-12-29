@@ -77,6 +77,91 @@ bool erased_drain() {
          drain(erased(ex::sequence_one(ex::just(1)))) &&
          drain(erased(ex::sequence_one(ex::just(1, 2))));
 }
+struct throwing_range {
+  struct cursor {
+    using value_type = int;
+    using difference_type = std::ptrdiff_t;
+    int mode, value;
+    const int &operator*() const {
+      if (mode == 3)
+        throw 3;
+
+      return value;
+    }
+    cursor &operator++() {
+      if (mode == 4)
+        throw 4;
+
+      ++value;
+
+      return *this;
+    }
+    cursor operator++(int) {
+      auto old = *this;
+      ++*this;
+
+      return old;
+    }
+    bool operator==(const cursor &) const = default;
+    bool operator==(std::default_sentinel_t) const { return value == 1; }
+  };
+  int mode;
+  cursor begin() {
+    if (mode == 1)
+      throw 1;
+
+    return {mode, 0};
+  }
+  std::default_sentinel_t end() {
+    if (mode == 2)
+      throw 2;
+
+    return {};
+  }
+};
+struct throwing_offer : terminal {
+  auto set_next(auto) {
+    throw 5;
+    return ex::just();
+  }
+  void set_error(ex::consumption_error<std::exception_ptr> e) && noexcept {
+    try {
+      std::rethrow_exception(e.cause);
+    } catch (int n) {
+      *status = n;
+    }
+  }
+};
+bool exceptions() {
+  for (int i = 1; i <= 5; ++i) {
+    int result{};
+    auto op = ex::subscribe(ex::iterate(throwing_range{i}),
+                            throwing_offer{{&result}});
+    ex::start(op);
+
+    if (result != i)
+      return false;
+  }
+
+  return true;
+}
+bool predicate_stop() {
+  int result{};
+
+  std::stop_source stop;
+
+  std::vector<int> seen;
+
+  auto seq = ex::filter_each(ex::sequence_one(ex::just(7)), [&](int) {
+    stop.request_stop();
+    return true;
+  });
+  auto op = ex::subscribe(std::move(seq),
+                          collect{{&result, stop.get_token()}, &seen});
+  ex::start(op);
+
+  return result == -2 && seen.empty();
+}
 auto count(int &i, int n) {
   return ex::from_next<int>([&i, n] {
     if (i == n)
@@ -108,8 +193,8 @@ int main(int argc, char **argv) {
     auto s =
         count(i, 1000002) | ex::filter_each([](int v) { return v > 1000000; });
 
-    return !(filtered_error() && check(std::move(s), {1000001, 1000002}) &&
-             i == 1000002);
+    return !(predicate_stop() && filtered_error() &&
+             check(std::move(s), {1000001, 1000002}) && i == 1000002);
   }
   if (id == "P1-06") {
     if (!check(count(i, 9) | ex::take(0), {}) || i)
@@ -147,7 +232,7 @@ int main(int argc, char **argv) {
     std::forward_list<std::unique_ptr<int>> owners;
     owners.push_front(std::make_unique<int>(5));
 
-    return !(check(std::move(seq), {9, 2}) &&
+    return !(exceptions() && check(std::move(seq), {9, 2}) &&
              drain(ex::iterate(std::move(owners))));
   }
   if (id == "P1-13") {
