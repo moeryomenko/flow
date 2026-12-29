@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Add explicit `sequence_env` query projection for erased sequences.
+  This extension raises the package minor version to 1.6.
+  Rebuild consumers of the changed header templates together.
 - Improve mixed operator discovery and evaluate domain chains through 255
   calls in one expression. Some previously rejected operands now infer sender
   signatures. See the [remaining limits](docs/api/execution-v2-inventory.md#installed-parity-audit)

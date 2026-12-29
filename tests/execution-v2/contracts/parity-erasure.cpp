@@ -30,6 +30,61 @@ struct receiver {
   void set_error(auto &&) && noexcept { *value = -1; }
   void set_stopped() && noexcept { *value = -2; }
 };
+struct key : ex::forwarding_query_t {};
+struct throwing_key : ex::forwarding_query_t {
+  throwing_key() noexcept = default;
+  throwing_key(const throwing_key &) noexcept = default;
+  throwing_key(throwing_key &&) { throw 29; }
+};
+struct key_environment {
+  int query(const throwing_key &) const noexcept { return 1; }
+};
+static_assert(
+    !std::constructible_from<ex::sequence_env<ex::prop<throwing_key, int>>,
+                             const key_environment &>);
+using projection =
+    ex::sequence_env<ex::prop<key, int>,
+                     ex::prop<ex::get_stop_token_t, std::stop_token>>;
+using projected =
+    ex::any_sequence_of<ex::item_types<item>, terminal, projection>;
+struct configured : receiver {
+  std::stop_token token;
+  auto get_env() const noexcept {
+    return ex::env{ex::prop{key{}, 37}, ex::prop{ex::get_stop_token, token},
+                   ex::prop{ex::get_scheduler, ex::inline_scheduler{}}};
+  }
+};
+static_assert(!ex::sequence_sender_to<projected, receiver>);
+static_assert(ex::sequence_sender_to<projected, configured>);
+static_assert(!std::invocable<ex::get_scheduler_t, projection>);
+struct reads_key {
+  using sequence_sender_concept = ex::sequence_sender_tag;
+  template <class> using item_types_for = ex::item_types<item>;
+  template <class R> auto subscribe(R r) && {
+    auto value = ex::get_env(r).query(key{});
+    return ex::subscribe(ex::sequence_one(ex::just(value)), std::move(r));
+  }
+};
+bool projected_queries() {
+  std::stop_source stop;
+
+  int result{};
+  auto run = [&] {
+    auto op = ex::subscribe(projected(reads_key{}),
+                            configured{{&result}, stop.get_token()});
+    ex::start(op);
+  };
+  run();
+
+  if (result != 38)
+    return false;
+
+  stop.request_stop();
+
+  run();
+
+  return result == -2;
+}
 struct fail : receiver {
   auto set_next(item) { return ex::just_error(47); }
   template <class T> void set_error(T e) && noexcept {
@@ -82,5 +137,5 @@ int main(int argc, char **argv) {
   auto error = ex::subscribe(erased(ex::sequence_one(ex::just(7))), fail{{&n}});
   ex::start(error);
 
-  return n != 47;
+  return n != 47 || !projected_queries();
 }

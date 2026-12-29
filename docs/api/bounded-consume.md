@@ -385,7 +385,7 @@ inline ACKs run on the calling thread until a sender transfers control.
 and is move-only. Supply `completion_signatures<set_value_t(),
 set_stopped_t(), set_error_t(consumption_error<T>)...>` in that order.
 Include each ACK error type. Setup also requires the exception_ptr
-error channel. The receiver environment must be exactly E (default
+error channel. The default contract requires the exact receiver environment E (default
 `env<>`). This keeps forwarding queries, the stop token and retirement
 context intact. Small nothrow-movable sources fit inline. Larger or
 over-aligned sources use allocate_shared with the optional constructor
@@ -393,6 +393,17 @@ allocator. Subscription and ACK operations use the receiver allocator
 and stay at stable addresses. Construction and setup can throw. The
 allocator resource must outlive all owners. Destroying an unstarted
 operation discards its work. A moved-from source cannot be subscribed.
+
+To advertise a fixed query list, use
+`sequence_env<prop<Query, Value>...>` as E. For example,
+`sequence_env<prop<get_stop_token_t, std::stop_token>>` copies the token
+from a receiver that can also supply other properties. Each tag must
+support default construction and the query and conversion to an owned
+value must be nonthrowing. Use distinct tags and nothrow-copyable values.
+A missing required property rejects subscription. Only the listed queries
+are visible to the erased producer. Omitting the allocator selects standard
+allocation inside that producer. Include all properties the producer
+depends on. A copied allocator still borrows its resource.
 
 `merge_each(outer, k)` and `merge(vector, k)` accept lowerable pull
 sources. They are lazy and use one global offer credit through ACK

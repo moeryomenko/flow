@@ -6,7 +6,31 @@
 #include <tuple>
 
 namespace flow::execution {
+// An explicit list of owned, nonthrowing query results. The copied
+// environment is independent of the lifetime of get_env's return value.
+template <class... Properties> class sequence_env;
+
+template <class... Q, class... V>
+  requires(detail::consumption_owner<V> && ...) &&
+          (std::is_nothrow_copy_constructible_v<V> && ...)
+class sequence_env<prop<Q, V>...> : public env<prop<Q, V>...> {
+public:
+  template <class E>
+    requires(std::is_nothrow_move_constructible_v<Q> && ...) &&
+            (std::is_nothrow_copy_constructible_v<Q> && ...) &&
+            (requires(const E &e) {
+              { V(e.query(Q{})) } noexcept;
+            } && ...)
+  explicit sequence_env(const E &e) noexcept
+      : env<prop<Q, V>...>(prop<Q, V>{Q{}, V(e.query(Q{}))}...) {}
+};
+
 namespace detail {
+template <class E, class Actual>
+inline constexpr bool erased_environment = std::same_as<E, Actual>;
+template <class... P, class Actual>
+inline constexpr bool erased_environment<sequence_env<P...>, Actual> =
+    std::is_nothrow_constructible_v<sequence_env<P...>, const Actual &>;
 
 struct erased_subscription {
   using operation_state_concept = operation_state_tag;
@@ -101,11 +125,13 @@ struct erased_terminal<E, types<Errors...>> {
   template <class T> using error_fn = void (*)(void *, T &&) noexcept;
   std::tuple<error_fn<Errors>...> failures;
 
-  template <receiver R>
-    requires(!std::same_as<R, erased_terminal>)
+  // Exclude copy/move candidates before receiver checks move construction.
+  template <class R>
+    requires(!std::same_as<std::remove_cvref_t<R>, erased_terminal>) &&
+                receiver<R>
   explicit erased_terminal(R &r) noexcept
       : object(&r), environment([](void *p) noexcept -> E {
-          return execution::get_env(*static_cast<R *>(p));
+          return E(execution::get_env(*static_cast<R *>(p)));
         }),
         success([](void *p) noexcept {
           execution::set_value(std::move(*static_cast<R *>(p)));
@@ -170,7 +196,7 @@ struct erased_offers<E, item_types<I...>, types<Errors...>>
   std::tuple<offer_fn<I>...> offers;
 
   template <class R>
-    requires(!std::same_as<R, erased_offers>)
+    requires(!std::same_as<std::remove_cvref_t<R>, erased_offers>)
   explicit erased_offers(R &r) : base(r), offers{&offer<R, I>...} {}
   template <class R, class Item> static ack offer(void *p, Item &&item) {
     auto &r = *static_cast<R *>(p);
@@ -215,7 +241,7 @@ class any_sequence_of<
 public:
   using sequence_sender_concept = sequence_sender_tag;
   template <class Env>
-    requires std::same_as<E, Env>
+    requires detail::erased_environment<E, Env>
   using item_types_for = item_types<I...>;
   template <class S, class Alloc = std::allocator<std::byte>>
     requires(!std::same_as<S, any_sequence_of>) &&
@@ -234,7 +260,7 @@ public:
       };
   }
   template <detail::sequence_receiver R>
-    requires std::same_as<env_of_t<R>, E> &&
+    requires detail::erased_environment<E, env_of_t<R>> &&
              detail::receiver_of<
                  R, completion_signatures<
                         set_error_t(consumption_error<std::exception_ptr>),
@@ -253,14 +279,15 @@ public:
   }
 };
 namespace detail {
-template <class... I, class... Causes, class E>
+template <class... I, class... Causes, class E, class Actual>
+  requires erased_environment<E, Actual>
 struct sequence_errors<
     any_sequence_of<
         item_types<I...>,
         completion_signatures<set_value_t(), set_stopped_t(),
                               set_error_t(consumption_error<Causes>)...>,
         E>,
-    E> {
+    Actual> {
   using type = types<Causes...>;
 };
 } // namespace detail
