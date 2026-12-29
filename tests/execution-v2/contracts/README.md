@@ -26,8 +26,7 @@ for sanitizer in none address,undefined thread; do
 done
 ```
 
-The manual workflow uses a qualified Linux runner with those tools and
-`FLOW_UT_INCLUDE` in its environment. Clang portable uses libstdc++.
+Run these commands on Linux. Clang portable uses libstdc++.
 Clang compatibility requires libc++ on both sides. The sanitizer runs
 instrument the producer and the consumer. A failed runtime launch provides
 no race or memory-safety verdict.
