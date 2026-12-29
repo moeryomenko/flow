@@ -562,6 +562,9 @@ alone leaves inheritance intact, including for synchronous `just`.
   stays on its input site. The callback can add an exception at that site.
   Domain-selected backends keep existing channel guarantees. The default
   loop cannot prove additional routes for a different backend.
+  Parallel and task bulk read the downstream environment through the
+  initialized receiver while connecting the child. They borrow the
+  receiver for the lifetime of the operation and do not cache its environment.
 - **Launch.** `starts_on` uses the launch resource for a proven inline
   child. An independently scheduled child supplies its own resource.
   A disjoint launch failure uses the first hop's own guarantee. The

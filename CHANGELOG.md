@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Fix Clang instantiation of parallel bulk operations during child
+  environment discovery. Rebuild consumers of the affected templates.
+
 - Fix [scheduler provenance in nested handlers](docs/api/execution-v2-inventory.md#scheduler-provenance-in-a-nested-let-sender)
   in Flow 1.7.3. Stop conversion, default bulk loops, launch and synchronous
   replacements preserve provable completion sites. Ambiguous completions,

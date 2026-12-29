@@ -341,25 +341,29 @@ template <class R, class Overlay> struct nested_let_receiver {
   }
 };
 
-template <class State, class E> struct predecessor_receiver {
+// Child connection can instantiate get_env while State is incomplete.
+// Only terminal delivery needs the enclosing operation.
+template <class State, class Base, class E> struct predecessor_receiver {
   using receiver_concept = receiver_tag;
 
-  State *state;
+  Base *base;
 
   constexpr forwarded_environment<E> get_env() const noexcept {
-    return {execution::get_env(state->receiver())};
+    return {execution::get_env(base->receiver())};
   }
 
   template <class... A> constexpr void set_value(A &&...args) && noexcept {
-    state->complete(execution::set_value, std::forward<A>(args)...);
+    static_cast<State *>(base)->complete(execution::set_value,
+                                         std::forward<A>(args)...);
   }
 
   template <class Error> constexpr void set_error(Error &&error) && noexcept {
-    state->complete(execution::set_error, std::forward<Error>(error));
+    static_cast<State *>(base)->complete(execution::set_error,
+                                         std::forward<Error>(error));
   }
 
   constexpr void set_stopped() && noexcept {
-    state->complete(execution::set_stopped);
+    static_cast<State *>(base)->complete(execution::set_stopped);
   }
 };
 

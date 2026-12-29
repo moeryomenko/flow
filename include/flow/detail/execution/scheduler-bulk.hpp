@@ -132,7 +132,8 @@ template <bulk_form Form, class R, class Data, class Child>
 class parallel_bulk_operation final : private parallel_bulk_receiver<R, Data> {
   using Base = parallel_bulk_receiver<R, Data>;
   using E = env_of_t<R>;
-  using Input = predecessor_receiver<parallel_bulk_operation, E>;
+  using Input = predecessor_receiver<parallel_bulk_operation, Base, E>;
+  friend Input;
   using Bulk = std::remove_cvref_t<decltype(std::declval<Data>().bulk)>;
   using Function = typename Bulk::function_type;
   using Shape = typename Bulk::shape_type;

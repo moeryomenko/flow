@@ -16,7 +16,8 @@ def required():
             "flow.execution.contract.packing-discovery",
             "flow.execution.contract.effect-routing",
             "flow.execution.contract.site-routing",
-            "flow.execution.contract.arrival-routing"}
+            "flow.execution.contract.arrival-routing",
+            "flow.execution.contract.bulk-input"}
 
 
 def validate(tests, results):
