@@ -1,14 +1,12 @@
 # Installed domain expression tests
 
-The manual workflow in `.github/workflows/flow-domain-installed.yml` takes
-the evaluator diff from the checked-out candidate relative to Flow
-`3f84ecd0460e8e01f2c964262f6215706f34420f`. It applies that one header
-change in a fresh detached worktree. The standalone tests live in the
-candidate checkout. The producer uses neither the checkout's headers nor
-the old generated helper. The consumer links the relocated installation's
+Apply only the candidate's evaluator header diff to a fresh detached
+worktree at Flow `3f84ecd0460e8e01f2c964262f6215706f34420f`. The local
+test driver builds Flow from that worktree and runs the standalone tests
+from the candidate checkout against the relocated installation's
 `flow::execution` target.
 
-Use a Linux runner with CMake 4.4+, Python 3.9+, Ninja, Git, the qualified
+Use a Linux host with CMake 4.4+, Python 3.9+, Ninja, Git, the qualified
 GCC and Clang toolchains, their sanitizer runtimes and both standard
 libraries. Set `FLOW_UT_INCLUDE` to the verified Boost.UT include directory
 used by the repository's tests. The lab comes from the supplied
@@ -84,11 +82,10 @@ expression equivalence.
 
 ## Portable literal comparisons
 
-The separate `flow-domain-oracles.yml` workflow runs the
-[shared Boost.UT cases](shared-oracles/) against the installed package.
-Its 16 configurations cover GCC and Clang, C++23 and C++26, and the same
-four sanitizer settings. To run a cell, use the command above with
-`--oracles`, the portable profile and fresh build and results directories.
+To run the [shared Boost.UT cases](shared-oracles/) against the installed
+package, add `--oracles` to the command above and use the portable profile.
+Use fresh build and results directories for each of the 16 combinations
+of GCC and Clang, C++23 and C++26, and the four sanitizer settings.
 
 Each of the 13 cases runs once as a literal control and once against the
 public API. The actual probe also evaluates the literal expression with
