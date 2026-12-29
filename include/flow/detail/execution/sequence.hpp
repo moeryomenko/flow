@@ -23,17 +23,10 @@ concept sequence_sender =
     std::move_constructible<std::remove_cvref_t<S>>;
 
 namespace detail {
-template <class... S>
-consteval bool acknowledgement_channels(completion_signatures<S...>) {
-  return sizeof...(S) != 0 &&
-         ((std::same_as<S, set_value_t()> || consumption_channel<S>::value) &&
-          ...);
-}
-
 template <class A, class R>
 concept acknowledgement =
     sender_in<A, consumption_env<env_of_t<R>>> &&
-    (acknowledgement_channels(
+    (void_child_channels(
         completion_signatures_of_t<A, consumption_env<env_of_t<R>>>{}));
 
 template <class R>
@@ -256,6 +249,17 @@ template <class Item, class Next> struct pull_sequence {
   }
 };
 
+template <class F> struct value_map {
+  F fn;
+  template <sender S>
+    requires requires(S &&s, F &f) {
+      execution::then(std::forward<S>(s), F(f));
+    }
+  auto operator()(S &&s) {
+    return execution::then(std::forward<S>(s), F(fn));
+  }
+};
+
 template <class R, class F> struct mapped_receiver {
   using receiver_concept = receiver_tag;
   R destination;
@@ -265,11 +269,11 @@ template <class R, class F> struct mapped_receiver {
   }
   template <sender S>
     requires requires(R &r, S &&s, F &f) {
-      execution::set_next(r, execution::then(std::forward<S>(s), F(f)));
+      execution::set_next(r, std::invoke(f, std::forward<S>(s)));
     }
   decltype(auto) set_next(S &&s) {
-    return execution::set_next(
-        destination, execution::then(std::forward<S>(s), F(function)));
+    return execution::set_next(destination,
+                               std::invoke(function, std::forward<S>(s)));
   }
   void set_value() && noexcept { execution::set_value(std::move(destination)); }
   template <class E>
@@ -318,7 +322,8 @@ auto iterate(std::vector<Item> items) {
 template <sequence_sender S, std::copy_constructible F>
   requires std::is_nothrow_move_constructible_v<F>
 auto transform_each(S source, F f) {
-  return detail::mapped_sequence<S, F>{std::move(source), std::move(f)};
+  return detail::mapped_sequence<S, detail::value_map<F>>{std::move(source),
+                                                          {std::move(f)}};
 }
 
 // Only sources exposing a pull factory can safely grant parallel credits.

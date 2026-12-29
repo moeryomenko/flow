@@ -2,7 +2,12 @@
 
 ## Unreleased
 
-- Order nested admission and retain slots through asynchronous commit.
+- Prototype [sequence metadata, bounded composition and asynchronous
+  commit](docs/api/bounded-consume.md#experimental-composition). Pull ACKs
+  may be error-only or stopped-only. The commit error phases are additive.
+  Add nested quotas. Existing overloads remain available.
+  See the [installed audit](docs/api/execution-v2-inventory.md#installed-parity-audit)
+  for the portable discovery and domain lifetime limitations.
 
 - Add [sequence subscriptions](docs/api/bounded-consume.md#sequence-senders),
   weighted reservations, ordered commit, caller-backed slots, scheduler

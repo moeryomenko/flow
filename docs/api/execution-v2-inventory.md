@@ -415,3 +415,54 @@ allocation, caller storage and envelope lifetime](handoff.md).
 The extension header is a project binding outside the C++26 synopsis.
 The native machinery also remains available to C++23 regression fixtures.
 The legacy names in the historical API notes are not migration targets.
+
+## Installed parity audit
+
+The original Partial rows retain their historical numbers. The following
+installed tests give each row a reproducible entry point. Run CTest in
+the external contracts consumer with `-R '^flow[.]parity[.]EX-'`.
+A passing case covers the stated observation. It does not settle a
+language limitation or an unresolved wording issue in the row above.
+
+| ID | Installed consumer observation |
+| --- | --- |
+| EX-028 | Scheduler allocator identity, failure and cancellation in task-scheduler-allocator |
+| EX-036 | Value scheduler on a scheduled run-loop sender |
+| EX-037 | Inline sender completion domain and dispatch |
+| EX-039 | Indeterminate domain forwarding to default transform |
+| EX-047 | Valid, empty, dependent and malformed sender metadata |
+| EX-048 | Void tuple, empty alternatives, typed error and stopped |
+| EX-050 | Consumer transform signatures, elision, unwind and lifetime. Also require P0-03 and external long traces |
+| EX-052 | Environment-dependent cvref results and invalid customization |
+| EX-053 | Exact receiver environment, noexcept, rejected receiver and lazy start |
+| EX-069 | Nested let_value over an owned move-only argument |
+| EX-070 | Typed let_error recovery |
+| EX-071 | let_stopped recovery to a value |
+| EX-075 | Ordered values, rejection of zero senders and multiple alternatives |
+| EX-076 | Independent ordered variant choices |
+| EX-081 | Discarded and observed spawn_future children followed by join |
+| EX-082 | Value, stopped and thrown error through sync_wait |
+| EX-083 | Both alternative result types through sync_wait_with_variant |
+| EX-085 | Constant empty set, relay and invalid signatures |
+| EX-088 | Queued FIFO delivery through finish and drain |
+| EX-089 | Coroutine scenarios 0, 1, 2 and 8. Mixed operators also require P0-01 |
+| EX-093 | Coroutine scenarios 4 and 5 for erased scheduling and bulk |
+| EX-094 | Task ownership, stop, allocation, failure and unwind scenarios |
+| EX-097 | Scope close race, associations, joiners and reentrant callbacks |
+| EX-098 | Parallel partitions, exceptions and borrowed identity |
+| EX-101 | Installed hosted pool, completion queries and nested waits |
+| EX-102 | Managed submission, identities, typed errors and shutdown. Requires the optional execution_runtime component |
+
+The audit uses N5050 [expr.await](https://timsong-cpp.github.io/cppwp/n5050/expr.await),
+[exec.awaitable](https://timsong-cpp.github.io/cppwp/n5050/exec.awaitable)
+and [exec.snd.transform](https://timsong-cpp.github.io/cppwp/n5050/exec.snd.transform)
+with the issue dispositions above. The native oracle compares a real
+coroutine with discovery. In parity-await.cpp the empty final type and
+the final type with a private declaration both reject a direct call
+probe. Identity fallback is valid only for the former. The existing
+opt-in remains available. The long transform test compares move counts
+and live reference-bound arguments, including throwing moves. These
+controls report discrepancies as ordinary failing tests.
+
+Sequence metadata, ACK retirement and bounded resource policies are Flow
+extensions. They do not form part of the standard execution audit.

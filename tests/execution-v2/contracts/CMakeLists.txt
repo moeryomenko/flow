@@ -26,6 +26,8 @@ if(CMAKE_CURRENT_SOURCE_DIR STREQUAL CMAKE_SOURCE_DIR)
   foreach(name IN ITEMS consumption_limits consumption_layout consumption_storage
       admit_on admit_with sequence_sender sequence_sender_tag set_next subscribe sequence_one
       from_next iterate transform_each promise_without_await_transform
+      item_types sequence_traits item_types_of_t get_item_types sequence_sender_in
+      sequence_receiver_of sequence_sender_to adapt_each empty_sequence ignore_all_values
       async_commit
       bounded_consume async_semaphore async_acquire async_semaphore::permit deliver_on_preserving)
     string(FIND "${facilities}" "\"${name}\"" index)
@@ -88,7 +90,7 @@ check_literal(5 "constraint|no matching|no viable")
 
 foreach(case IN ITEMS routes semaphore handoff bounded bounded-retirement bounded-environment
     await-discovery sequence-senders consumption-limits window
-    parity-commit)
+    parity-commit parity-bridge)
   set(target "flow-contract-${case}")
   add_executable("${target}" "${case}.cpp")
   target_link_libraries("${target}" PRIVATE flow::execution flow::extensions flow::memory)
@@ -135,4 +137,41 @@ function(flow_parity_contract group)
   endforeach()
 endfunction()
 
+flow_parity_contract(protocol P0-04 P1-01 P1-02 P1-03)
 flow_parity_contract(admission P0-05 P0-06 P2-08)
+
+# Run the same resource fixtures against the imported targets. Each binary
+# exercises a different contract, including the original compile-time guards.
+if(CMAKE_CURRENT_SOURCE_DIR STREQUAL CMAKE_SOURCE_DIR)
+  function(flow_parity_fixture id source)
+    set(target "flow-parity-${id}")
+    add_executable("${target}" "../${source}.cpp")
+    target_link_libraries("${target}" PRIVATE flow::execution ${ARGN})
+    target_include_directories("${target}" SYSTEM PRIVATE "${BOOST_UT_INCLUDE_DIR}")
+    set_target_properties("${target}" PROPERTIES
+      CXX_STANDARD ${execution_test_standard} CXX_STANDARD_REQUIRED ON
+      CXX_EXTENSIONS OFF CXX_SCAN_FOR_MODULES OFF COMPILE_WARNING_AS_ERROR ON)
+    add_test(NAME "flow.parity.${id}" COMMAND "${target}")
+    set_tests_properties("flow.parity.${id}" PROPERTIES LABELS integration TIMEOUT 120)
+  endfunction()
+
+  flow_parity_fixture(EX-028 task-scheduler-allocator)
+  flow_parity_fixture(EX-050 consumer/domain-transform)
+  flow_parity_fixture(EX-097 scope)
+  flow_parity_fixture(EX-098 parallel)
+  flow_parity_fixture(EX-101 consumer/hosted-pool flow::execution_hosted)
+  flow_parity_contract(tasks EX-089 EX-093 EX-094)
+  target_sources(flow-parity-tasks PRIVATE ../coroutine.cpp ../coroutine-observer.cpp ../coroutine-unwind.cpp)
+  flow_parity_contract(execution P0-07 EX-036 EX-037 EX-039 EX-047 EX-048 EX-052 EX-053
+    EX-069 EX-070 EX-071 EX-075 EX-076 EX-081 EX-082 EX-083 EX-085 EX-088)
+endif()
+
+if(CMAKE_CURRENT_SOURCE_DIR STREQUAL CMAKE_SOURCE_DIR)
+  flow_parity_contract(await P0-01 P0-02)
+  flow_parity_fixture(P0-03 domain-expressions/tests/public-calls35)
+  if(TARGET flow::execution_runtime)
+    flow_parity_fixture(EX-102 ../../examples/managed flow::execution_runtime)
+  endif()
+endif()
+
+flow_parity_contract(consume P1-12)

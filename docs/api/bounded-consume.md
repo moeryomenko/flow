@@ -229,8 +229,7 @@ For each item, `set_next_t` calls `set_next(receiver, item_sender)` on an
 lvalue receiver via its member. Return a lazy acknowledgement sender.
 Use `then`, `let_value` or a scheduler transition to process the item,
 or return `just()` to discard it. Success must be `set_value()`.
-A single always-failing or stopped item can omit success entirely.
-The pull path requires a void success alternative. Errors obey the
+Both paths accept a nonempty acknowledgement set containing only errors or stop. Errors obey the
 ownership rules above. The built-in sources check signatures and connect
 in the same forwarding environment. They propagate parent cancellation
 through an internal stop token and preserve forwarding queries such as
@@ -258,8 +257,8 @@ Synchronize external state across notifying threads.
   receiver that stores it. Each offer lazily applies `then` with a fresh copy. A skipped
   sender never invokes the function.
 * `bounded_consume(source, process, options...)` accepts the pull sources
-  returned by `from_next` and `iterate`. Arbitrary push sources implement
-  their own subscription and cannot acquire multiple credits this way.
+  returned by `from_next` and `iterate`. Mapped pull sources can preserve credits. Other sources use the
+  single-credit adapter described below.
 
 ## Await discovery
 
@@ -275,6 +274,31 @@ state shared between concurrent operations. Construction, allocation and
 connect can throw. The existing pull, process, cancellation, and retirement
 rules apply unless specified below.
 
+* item_types lists possible item senders. Use item_types_of_t<S,E> or
+  get_item_types.operator()<S,E>() for compile-time discovery. A custom
+  source can define item_types_for<E> or specialize sequence_traits.
+  sequence_sender_in checks these items in the forwarded child environment.
+  sequence_receiver_of checks the offers. sequence_sender_to additionally
+  requires subscribe. These experimental queries do not promise full
+  substitution safety for arbitrary ill-formed adaptor bodies.
+* adapt_each receives the item sender. It may add asynchronous stages.
+  transform_each keeps its value mapping interface. A chain of eligible
+  synchronous maps lowers into the pull before process, preserving slot
+  and quota limits. Mapping failures are then pull failures. The map can
+  execute at pull completion. The mapped value must fit its reservation.
+* bounded_consume(sequence, process, count) otherwise subscribes with a
+  single credit. A serial source must respect ACK retirement. The process
+  receives the owned values as lvalues followed by the index, including
+  the index alone for void items. The tuple uses the receiver allocator
+  and lives until the next offer or terminal. ACK errors retain their
+  declared types. Unknown source errors are wrapped in exception_ptr. A push source reports no pull starts.
+  This path rejects unsupported options instead of ignoring them.
+* empty_sequence<T>() is typed. empty_sequence() has no offers, needs no
+  set_next and reports an earlier stop. ignore_all_values drains all
+  item arities to a void sender. iterate retains the vector overload.
+  Other forward ranges follow views::all ownership. Keep lvalues and
+  borrowed backing alive through retirement. Rvalue owners permit
+  moving a noncopyable element. Proxy references are excluded.
 * async_commit(factory) replaces the synchronous commit callback. It must
   return a sender with void success, error or stop. One commit may run at
   a time. A slot retains bytes and permits through commit retirement.
@@ -298,3 +322,39 @@ or descending acquisitions, even across a scheduling step. The slot
 releases them in reverse order. A callback must not wait on a resource
 already held by its own slot. Hidden acquisitions inside user code cannot
 be inspected by this check.
+
+
+### Sequence subscriptions and selection
+
+`ignore_all_values(source)` subscribes once in the exact receiver
+environment. It starts each offered sender and discards all values
+without keeping a value tuple. Its success channel is void. Errors and
+stops follow the subscription, including typed indexed ACK errors.
+It uses one serial credit, with no background thread or blocking wait.
+
+Item metadata is a type-only query. An explicit `sequence_traits<S,E>`
+specialization overrides the source's `item_types_for<E>`. Duplicate
+alternatives collapse in first occurrence order. The receiver probe
+checks subscription usability and item signatures in the forwarded
+environment. The actual receiver must also accept the terminal channels
+and connect every ACK. A custom source must constrain its own templates
+so that invalid calls fail substitution.
+
+Use `source | adapt_each(fn)` to change the item sender or
+`source | transform_each(fn)` to map values. The first stores one
+possibly move-only function per subscription and invokes it on each
+offer. The second copies its function per item. These rules also apply
+to the two-argument forms. Use sender adaptors inside the function to
+select schedulers and environment. None of these adaptors creates a
+thread. Share mutable state only with external synchronization.
+
+For chains of `adapt_each` over a lowerable pull sequence, the count or
+`consumption_limits` overload of `bounded_consume` runs the adapted
+sender inside the admitted process slot. The original factory,
+reservation and permit remain attached to that slot. Materialized
+results use the forwarded allocator and retire with the slot.
+Concurrent completions can invoke the downstream process concurrently.
+Serial push producers must await the previous ACK and its retirement.
+Their own allocations before offering an item are outside the bound.
+Use the count overload for these producers. A policy requiring
+pre-admission cannot be satisfied by an arbitrary external push.
