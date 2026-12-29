@@ -1,4 +1,4 @@
-name: Flow transfer and packing scheduler routing
+name: Flow transfer, packing and dynamic scheduler routing
 on:
   workflow_dispatch:
   push:

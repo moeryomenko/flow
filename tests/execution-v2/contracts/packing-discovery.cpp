@@ -20,6 +20,15 @@ struct needs_start {
   }
 };
 
+struct token {};
+struct migrate : ex::default_domain {
+  template <class E>
+  static auto transform_sender(ex::start_t, decltype(ex::just(token{})),
+                               const E &e) {
+    return ex::continues_on(ex::just(7), ex::get_scheduler(e));
+  }
+};
+
 struct packet {
   packet() = default;
   packet(packet &&) noexcept = default;
@@ -49,6 +58,37 @@ constexpr bool accepts_start =
 } // namespace
 
 int main() {
+  "a start domain can turn just into a migrating replacement"_test = [] {
+    using query_env =
+        decltype(ex::env{ex::prop{ex::get_domain, migrate{}},
+                         ex::prop{ex::get_scheduler, std::declval<scheduler>()},
+                         std::declval<parent>()});
+    auto l = ex::let_value(ex::just(), [] { return ex::just(token{}); });
+    using observed = decltype(ex::let_value(l, needs_start{}));
+    using converted = decltype(ex::transform_sender(
+        ex::just(token{}), std::declval<const query_env &>()));
+    using expected =
+        decltype(ex::continues_on(ex::just(7), std::declval<scheduler>()));
+    static_assert(std::same_as<converted, expected>);
+    static_assert(ex::sender_in<decltype(l), query_env>);
+    static_assert(ex::sender_in<observed, parent>);
+    expect(!ex::sender_in<observed, query_env>);
+  };
+
+  "an explicit start repairs discovery after dynamic replacement"_test = [] {
+    ex::run_loop loop;
+    auto q = loop.get_scheduler();
+    auto l = ex::let_value(ex::just(),
+                           [q] { return ex::continues_on(ex::just(7), q); });
+    using observed = decltype(ex::let_value(l, needs_start{}));
+    auto local = ex::let_value(l, [q](int &v) {
+      return ex::write_env(needs_start{}(v),
+                           ex::prop{ex::get_start_scheduler, q});
+    });
+    static_assert(ex::sender_in<decltype(local), parent>);
+    expect(!ex::sender_in<observed, parent>);
+  };
+
   "exception_ptr from packing and passthrough has no single site"_test = [] {
     using variant = decltype(ex::into_variant(std::declval<split>()));
     using optional = decltype(ex::stopped_as_optional(std::declval<split>()));

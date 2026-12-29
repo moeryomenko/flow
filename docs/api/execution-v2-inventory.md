@@ -509,7 +509,8 @@ remain in effect. Reading a scheduler does not move work between threads.
 
 Flow uses the same decision for signature discovery, exception analysis,
 connection and delivery. A channel scheduler takes priority over an exact
-key. If both are missing, a known collision hides only the parent's
+key. If both are missing, a collision or a dynamic replacement with no
+proven site hides only the parent's
 `get_start_scheduler`. The query is absent in a `requires` expression.
 A nested sender requiring it then fails `sender_in`. A local `write_env`
 property can supply it explicitly. Completion domains, `get_scheduler`,
@@ -526,7 +527,7 @@ alone leaves inheritance intact, including for synchronous `just`.
   projections and earlier transformations until they resolve to one query
   on the same object. Equal scheduler types or equal runtime values cannot
   establish that proof. When usable sender categories disagree on the
-  input signatures, mapping and packing block implicit
+  input signatures, mapping, packing and replacement block implicit
   inheritance unless a channel scheduler already covers the output.
 - **Projections.** A transparent adapter must project the same environment
   for scheduler queries and conflict detection. `write_env` projects its
@@ -537,11 +538,14 @@ alone leaves inheritance intact, including for synchronous `just`.
   optional. Include the input of each potentially throwing construction
   in the routes for `set_error_t(std::exception_ptr)`. A preexisting
   collision survives even when there is only one matching input key.
-- **Replacement.** A reachable `let_*` can change resources. Its replacement
-  instance is unavailable when the outer operation snapshots attributes.
-  Flow checks for overlapping outputs across inputs and for overlap between
-  setup failure and a replacement exception. It does not infer a scheduler
-  from the predecessor across this boundary.
+- **Replacement.** Flow inspects types without invoking the factory.
+  A setup failure runs on the input resource. Unselected completions
+  retain their input key. After domain transformation, plain `just`,
+  `just_error`, `just_stopped` and `read_env` also complete there.
+  Other replacements can migrate. An output reachable through any such
+  replacement blocks implicit start scheduler inheritance, even with a
+  single input and output type. An explicit subsequent transfer can
+  establish a new common resource.
 - **Transfer.** `continues_on` starts a new analysis at the destination.
   The schedule value site replays captured packets, including capture
   exceptions. Direct errors and stops use their own explicit schedule

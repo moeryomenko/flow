@@ -163,6 +163,14 @@ template <class Env, class Nested> consteval bool throws_nested_connect() {
   }
 }
 
+// Closed whitelist of expressions whose start completes inline. Inspect
+// the result of domain transformation, never call a factory for metadata.
+template <class T> inline constexpr bool inline_replacement = false;
+template <class Tag, class Data>
+inline constexpr bool inline_replacement<sender_expression<Tag, Data>> =
+    std::same_as<Tag, just_t> || std::same_as<Tag, just_error_t> ||
+    std::same_as<Tag, just_stopped_t> || std::same_as<Tag, read_env_factory>;
+
 template <class Selected, class Fn, class Child, class... E>
 struct let_signature {
   template <class Tag, class... A>
@@ -235,25 +243,37 @@ private:
   }
 
 public:
-  // A failure before start and an exception delivered by the replacement
-  // are distinct sites even when they share one predecessor signature.
-  template <class Tag, class... A>
-  static consteval bool exception_collision(Tag (*)(A...)) {
-    if constexpr (std::same_as<Tag, Selected>) {
+  // Setup errors run on the predecessor. Replacement completions can
+  // migrate even if the factory has only one possible result type.
+  template <class Out, class Tag, class... A>
+  static consteval auto paths(Tag (*)(A...)) {
+    using Key = typename decay_completion<Tag(A...)>::type;
+    if constexpr (!std::same_as<Tag, Selected>) {
+      return std::conditional_t<std::same_as<Out, Key>, types<Key>, types<>>{};
+    } else {
       using Nested = std::invoke_result_t<Fn, std::decay_t<A> &...>;
 
       using Result =
           completion_signatures_of_t<Nested, nested_environment<E, A...>...>;
 
-      return may_throw<Nested, A...> &&
-             (terminal_paths<unknown_site, Result>::template contains_signature<
-                  set_error_t(std::exception_ptr)> ||
-              (std::same_as<
-                   typename let_routing<Selected, Child, E>::template key<A...>,
-                   typename let_routing<Selected, Child, E>::conflict> ||
-               ...));
-    } else {
-      return false;
+      using Actual =
+          typename transformed_sender<Nested,
+                                      nested_environment<E, A...>...>::type;
+
+      using Site =
+          std::conditional_t<inline_replacement<std::remove_cvref_t<Actual>>,
+                             Key, unknown_site>;
+
+      using Setup = std::conditional_t<
+          may_throw<Nested, A...> &&
+              std::same_as<Out, set_error_t(std::exception_ptr)>,
+          types<Key>, types<>>;
+
+      using Delivered = std::conditional_t<
+          terminal_paths<Site, Result>::template contains_signature<Out>,
+          types<Site>, types<>>;
+
+      return typename concatenate<Setup, Delivered>::type{};
     }
   }
 };
@@ -462,7 +482,24 @@ private:
   Operations operations_;
 };
 
-template <class Selected, class Child, class Fn = void> struct let_placement {
+template <class Selected, class Child, class Fn> struct let_inputs {
+  template <class Out, class E, class... In>
+  static consteval auto inputs(completion_signatures<In...> sigs) {
+    using Let = let_signature<Selected, Fn, Child &&, E>;
+    if constexpr (valid_signatures<decltype(Let::make(sigs))>) {
+      using All = typename concatenate<decltype(Let::template paths<Out>(
+          static_cast<In *>(nullptr)))...>::type;
+
+      return route_inputs<typename unique_list<All>::type>{};
+    } else {
+      return route_inputs<types<unknown_site>>{};
+    }
+  }
+};
+
+template <class Selected, class Child, class Fn = void>
+struct let_placement
+    : inverse_placement<Child, let_inputs<Selected, Child, Fn>> {
   template <class Channel, class... E> static consteval bool forwards() {
     // A replacement may complete on a different resource on any channel.
     // Forward only when the replacement is unreachable in this environment.
@@ -477,72 +514,6 @@ template <class Selected, class Child, class Fn = void> struct let_placement {
     } else {
       return false;
     }
-  }
-
-  // With no selected completion this let is transparent. A reachable
-  // replacement is a boundary: it can move work and emit new signatures.
-  template <class... Sigs, class Attr, class E>
-    requires(forwards<typename signature_parts<Sigs>::tag, const E &>() &&
-             ...) &&
-            requires(const Attr &attrs, const E &e) {
-              attrs.shared_scheduler(shared_route<Sigs...>{},
-                                     forwarded_environment<const E &>{e});
-            }
-  static constexpr auto shared(const Attr &attrs, const E &e) noexcept {
-    return attrs.shared_scheduler(shared_route<Sigs...>{},
-                                  forwarded_environment<const E &>{e});
-  }
-
-  template <class Sig, class Attr, class E>
-    requires(forwards<typename signature_parts<Sig>::tag, const E &>()) &&
-            requires(const Attr &attrs, const E &e) {
-              {
-                try_query(attrs, signature_scheduler_t<Sig>{},
-                          forwarded_environment<const E &>{e})
-              } noexcept -> snapshot_scheduler;
-            }
-  static constexpr auto route(const Attr &attrs, const E &e) noexcept {
-    return try_query(attrs, signature_scheduler_t<Sig>{},
-                     forwarded_environment<const E &>{e});
-  }
-
-  // Replacement instances do not exist at connect time. Their output
-  // types can still prove a collision with a different input path.
-  template <class Sig, class Attr, class E, class... In>
-  static consteval bool collision(completion_signatures<In...>) {
-    using Let = let_signature<Selected, Fn, Child &&, E>;
-
-    using Inputs =
-        matching_routes<Sig,
-                        terminal_paths<typename decay_completion<In>::type,
-                                       decltype(Let::for_channel(
-                                           static_cast<In *>(nullptr)))>...>;
-
-    if constexpr (requires { typename Inputs::single; }) {
-      if constexpr (is_channel<Selected, typename Inputs::single>) {
-        if constexpr (std::same_as<Sig, set_error_t(std::exception_ptr)>)
-          return (Let::exception_collision(static_cast<In *>(nullptr)) || ...);
-        else
-          return false;
-      }
-    }
-
-    return input_conflict<Inputs, Attr, forwarded_environment<const E &>>();
-  }
-
-  template <class Sig, class Attr, class E> static consteval bool conflict() {
-    using Fwd = forwarded_environment<const E &>;
-    if constexpr (uniform_completion_signatures<Child, Fwd>()) {
-      using Sigs = completion_signatures_of_t<Child &&, Fwd>;
-      if constexpr (count_signatures<Selected, Sigs> == 0)
-        return conflicting_route<Attr, Sig, Fwd>;
-      else if constexpr (valid_signatures<
-                             decltype(let_signature<Selected, Fn, Child &&,
-                                                    E>::make(Sigs{}))>)
-        return collision<Sig, Attr, E>(Sigs{});
-    }
-
-    return false;
   }
 };
 

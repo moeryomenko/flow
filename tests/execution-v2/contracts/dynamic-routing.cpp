@@ -5,6 +5,7 @@
 #include <optional>
 #include <thread>
 #include <tuple>
+#include <type_traits>
 #include <utility>
 #include <variant>
 
@@ -120,6 +121,22 @@ auto recover(branch s) {
   return ex::upon_error(s, [](long e) noexcept { return e; });
 }
 
+// Shared attributes must not use a proof valid for rvalues alone.
+struct category_source : branch {
+  template <class Self, class... E>
+  static consteval auto get_completion_signatures() {
+    if constexpr (std::is_lvalue_reference_v<Self>)
+      return ex::completion_signatures<ex::set_value_t(long)>{};
+    else
+      return ex::completion_signatures<ex::set_value_t(int),
+                                       ex::set_error_t(long)>{};
+  }
+  template <class R> auto connect(R r) & {
+    return ex::connect(ex::continues_on(ex::just(42L), where.a), std::move(r));
+  }
+  using branch::connect;
+};
+
 struct packet {
   packet() = default;
   packet(packet &&) noexcept = default;
@@ -201,5 +218,95 @@ int main() {
     worker w;
     throwing_pack<true>(w);
     throwing_pack<false>(w);
+  };
+
+  "dynamic replacements hide the caller on all three input channels"_test = [] {
+    worker w;
+    auto move = [q = w.loop.get_scheduler()](auto &...) {
+      return ex::continues_on(ex::just(7), q);
+    };
+    check(ex::let_value(ex::just(1), move), w, false);
+    check(ex::let_error(ex::just_error(2), move), w, false);
+    check(ex::let_stopped(ex::just_stopped(), move), w, false);
+  };
+
+  "the factory is lazy and a nested conflict stays hidden"_test = [] {
+    both([](branch s, worker &target, worker &) {
+      int calls = 0;
+      auto l = ex::let_value(ex::just(), [s, &calls] {
+        ++calls;
+        return ex::upon_error(s, [](long) noexcept { return 7; });
+      });
+      (void)ex::get_env(l);
+      expect(calls == 0);
+      check(ex::into_variant(std::move(l)), target, false);
+      expect(calls == 1);
+    });
+  };
+
+  "immediate replacement follows the exact input"_test = [] {
+    both([](branch s, worker &target, worker &) {
+      auto l = ex::let_value(recover(s),
+                             [](auto &v) noexcept { return ex::just(v); });
+      check(std::move(l), target, true);
+    });
+  };
+
+  "a hop after a dynamic replacement reestablishes a known target"_test = [] {
+    worker a, b;
+    auto l = ex::let_value(ex::just(), [&] {
+      return ex::continues_on(ex::just(7), a.loop.get_scheduler());
+    });
+    check(ex::continues_on(std::move(l), b.loop.get_scheduler()), b, true);
+  };
+
+  "packing preserves the untouched value of a reachable let_error"_test = [] {
+    worker a, b;
+    branch s{{a.loop.get_scheduler(), b.loop.get_scheduler()}, false};
+    auto pass = ex::let_error(s, [&](long &) {
+      return ex::continues_on(ex::just_error(9), b.loop.get_scheduler());
+    });
+    check(ex::into_variant(std::move(pass)), a, true);
+  };
+
+  "an explicit start inside the nested sender still wins"_test = [] {
+    worker a, b;
+    auto dynamic = ex::let_value(ex::just(), [&] {
+      return ex::continues_on(ex::just(7), a.loop.get_scheduler());
+    });
+    auto work = ex::let_value(std::move(dynamic), [&](int &) {
+      return ex::write_env(
+          ex::read_env(ex::get_start_scheduler),
+          ex::prop{ex::get_start_scheduler, b.loop.get_scheduler()});
+    });
+    auto r = ex::sync_wait(std::move(work));
+    expect(r && std::get<0>(*r) == b.loop.get_scheduler());
+  };
+
+  "different sender categories cannot prove a dynamic route"_test = [] {
+    worker a, b;
+    category_source s{
+        {{a.loop.get_scheduler(), b.loop.get_scheduler()}, false}};
+    auto l = ex::let_value(std::move(s), [&](auto &) {
+      return ex::continues_on(ex::just(7), b.loop.get_scheduler());
+    });
+    check(ex::then(l, [](auto v) noexcept { return v; }), b, false);
+    check(std::move(l), b, false);
+  };
+
+  "dynamic error and stop block inheritance in the next handler"_test = [] {
+    worker w;
+    auto q = w.loop.get_scheduler();
+    auto inspect = [&](auto &...) { return ex::read_env(probe{}); };
+    auto error = ex::let_value(
+        ex::just(), [q] { return ex::continues_on(ex::just_error(7), q); });
+    auto e = ex::sync_wait(ex::let_error(std::move(error), inspect));
+    expect(e && !std::get<0>(*e).start &&
+           std::get<0>(*e).thread == w.driver.get_id());
+    auto stop = ex::let_value(
+        ex::just(), [q] { return ex::continues_on(ex::just_stopped(), q); });
+    auto t = ex::sync_wait(ex::let_stopped(std::move(stop), inspect));
+    expect(t && !std::get<0>(*t).start &&
+           std::get<0>(*t).thread == w.driver.get_id());
   };
 }
