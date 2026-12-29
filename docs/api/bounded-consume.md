@@ -299,6 +299,8 @@ rules apply unless specified below.
   Other forward ranges follow views::all ownership. Keep lvalues and
   borrowed backing alive through retirement. Rvalue owners permit
   moving a noncopyable element. Proxy references are excluded.
+* filter_each, take and take_until accept ranges or serial sequences. The stop predicate excludes the boundary
+  element.
 * async_commit(factory) replaces the synchronous commit callback. It must
   return a sender with void success, error or stop. One commit may run at
   a time. A slot retains bytes and permits through commit retirement.
@@ -347,6 +349,15 @@ offer. The second copies its function per item. These rules also apply
 to the two-argument forms. Use sender adaptors inside the function to
 select schedulers and environment. None of these adaptors creates a
 thread. Share mutable state only with external synchronization.
+
+The serial sequence forms of `filter_each(pred)` and
+`take_until(pred)` start each item once, then inspect const references
+to its values. A skipped item completes its ACK without offering a
+downstream item. Exceptions use the ACK error path. `take(n)` does
+not subscribe at zero. Its last successful ACK requests an upstream
+stop before another read. Only a local break becomes success, after
+drain and a final parent stop check. Predicates, subscriptions and
+inline ACKs run on the calling thread until a sender transfers control.
 
 ### Erased and merged sources
 

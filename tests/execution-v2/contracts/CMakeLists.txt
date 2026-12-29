@@ -30,6 +30,8 @@ if(CMAKE_CURRENT_SOURCE_DIR STREQUAL CMAKE_SOURCE_DIR)
       item_types sequence_traits item_types_of_t get_item_types sequence_sender_in
       sequence_receiver_of sequence_sender_to adapt_each empty_sequence ignore_all_values
       async_commit
+      take take_until
+      filter_each
       bounded_consume async_semaphore async_acquire async_semaphore::permit deliver_on_preserving)
     string(FIND "${facilities}" "\"${name}\"" index)
     if(index EQUAL -1)
@@ -91,7 +93,7 @@ check_literal(5 "constraint|no matching|no viable")
 
 foreach(case IN ITEMS routes semaphore handoff bounded bounded-retirement bounded-environment
     await-discovery sequence-senders consumption-limits window
-    parity-commit parity-bridge)
+    parity-commit parity-bridge parity-ranges)
   set(target "flow-contract-${case}")
   add_executable("${target}" "${case}.cpp")
   target_link_libraries("${target}" PRIVATE flow::execution flow::extensions flow::memory)
@@ -140,6 +142,7 @@ endfunction()
 
 flow_parity_contract(protocol P0-04 P1-01 P1-02 P1-03)
 flow_parity_contract(admission P0-05 P0-06 P2-08)
+flow_parity_contract(selection P1-04 P1-05 P1-06 P1-07 P1-08 P1-09 P1-13)
 
 # Run the same resource fixtures against the imported targets. Each binary
 # exercises a different contract, including the original compile-time guards.
