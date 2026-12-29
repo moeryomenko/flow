@@ -245,6 +245,33 @@ int main() {
     expect(r && std::get<0>(*r));
   };
 
+  "starts_on separates rejection from the child error"_test = [] {
+    worker a, b;
+    for (bool reject : {false, true}) {
+      split_scheduler<> sch{a.loop.get_scheduler(), b.loop.get_scheduler(),
+                            reject};
+      auto child = ex::starts_on(sch, ex::just_error(7L));
+      auto id = (reject ? b : a).driver.get_id();
+      auto work = ex::let_error(std::move(child), [id](auto &) {
+        return ex::read_env(has_start{id});
+      });
+      auto r = ex::sync_wait(std::move(work));
+      expect(r && std::get<0>(*r).first && !std::get<0>(*r).second);
+    }
+    split_scheduler<> sch{a.loop.get_scheduler(), b.loop.get_scheduler(), true};
+    auto child = ex::starts_on(sch, ex::just_error(7));
+    auto work = ex::let_error(std::move(child), [&](auto &error) {
+      return ex::then(ex::read_env(ex::get_start_scheduler),
+                      [&, rejected = std::same_as<decltype(error), long &>](
+                          auto q) noexcept {
+                        return rejected && q == sch.error &&
+                               std::this_thread::get_id() == b.driver.get_id();
+                      });
+    });
+    auto r = ex::sync_wait(std::move(work));
+    expect(r && std::get<0>(*r));
+  };
+
   "capture exception follows successful dispatch"_test = [] {
     worker a, b;
     throwing_packet packet;

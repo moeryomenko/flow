@@ -697,9 +697,10 @@ template <class Child, class Map> struct inverse_placement {
                                           forwarded_environment<const E &>{e})
       } noexcept -> snapshot_scheduler;
     }
-  static constexpr auto read(get_completion_scheduler_t<Channel> query,
+  static constexpr auto read(get_completion_scheduler_t<Channel>,
                              const Attr &attrs, const E &e) noexcept {
-    return query(attrs, forwarded_environment<const E &>{e});
+    return detail::read_completion_scheduler<Channel, true>(
+        attrs, forwarded_environment<const E &>{e});
   }
 
   template <class In, class Attr, class E>

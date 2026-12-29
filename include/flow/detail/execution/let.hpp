@@ -34,8 +34,8 @@ constexpr auto let_env(const S &source, const E &environment) noexcept {
   if constexpr (requires {
                   get_completion_scheduler<Channel>(get_env(source), forwarded);
                 }) {
-    return start_environment{
-        get_completion_scheduler<Channel>(get_env(source), forwarded)};
+    return start_environment{detail::read_completion_scheduler<Channel, true>(
+        get_env(source), forwarded)};
   } else if constexpr (requires {
                          get_completion_domain<Channel>(get_env(source),
                                                         forwarded);

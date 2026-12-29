@@ -508,11 +508,157 @@ struct continues_on_t {
 
 inline constexpr continues_on_t continues_on{};
 
+namespace detail {
+
+// The first hop may fail before the child starts. Only a value is
+// unconditionally attributable to the child. Never substitute the launch
+// resource for a migrating child or for an unclassified failure.
+template <bool Unknown> struct launch_placement : no_completion_placement {
+  template <class Sig, class Attr, class E> static consteval bool conflict() {
+    return Unknown;
+  }
+};
+
+template <class Self, class Sch, class Child, class Attr>
+struct launch_attributes : completion_attrs<Attr, launch_placement<false>> {
+  using Base = completion_attrs<Attr, launch_placement<false>>;
+  using Base::query;
+  Sch scheduler;
+
+  using Hop = decltype(continues_on(just(), std::declval<Sch>()));
+  using Factory =
+      start_child<Child, std::is_nothrow_move_constructible_v<Self>>;
+  using Lowered = sender_expression<let_value_t, Factory, Hop>;
+  template <class E> using Forward = forwarded_environment<const E &>;
+  template <class E> using Overlay = let_overlay<set_value_t, Hop &&, E>;
+  template <class E> using Inner = env<const Overlay<E> &, Forward<E>>;
+
+  template <class Sig, class E> static consteval auto site() {
+    using Tag = typename signature_parts<Sig>::tag;
+    if constexpr (uniform_transform<Self, E, Lowered> &&
+                  transforms_to<Hop, Forward<E>, Hop> &&
+                  requires(const Overlay<E> &overlay) {
+                    { overlay.scheduler } -> snapshot_scheduler;
+                  } && sender_in<Hop, Forward<E>> &&
+                  sender_in<Child, Inner<E>>) {
+      using First = completion_signatures_of_t<Hop, Forward<E>>;
+
+      using Sigs = completion_signatures_of_t<Child, Inner<E>>;
+
+      using Actual = typename transformed_sender<Child, Inner<E>>::type;
+
+      constexpr bool launch_failure =
+          !std::same_as<Tag, set_value_t> &&
+          terminal_paths<unknown_site, First>::template contains_signature<Sig>;
+      constexpr bool setup_failure =
+          std::same_as<Sig, set_error_t(std::exception_ptr)> &&
+          (!std::is_nothrow_invocable_v<Factory> ||
+           throws_nested_connect<Inner<E>, Child>());
+      constexpr bool child_path =
+          terminal_paths<start_site, Sigs>::template contains_signature<Sig>;
+      if constexpr (launch_failure) {
+        // Only a disjoint rejection may use the first hop's guarantee.
+        if constexpr (!child_path && !setup_failure &&
+                      requires(const env_of_t<Hop> &attrs,
+                               const Forward<E> &env) {
+                        {
+                          get_completion_scheduler<Tag>(attrs, env)
+                        } noexcept -> snapshot_scheduler;
+                      })
+          return schedule_site<Tag>{};
+        else if constexpr (!child_path && !setup_failure &&
+                           requires(const env_of_t<Hop> &attrs,
+                                    const Forward<E> &env) {
+                             {
+                               try_query(attrs, signature_scheduler_t<Sig>{},
+                                         env)
+                             } noexcept -> snapshot_scheduler;
+                           })
+          return schedule_site<signature_scheduler_t<Sig>>{};
+        else
+          return unknown_site{};
+      } else if constexpr (!child_path) {
+        return std::conditional_t<setup_failure, start_site, unknown_site>{};
+      } else if constexpr (completes_inline<Child, Inner<E>>()) {
+        return start_site{};
+      } else if constexpr (setup_failure ||
+                           !std::same_as<std::remove_cvref_t<Actual>, Child>) {
+        return unknown_site{};
+      } else if constexpr (requires(const Attr &attrs, const Inner<E> &inner) {
+                             {
+                               get_completion_scheduler<Tag>(attrs, inner)
+                             } noexcept -> snapshot_scheduler;
+                           }) {
+        return get_completion_scheduler<Tag>;
+      } else if constexpr (requires(const Attr &attrs, const Inner<E> &inner) {
+                             {
+                               try_query(attrs, signature_scheduler_t<Sig>{},
+                                         inner)
+                             } noexcept -> snapshot_scheduler;
+                           }) {
+        return signature_scheduler_t<Sig>{};
+      } else {
+        return unknown_site{};
+      }
+    } else {
+      return unknown_site{};
+    }
+  }
+
+  template <class Sig, class E>
+    requires(!std::same_as<decltype(site<Sig, E>()), unknown_site>)
+  constexpr auto query(signature_scheduler_t<Sig>, const E &e) const noexcept {
+    using Tag = typename signature_parts<Sig>::tag;
+
+    using Key = decltype(site<Sig, E>());
+
+    const env_of_t<Hop> hop{scheduler};
+    const Forward<E> forwarded{e};
+    if constexpr (std::same_as<Key, schedule_site<Tag>>)
+      return detail::read_completion_scheduler<Tag, true>(hop, forwarded);
+    else if constexpr (std::same_as<Key,
+                                    schedule_site<signature_scheduler_t<Sig>>>)
+      return try_query(hop, signature_scheduler_t<Sig>{}, forwarded);
+    else {
+      const Overlay<E> overlay{
+          detail::read_completion_scheduler<set_value_t, true>(hop, forwarded)};
+
+      const Inner<E> inner{overlay, forwarded};
+      if constexpr (std::same_as<Key, start_site>)
+        return overlay.scheduler;
+      else if constexpr (std::same_as<Key, signature_scheduler_t<Sig>>)
+        return try_query(this->environment, Key{}, inner);
+      else
+        return detail::read_completion_scheduler<Tag, true>(this->environment,
+                                                            inner);
+    }
+  }
+
+  template <class Sig, class E>
+    requires std::same_as<decltype(site<Sig, E>()), unknown_site>
+  constexpr std::true_type query(route_conflict<Sig>,
+                                 const E &) const noexcept {
+    return {};
+  }
+};
+
+} // namespace detail
+
 struct starts_on_t {
   template <class Self>
   static constexpr auto get_attrs(const Self &self) noexcept {
-    return detail::child_completion_attrs<detail::no_completion_placement>(
-        self);
+    using Sch = std::remove_cvref_t<detail::expression_data_t<const Self &>>;
+
+    using Child = std::remove_cvref_t<detail::expression_child_t<const Self &>>;
+    if constexpr (detail::snapshot_scheduler<Sch>) {
+      using Attr = decltype(get_env(self.template get<1>()));
+
+      return detail::launch_attributes<Self, Sch, Child, Attr>{
+          {{get_env(self.template get<1>())}}, self.template get<0>()};
+    } else {
+      return detail::child_completion_attrs<detail::launch_placement<true>>(
+          self);
+    }
   }
 
   template <scheduler Sch, sender S>

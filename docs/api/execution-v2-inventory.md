@@ -562,9 +562,15 @@ alone leaves inheritance intact, including for synchronous `just`.
   stays on its input site. The callback can add an exception at that site.
   Domain-selected backends keep existing channel guarantees. The default
   loop cannot prove additional routes for a different backend.
-- **Other senders.** `starts_on` and `on` retain their
-  existing channel rules. Flow makes no additional per-signature inference
-  through them. A custom sender can provide a channel or an exact key.
+- **Launch.** `starts_on` uses the launch resource for a proven inline
+  child. An independently scheduled child supplies its own resource.
+  A disjoint launch failure uses the first hop's own guarantee. The
+  operation copies a delegated scheduler while its owner is alive.
+  A launch failure that overlaps a child outcome, a potentially throwing
+  scheduler snapshot or an opaque migration blocks implicit inheritance.
+- **Other senders.** `on` retains its existing channel rules. Flow makes no
+  additional per-signature inference through it. A custom sender can
+  provide a channel or an exact key.
   Opaque adapters do not automatically forward the internal conflict
   marker. If usable sender categories disagree on completion signatures,
   shared attributes cannot establish an exact inverse mapping.

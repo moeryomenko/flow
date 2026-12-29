@@ -445,10 +445,14 @@ template <class S, class... Es>
 using completion_scheduler_result_t =
     typename decltype(completion_scheduler_type<S, Es...>())::type;
 
-template <class S, class... Es>
+// A route snapshot must own its final scheduler before a temporary
+// delegate expires. Ordinary queries retain their reference semantics.
+template <class S, bool Snapshot, class... Es>
 constexpr auto resolve_completion_scheduler(S &&resource,
                                             Es &&...environments) noexcept
-    -> completion_scheduler_result_t<S, Es...> {
+    -> std::conditional_t<
+        Snapshot, std::remove_cvref_t<completion_scheduler_result_t<S, Es...>>,
+        completion_scheduler_result_t<S, Es...>> {
   if constexpr (!scheduler_delegates<S, Es...>) {
     return std::forward<S>(resource);
   } else {
@@ -467,17 +471,17 @@ constexpr auto resolve_completion_scheduler(S &&resource,
         return std::forward<S>(resource);
       }
       if constexpr (std::same_as<S, Next>) {
-        return resolve_completion_scheduler<Next>(
+        return resolve_completion_scheduler<Next, Snapshot>(
             std::forward<Next>(next), std::forward<Es>(environments)...);
       } else {
         using Result = completion_scheduler_result_t<S, Es...>;
 
-        return resolve_completion_scheduler<Result>(
+        return resolve_completion_scheduler<Result, Snapshot>(
             Result(std::forward<Next>(next)),
             std::forward<Es>(environments)...);
       }
     } else {
-      return resolve_completion_scheduler<Next>(
+      return resolve_completion_scheduler<Next, Snapshot>(
           try_query(resource, query, std::forward<Es>(environments)...),
           std::forward<Es>(environments)...);
     }
@@ -568,6 +572,42 @@ with_completion_environments(const env<Attrs...> &attributes,
   }
 }
 
+template <class Tag, bool Snapshot, class Q, class... Es>
+constexpr decltype(auto)
+read_completion_scheduler(Q &&attributes, Es &&...environments) noexcept(
+    queries_completion<Q, Tag, Es...> ||
+    std::is_nothrow_constructible_v<std::remove_cvref_t<Q>, Q>) {
+  if constexpr (queries_completion<Q, Tag, Es...>) {
+    static_assert(
+        noexcept(detail::try_query(attributes, get_completion_scheduler<Tag>,
+                                   std::forward<Es>(environments)...)));
+
+    using Initial =
+        decltype(detail::try_query(attributes, get_completion_scheduler<Tag>,
+                                   std::forward<Es>(environments)...));
+
+    auto &&initial =
+        detail::try_query(attributes, get_completion_scheduler<Tag>,
+                          std::forward<Es>(environments)...);
+
+    return detail::with_completion_environments(
+        std::as_const(attributes), get_completion_scheduler<Tag>,
+        [&]<class... Projected>(
+            Projected &&...projected) noexcept -> decltype(auto) {
+          using Result = completion_scheduler_result_t<Initial, Projected...>;
+
+          static_assert(scheduler<Result>);
+
+          return detail::resolve_completion_scheduler<Initial, Snapshot>(
+              std::forward<Initial>(initial),
+              std::forward<Projected>(projected)...);
+        },
+        std::forward<Es>(environments)...);
+  } else {
+    return auto(std::forward<Q>(attributes));
+  }
+}
+
 } // namespace detail
 
 template <class Tag> struct get_completion_scheduler_t : forwarding_query_t {
@@ -581,36 +621,8 @@ template <class Tag> struct get_completion_scheduler_t : forwarding_query_t {
                                       Es &&...environments) const
       noexcept(detail::queries_completion<Q, Tag, Es...> ||
                std::is_nothrow_constructible_v<std::remove_cvref_t<Q>, Q>) {
-    if constexpr (detail::queries_completion<Q, Tag, Es...>) {
-      static_assert(
-          noexcept(detail::try_query(attributes, get_completion_scheduler<Tag>,
-                                     std::forward<Es>(environments)...)));
-
-      using Initial =
-          decltype(detail::try_query(attributes, get_completion_scheduler<Tag>,
-                                     std::forward<Es>(environments)...));
-
-      auto &&initial =
-          detail::try_query(attributes, get_completion_scheduler<Tag>,
-                            std::forward<Es>(environments)...);
-
-      return detail::with_completion_environments(
-          std::as_const(attributes), get_completion_scheduler<Tag>,
-          [&]<class... Projected>(
-              Projected &&...projected) noexcept -> decltype(auto) {
-            using Result =
-                detail::completion_scheduler_result_t<Initial, Projected...>;
-
-            static_assert(scheduler<Result>);
-
-            return detail::resolve_completion_scheduler<Initial>(
-                std::forward<Initial>(initial),
-                std::forward<Projected>(projected)...);
-          },
-          std::forward<Es>(environments)...);
-    } else {
-      return auto(std::forward<Q>(attributes));
-    }
+    return detail::read_completion_scheduler<Tag, false>(
+        std::forward<Q>(attributes), std::forward<Es>(environments)...);
   }
 };
 

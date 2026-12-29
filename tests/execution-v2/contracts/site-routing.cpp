@@ -4,6 +4,20 @@ using namespace routing;
 using namespace boost::ut;
 
 namespace {
+struct delegate {
+  using scheduler_concept = ex::scheduler_tag;
+  scheduler nested;
+  bool operator==(const delegate &) const = default;
+  auto schedule() const noexcept { return ex::schedule(nested); }
+  auto query(ex::get_forward_progress_guarantee_t) const noexcept {
+    return ex::get_forward_progress_guarantee(nested);
+  }
+  const scheduler &
+  query(ex::get_completion_scheduler_t<ex::set_value_t>) const noexcept {
+    return nested;
+  }
+};
+
 struct rewrite : ex::default_domain {
   template <class S, class E>
     requires std::same_as<ex::tag_of_t<S>, ex::let_stopped_t>
@@ -23,6 +37,26 @@ struct migrate : ex::default_domain {
 } // namespace
 
 int main() {
+  "starts_on distinguishes start and completion"_test = [] {
+    worker a, b;
+    auto q = a.loop.get_scheduler();
+    check(ex::starts_on(q, ex::just(7)), a, true);
+    check(ex::starts_on(delegate{q}, ex::just(7)), a, true);
+    check(
+        ex::starts_on(q, ex::continues_on(ex::just(7), b.loop.get_scheduler())),
+        b, true);
+    check(ex::starts_on(q, ex::then(ex::just(7), [](int v) { return v; })), a,
+          true);
+  };
+
+  "starts_on preserves a split or a collision in its child"_test = [] {
+    both([](branch s, worker &target, worker &other) {
+      auto q = other.loop.get_scheduler();
+      check(ex::starts_on(q, recover(s)), target, true);
+      check(ex::starts_on(q, collision(s)), target, false);
+    });
+  };
+
   "inline composition keeps the exact input after replacement"_test = [] {
     both([](branch s, worker &target, worker &) {
       auto l = ex::let_value(recover(s), [](auto &v) {
