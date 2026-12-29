@@ -29,7 +29,7 @@ if(CMAKE_CURRENT_SOURCE_DIR STREQUAL CMAKE_SOURCE_DIR)
       any_sequence_of merge_limits merge merge_each
       item_types sequence_traits item_types_of_t get_item_types sequence_sender_in
       sequence_receiver_of sequence_sender_to adapt_each empty_sequence ignore_all_values
-      async_commit bounded_merge bounded_merge_each
+      async_commit bounded_transform bounded_reduce bounded_merge bounded_merge_each
       take take_until
       filter_each
       bounded_consume async_semaphore async_acquire async_semaphore::permit deliver_on_preserving)
@@ -190,3 +190,4 @@ endif()
 
 flow_parity_contract(fanin P1-11 P2-03 P2-04)
 flow_parity_contract(consume P1-12)
+flow_parity_contract(reduce P2-01 P2-02)

@@ -270,3 +270,39 @@ template <class F> auto transform_each(F fn) {
   }};
 }
 } // namespace flow::execution
+
+namespace flow::execution {
+template <detail::lowerable S, class F, class Process, class... Options>
+  requires sequence_sender<S> &&
+           sender<std::invoke_result_t<
+               F &, typename detail::lower_sequence<S>::item &>>
+auto bounded_transform(S source, F map, Process process, Options... opts) {
+  auto adapted = execution::adapt_each(
+      std::move(source), [fn = std::move(map)](auto item) {
+        return execution::let_value(std::move(item), F(fn));
+      });
+
+  return execution::bounded_consume(std::move(adapted), std::move(process),
+                                    std::move(opts)...);
+}
+
+template <detail::lowerable S, class Process, detail::consumption_owner Acc,
+          class Reduce>
+auto bounded_reduce(S source, Process prepare, Acc &&initial, Reduce reduce,
+                    std::size_t limit) {
+  detail::validate_consumption(consumption_limits{limit});
+
+  return execution::let_value(
+      execution::just(std::move(initial)),
+      [source = std::move(source), prepare = std::move(prepare),
+       reduce = std::move(reduce), limit](Acc &value) mutable {
+        auto work =
+            execution::bounded_reduce(std::move(source), std::move(prepare),
+                                      value, std::move(reduce), limit);
+
+        return execution::then(
+            std::move(work),
+            [&value](consumption_report) noexcept { return std::move(value); });
+      });
+}
+} // namespace flow::execution

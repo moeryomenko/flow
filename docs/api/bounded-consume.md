@@ -301,6 +301,10 @@ rules apply unless specified below.
   moving a noncopyable element. Proxy references are excluded.
 * filter_each, take and take_until accept ranges or serial sequences. The stop predicate excludes the boundary
   element.
+* bounded_transform composes a synchronous transform with a consumer.
+  bounded_reduce calls a nonthrowing ordered reducer after preparation.
+  Its accumulator is borrowed until terminal entry. Already committed
+  updates remain visible after cancellation.
 * bounded_merge_each(outer, process, K) consumes up to K pull children at
   once, one active process per child. A push outer source stays serial.
   The copied processor receives item, outer index and inner index. The
@@ -418,3 +422,14 @@ Serial push producers must await the previous ACK and its retirement.
 Their own allocations before offering an item are outside the bound.
 Use the count overload for these producers. A policy requiring
 pre-admission cannot be satisfied by an arbitrary external push.
+
+### Ordered algorithms and windows
+
+For pull sources, `bounded_transform` accepts a synchronous value mapper
+or a copyable mapper returning a sender. An asynchronous mapper receives
+the input as an lvalue. Its operation shares the processing credit with
+the subsequent process sender. `bounded_reduce` with an rvalue accumulator
+owns the accumulator and returns it by value on success. A nonthrowing
+reducer modifies it in input order after each preparation retires. Empty
+input returns the initial value. An lvalue accumulator remains borrowed
+and that overload returns the report.

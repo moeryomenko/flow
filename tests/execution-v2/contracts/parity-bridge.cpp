@@ -72,6 +72,34 @@ int main() {
     check(ex::sequence_one(ex::just(1)), fail_ack{}, -2);
     check(ex::iterate(std::vector{1}), fail_ack{}, -2);
   };
+  "two maps preserve pull concurrency and the quota"_test = [] {
+    completion_gate gate;
+    ex::async_semaphore pool(2);
+    observation out;
+    int pulls = 0, sum = 0;
+    auto seq = ex::from_next<int>(ex::admit_with(pool, [&] {
+      std::optional<int> x;
+      if (pulls < 4)
+        x = ++pulls;
+      return inline_next<int>{x};
+    }));
+    auto first = ex::transform_each(std::move(seq),
+                                    [](int n) noexcept { return n + 1; });
+    auto s = ex::bounded_transform(
+        std::move(first), [](int x) noexcept { return x * 2; },
+        [&](int &item, std::size_t) {
+          sum += item;
+          return gated_process{&gate, nullptr};
+        },
+        3u);
+    auto op = ex::connect(std::move(s), sink{&out, {}});
+    expect(!pulls && !sum);
+    ex::start(op);
+    expect(pulls == 2 && sum == 10 && gate.pending() == 2u);
+    while (gate.complete_one()) {
+    }
+    expect(out.terminals == 1 && out.report.completed == 4u && sum == 28);
+  };
   "adapt_each composes sender work on a custom source"_test = [] {
     int sum = 0;
     observation out;
@@ -117,4 +145,23 @@ int main() {
     ex::start(op);
     expect(status == 1);
   };
+  "forward range initializes lazily and ordered reduce folds the input"_test =
+      [] {
+        int result = 0;
+        observation out;
+        auto seq = ex::iterate(std::forward_list<int>{1, 2, 3});
+        auto s = ex::bounded_reduce(
+            std::move(seq),
+            [](int &x, std::size_t) {
+              ++x;
+              return inline_process{};
+            },
+            result,
+            [](int &acc, int &x, std::size_t) noexcept { acc = acc * 10 + x; },
+            3);
+        auto op = ex::connect(std::move(s), sink{&out, {}});
+        expect(!result);
+        ex::start(op);
+        expect(result == 234 && out.report.completed == 3u);
+      };
 }

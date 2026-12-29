@@ -522,6 +522,13 @@ template <sequence_sender S> auto ignore_all_values(S source) {
                                                           {}};
 }
 
+template <sequence_sender S, class F, class Process, class... Options>
+auto bounded_transform(S source, F map, Process process, Options... opts) {
+  return execution::bounded_consume(
+      execution::transform_each(std::move(source), std::move(map)),
+      std::move(process), std::move(opts)...);
+}
+
 // Each child has one processing credit. K subscribed children imply at most
 // K active process operations. The returned report counts outer sequences.
 template <sequence_sender Outer, std::copy_constructible Process>
@@ -548,6 +555,24 @@ template <sequence_sender S, class Process>
 auto bounded_merge(std::vector<S> sources, Process process, std::size_t limit) {
   return execution::bounded_merge_each(execution::iterate(std::move(sources)),
                                        std::move(process), limit);
+}
+
+// A single, input-ordered reducer after parallel in-place preparation.
+// The accumulator belongs to the caller and must survive the operation.
+template <sequence_sender S, class Process, class Acc, class Reduce>
+  requires detail::lowerable<S>
+auto bounded_reduce(S source, Process prepare, Acc &acc, Reduce reduce,
+                    std::size_t limit) {
+  return execution::bounded_consume(
+      std::move(source), std::move(prepare), consumption_limits{limit},
+      detail::fixed_reservation{},
+      [ptr = std::addressof(acc),
+       fn = std::move(reduce)](auto &item, std::size_t i) mutable noexcept {
+        static_assert(std::is_nothrow_invocable_v<Reduce &, Acc &,
+                                                  decltype(item), std::size_t>);
+
+        std::invoke(fn, *ptr, item, std::size_t(i));
+      });
 }
 
 } // namespace flow::execution
