@@ -315,7 +315,7 @@ public:
   }
 };
 
-template <class R, class Overlay> struct nested_let_receiver {
+template <class R, class Overlay, class Next> struct nested_let_receiver {
   using receiver_concept = receiver_tag;
 
   R *receiver;
@@ -329,15 +329,21 @@ template <class R, class Overlay> struct nested_let_receiver {
   }
 
   template <class... A> constexpr void set_value(A &&...args) && noexcept {
-    execution::set_value(std::move(*receiver), std::forward<A>(args)...);
+    if constexpr (declared_completion<Next, decltype(get_env()),
+                                      nested_let_receiver, set_value_t, A...>)
+      execution::set_value(std::move(*receiver), std::forward<A>(args)...);
   }
 
   template <class E> constexpr void set_error(E &&error) && noexcept {
-    execution::set_error(std::move(*receiver), std::forward<E>(error));
+    if constexpr (declared_completion<Next, decltype(get_env()),
+                                      nested_let_receiver, set_error_t, E>)
+      execution::set_error(std::move(*receiver), std::forward<E>(error));
   }
 
   constexpr void set_stopped() && noexcept {
-    execution::set_stopped(std::move(*receiver));
+    if constexpr (declared_completion<Next, decltype(get_env()),
+                                      nested_let_receiver, set_stopped_t>)
+      execution::set_stopped(std::move(*receiver));
   }
 };
 
@@ -423,7 +429,8 @@ private:
   using PredecessorOp = connect_result_t<Child, Predecessor>;
   template <class... A>
   using nested_receiver =
-      nested_let_receiver<R, let_overlay<Selected, Child, E, A...>>;
+      nested_let_receiver<R, let_overlay<Selected, Child, E, A...>,
+                          std::invoke_result_t<Fn, std::decay_t<A> &...>>;
   using SourceSigs =
       completion_signatures_of_t<Child, forwarded_environment<E>>;
 
@@ -473,7 +480,10 @@ public:
 
   template <class Channel, class... A>
   constexpr void complete(Channel signal, A &&...args) noexcept {
-    if constexpr (std::same_as<Channel, Selected>) {
+    if constexpr (!declared_completion<Child, forwarded_environment<E>,
+                                       let_operation, Channel, A...>) {
+      return;
+    } else if constexpr (std::same_as<Channel, Selected>) {
       using Args = decayed_tuple<A...>;
 
       using Operation = nested_operation<A...>;

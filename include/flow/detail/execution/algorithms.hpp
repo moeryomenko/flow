@@ -481,17 +481,27 @@ template <class R, class Data, class Policy> struct unary_receiver {
     return Policy::child_env(*state);
   }
 
+  template <class Channel, class... A>
+  constexpr void deliver(Channel tag, A &&...args) noexcept {
+    if constexpr (requires { typename Policy::source; }) {
+      using E = decltype(get_env());
+      if constexpr (declared_completion<typename Policy::source, E, Policy,
+                                        Channel, A...>)
+        Policy::complete(*state, tag, std::forward<A>(args)...);
+    } else {
+      Policy::complete(*state, tag, std::forward<A>(args)...);
+    }
+  }
+
   template <class... A> constexpr void set_value(A &&...args) && noexcept {
-    Policy::complete(*state, execution::set_value, std::forward<A>(args)...);
+    deliver(execution::set_value, std::forward<A>(args)...);
   }
 
   template <class E> constexpr void set_error(E &&error) && noexcept {
-    Policy::complete(*state, execution::set_error, std::forward<E>(error));
+    deliver(execution::set_error, std::forward<E>(error));
   }
 
-  constexpr void set_stopped() && noexcept {
-    Policy::complete(*state, execution::set_stopped);
-  }
+  constexpr void set_stopped() && noexcept { deliver(execution::set_stopped); }
 };
 
 template <class R, class Data, class Child, class Policy>
@@ -597,6 +607,7 @@ consteval auto then_signatures(Source) {
 }
 
 template <class Selected, class Child> struct then_policy : forwarding_policy {
+  using source = Child;
   template <class R, class Fn, class Channel, class... A>
   static constexpr void complete(unary_context<R, Fn> &state, Channel signal,
                                  A &&...args) noexcept {

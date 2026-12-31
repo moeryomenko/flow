@@ -5,6 +5,8 @@
 - Hide stale scheduler routes after domain rewrites. Final domain owners
   can opt into inherited routing with `enable_passive_domain`. Rebuild
   affected sender expressions and their static operation storage.
+- Diagnose undeclared child completions in mapping, selection and
+  continuation handlers with `FLOW_UNDECLARED_COMPLETION`.
 
 - Add [value projection](docs/api/execution-v2.md#value-projection-flow-extension)
   with `flow::execution::select<I...>` and expose

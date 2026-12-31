@@ -74,7 +74,8 @@ template <class Self, class Child> struct selection_inputs {
   }
 };
 
-struct select_policy : forwarding_policy {
+template <class Child> struct select_policy : forwarding_policy {
+  using source = Child;
   template <class R, std::size_t... I, class Channel, class... A>
   static constexpr void
   complete(unary_context<R, std::index_sequence<I...>> &state, Channel signal,
@@ -110,9 +111,11 @@ struct select_t {
 
   template <class Self, receiver R>
   static constexpr auto connect(Self &&self, R &&receiver) noexcept(
-      noexcept(detail::connect_unary<detail::select_policy>(
+      noexcept(detail::connect_unary<
+               detail::select_policy<detail::expression_child_t<Self>>>(
           std::forward<Self>(self), std::forward<R>(receiver)))) {
-    return detail::connect_unary<detail::select_policy>(
+    return detail::connect_unary<
+        detail::select_policy<detail::expression_child_t<Self>>>(
         std::forward<Self>(self), std::forward<R>(receiver));
   }
 };

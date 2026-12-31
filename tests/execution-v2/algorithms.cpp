@@ -328,7 +328,10 @@ struct throwing_connection {
     return ex::completion_signatures<ex::set_value_t(int)>{};
   }
 
-  template <class R> auto connect(R) const -> choice_operation<R> { throw 37; }
+  template <class R>
+  auto connect(R) const -> ex::connect_result_t<decltype(ex::just(42)), R> {
+    throw 37;
+  }
 };
 
 bool errors() {

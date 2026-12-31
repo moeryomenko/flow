@@ -91,7 +91,7 @@ check_literal(3 "[Pp]rivate|inaccessible")
 check_literal(4 "convert|conversion|cannot initialize")
 check_literal(5 "constraint|no matching|no viable")
 
-foreach(case IN ITEMS select-routing probe-pair retarget cleanup-routing exceptional-lifetime erased-failure
+foreach(case IN ITEMS select-routing probe-pair completion-positive retarget cleanup-routing exceptional-lifetime erased-failure
     future-cancellation routes semaphore handoff bounded bounded-retirement bounded-environment
     await-discovery sequence-senders consumption-limits window
     parity-commit parity-bridge parity-merge parity-ranges
@@ -116,6 +116,19 @@ foreach(case IN ITEMS select-routing probe-pair retarget cleanup-routing excepti
   set_tests_properties("flow.execution.contract.${case}" PROPERTIES
     LABELS integration TIMEOUT 60)
 endforeach()
+
+# Supply real, compilable contexts for the diagnostic fixtures.
+add_library(flow-completion-controls OBJECT EXCLUDE_FROM_ALL
+  undeclared-arity.cpp undeclared-type.cpp undeclared-error.cpp
+  undeclared-stopped.cpp undeclared-reference.cpp undeclared-handler.cpp)
+target_link_libraries(flow-completion-controls PRIVATE flow::execution)
+target_compile_definitions(flow-completion-controls PRIVATE FLOW_COMPLETION_CONTROL)
+set_target_properties(flow-completion-controls PROPERTIES
+  CXX_STANDARD ${execution_test_standard} CXX_STANDARD_REQUIRED ON
+  CXX_EXTENSIONS OFF CXX_SCAN_FOR_MODULES OFF COMPILE_WARNING_AS_ERROR ON)
+
+include(completion-tests.cmake)
+flow_completion_tests("${execution_test_standard}")
 
 # Pass an actual permit between independent translation units. A portable
 # C++26 consumer also exercises a C++23 peer with the same installed profile.

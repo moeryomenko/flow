@@ -365,6 +365,20 @@ state, allocation or synchronization. Leave the default `false` on active
 domains. The promise does not cover custom sender-tag rewrites. Automatic
 recognition of an arbitrary unannotated final domain remains unsupported.
 
+### Undeclared child completions
+
+When instantiating the actual completion handler of `then`, `upon_error`,
+`upon_stopped`, `select` or `let_*`, Flow diagnoses an unadvertised delivery
+with `FLOW_UNDECLARED_COMPLETION`. The child is checked after transformation
+in the projected environment. The tag and arity must match and each
+argument must have the declared forwarding category. A value and its
+rvalue reference agree, while mutable and const lvalue references remain
+distinct. This check adds no state or runtime branches. Ordinary receiver
+compatibility and callback discovery are separate checks. A user sender
+connected directly to a user receiver can invoke it outside these handlers.
+Flow cannot observe such a call without changing the receiver seen by
+the sender.
+
 ## Scheduling transitions and fan-in
 
 `starts_on` starts the child on the supplied scheduler. `continues_on`

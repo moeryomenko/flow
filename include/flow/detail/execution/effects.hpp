@@ -45,6 +45,27 @@ struct terminal_paths<Site, completion_signatures<Sigs...>> {
        ...);
 };
 
+// Only instantiate from a terminal handler, after overload resolution.
+// Retain the transformed child, adapter and both signatures in diagnostics.
+template <class Sender, class Adapter, class Actual, class Expected>
+struct child_completion;
+
+template <class Sender, class Adapter, class Actual, class... Expected>
+struct child_completion<Sender, Adapter, Actual,
+                        completion_signatures<Expected...>> {
+  static constexpr bool valid =
+      (std::same_as<Actual,
+                    typename signature_parts<Expected>::forwarded_signature> ||
+       ...);
+  static_assert(valid, "FLOW_UNDECLARED_COMPLETION");
+};
+
+template <class Child, class E, class Adapter, class Channel, class... A>
+inline constexpr bool declared_completion =
+    child_completion<typename transformed_sender<Child, E>::type, Adapter,
+                     Channel(A &&...),
+                     completion_signatures_of_t<Child, E>>::valid;
+
 // Invert one step of the effect table. Inspect the original argument
 // categories for overload selection, then deduplicate the snapshot keys.
 template <class List> struct route_inputs {
