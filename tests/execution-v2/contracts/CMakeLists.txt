@@ -23,7 +23,7 @@ if(CMAKE_CURRENT_SOURCE_DIR STREQUAL CMAKE_SOURCE_DIR)
     message(FATAL_ERROR "Unexpected installed handoff storage contract")
   endif()
   string(JSON facilities GET "${manifest}" execution facilities)
-  foreach(name IN ITEMS select consumption_limits consumption_layout consumption_storage
+  foreach(name IN ITEMS select register_probe_pair consumption_limits consumption_layout consumption_storage
       admit_on admit_with sequence_sender sequence_sender_tag set_next subscribe sequence_one
       from_next iterate transform_each promise_without_await_transform
       any_sequence_of merge_limits merge merge_each flat_map sequence_env rate_quota
@@ -91,7 +91,7 @@ check_literal(3 "[Pp]rivate|inaccessible")
 check_literal(4 "convert|conversion|cannot initialize")
 check_literal(5 "constraint|no matching|no viable")
 
-foreach(case IN ITEMS select-routing
+foreach(case IN ITEMS select-routing probe-pair
     routes semaphore handoff bounded bounded-retirement bounded-environment
     await-discovery sequence-senders consumption-limits window
     parity-commit parity-bridge parity-merge parity-ranges
@@ -99,7 +99,7 @@ foreach(case IN ITEMS select-routing
   set(target "flow-contract-${case}")
   add_executable("${target}" "${case}.cpp")
   target_link_libraries("${target}" PRIVATE flow::execution flow::extensions flow::memory)
-  if(case STREQUAL "bounded-environment")
+  if(case STREQUAL "bounded-environment" OR case STREQUAL "probe-pair")
     target_link_libraries("${target}" PRIVATE flow::execution_hosted)
   endif()
   target_include_directories("${target}" SYSTEM PRIVATE "${BOOST_UT_INCLUDE_DIR}")

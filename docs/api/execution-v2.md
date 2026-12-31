@@ -641,6 +641,14 @@ the pinned vector configuration and supported ISA. The sender retains the
 leases through dispatch and reports the [CPU errors](cpu.md) directly.
 The separate task route returns a `task_pool_scheduler`.
 
+The hosted Flow extension `register_probe_pair(ves, hops, rounds)` accepts
+a `const vector_scheduler&` and two unsigned counts. It returns
+`std::expected<flow::cpu::probe_pair, flow::cpu::kernel_error>` without
+throwing. Use `pair->select(mode)` as the kernel argument to `dispatch`.
+Registration forwards the [CPU contract](cpu.md#adaptive-probe-selection)
+without starting a kernel, allocating a selector or changing the task
+scheduler. Keep the pool alive through registration and all dispatches.
+
 The attributes of `flow::execution::dispatch` report the supplied
 `vector_scheduler` through `get_completion_scheduler<set_value_t>`, with or
 without a receiver environment. The query copies the borrowing handle

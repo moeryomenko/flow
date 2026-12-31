@@ -160,6 +160,19 @@ certificates on the same live vector scheduler. The same hop limit
 both. Invalid settings and unsupported placement return a registration
 error. There is no implicit ISA fallback.
 
+For the hosted execution API, include `<flow/execution/hosted.hpp>`, link
+`flow::execution_hosted` and call
+`flow::execution::register_probe_pair(ves, 16, 4)` with a public vector
+scheduler. This Flow extension returns the same expected pair or
+`kernel_error` as the CPU function. Shape errors report `invalid_manifest`
+before the capability check. A portable pool reports `unsupported` for a
+valid shape. Registration is nonthrowing, allocates no storage, waits for
+no queue capacity and submits no work. Both handles borrow the same pool.
+Dispatch on a different pool reports `dispatch_error::wrong_pool`. Keep the
+pool and the backing for all leases alive through completion. Concurrent
+readers can select from the immutable pair. Serialize changes to any
+separate feedback policy.
+
 ```cpp
 auto pair = flow::cpu::register_probe_pair(scheduler, 16, 4);
 if (pair) {

@@ -3,7 +3,9 @@
 ## Unreleased
 
 - Add [value projection](docs/api/execution-v2.md#value-projection-flow-extension)
-  with `flow::execution::select<I...>`. This is a Flow extension.
+  with `flow::execution::select<I...>` and expose
+  [paired probe registration](docs/api/cpu.md#adaptive-probe-selection)
+  through `flow::execution::register_probe_pair`. Both are Flow extensions.
 
 - Expose the value completion scheduler of `flow::execution::dispatch` and
   add the forwarding [get_vector_scheduler](docs/api/execution-v2.md)

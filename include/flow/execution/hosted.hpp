@@ -1,12 +1,14 @@
 #pragma once
 
 #include <flow/cpu.hpp>
+#include <flow/cpu/adaptive.hpp>
 #include <flow/execution.hpp>
 #include <flow/hosted.hpp>
 
 #include <concepts>
 #include <cstddef>
 #include <exception>
+#include <expected>
 #include <memory>
 #include <span>
 #include <utility>
@@ -286,6 +288,14 @@ inline constexpr get_vector_scheduler_t get_vector_scheduler{};
 register_kernel(const vector_scheduler &scheduler,
                 ::flow::cpu::kernel_manifest manifest) noexcept {
   return ::flow::cpu::register_kernel(kernel_resource(scheduler), manifest);
+}
+
+[[nodiscard]] inline auto register_probe_pair(const vector_scheduler &scheduler,
+                                              unsigned hops,
+                                              unsigned rounds) noexcept
+    -> std::expected<::flow::cpu::probe_pair, ::flow::cpu::kernel_error> {
+  return ::flow::cpu::register_probe_pair(kernel_resource(scheduler), hops,
+                                          rounds);
 }
 
 [[nodiscard]] inline auto
