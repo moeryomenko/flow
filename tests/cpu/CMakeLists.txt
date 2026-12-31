@@ -216,3 +216,18 @@ set_tests_properties(
   20
 )
 set_tests_properties(flow.cpu.kernels-native PROPERTIES SKIP_RETURN_CODE 77)
+
+function(flow_cpu_primitive_test name)
+  set(target "flow-cpu-${name}-test")
+  add_executable("${target}" ${ARGN})
+  target_include_directories("${target}" SYSTEM PRIVATE "${flow_cpu_ut_include}")
+  target_include_directories("${target}" PRIVATE "${PROJECT_SOURCE_DIR}/src/cpu/kernels")
+  target_link_libraries("${target}" PRIVATE flow::hosted)
+  set_target_properties("${target}" PROPERTIES
+    CXX_EXTENSIONS OFF CXX_SCAN_FOR_MODULES OFF COMPILE_WARNING_AS_ERROR ON
+    INTERPROCEDURAL_OPTIMIZATION OFF)
+  add_test(NAME "flow.cpu.${name}" COMMAND "${target}")
+  set_tests_properties("flow.cpu.${name}" PROPERTIES LABELS unit TIMEOUT 20)
+endfunction()
+
+flow_cpu_primitive_test(primitives primitives.cpp)

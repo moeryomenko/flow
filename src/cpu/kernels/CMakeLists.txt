@@ -4,6 +4,7 @@ target_sources(flow-hosted
     FILE_SET HEADERS
     BASE_DIRS "${PROJECT_SOURCE_DIR}/include"
     FILES "${PROJECT_SOURCE_DIR}/include/flow/cpu.hpp"
+          "${PROJECT_SOURCE_DIR}/include/flow/cpu/primitives.hpp"
 )
 target_include_directories(flow-hosted PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
 

@@ -21,7 +21,8 @@
                      "flow/io.hpp", "flow/net.hpp",
                      "flow/ext/erased.hpp"@try_schedule_header@,
                      "flow/static-connect.hpp",
-                     "flow/cpu.hpp", "flow/ext/queue.hpp",
+                     "flow/cpu.hpp", "flow/cpu/primitives.hpp",
+                     "flow/ext/queue.hpp",
                      "flow/ext/cleanup.hpp", "flow/ext/scope.hpp",
                        "flow/ext/time.hpp", "flow/ext/handoff.hpp"@bulk_header@@linux_uring_headers@@runtime_header@@transport_header@@execution_headers@],
   "execution": @execution_capabilities@,
@@ -76,7 +77,7 @@
       "exceptions_disabled_forms": ["nothrow_result_adaptors", "error_free_nothrow_wait"]
     },
     "VEC": {
-      "facilities": ["register_kernel", "dispatch"],
+      "facilities": ["register_kernel", "dispatch", "simd_primitives", "bounded_batch"],
       "native_linux_x86_64": @native_vector@,
       "built_variants": @vector_variants@,
       "runtime_eligibility": "explicit pinned pool and worker feature intersection",

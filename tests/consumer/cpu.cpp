@@ -1,4 +1,5 @@
 #include <flow/cpu.hpp>
+#include <flow/cpu/primitives.hpp>
 
 #include <concepts>
 #include <cstdio>
@@ -52,6 +53,8 @@ bool rejects_wrong_pool(cpu::vector_scheduler scheduler,
 }
 
 int main() {
+  static_assert(cpu::simd::mask<8>{0x95}.rank(5) == 3);
+
   ex::fixed_thread_pool other(1, 1);
   const auto scheduler = other.get_vector_scheduler();
 
