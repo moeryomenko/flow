@@ -384,6 +384,7 @@ The following are Flow extensions outside the N5050 inventory.
 | --- | --- | --- |
 | `select_t`, `select<I...>` | `<flow/execution.hpp>` | `select-routing` covers forwarding, discovery and inverse routes |
 | `enable_passive_domain<D>` | `<flow/execution.hpp>` | `retarget` checks inherited domains, explicit final opt-in and active overloads |
+| `dispatch_on_vector` | `<flow/execution/hosted.hpp>` | `vector-dispatch` checks discovery and admission. Its hardware case and `probe-pair.hardware` require qualified VES |
 | `FLOW_UNDECLARED_COMPLETION` diagnostic | Flow child handlers | `completion-positive` and six `undeclared-*` control/rejection pairs |
 | `register_probe_pair` | `<flow/execution/hosted.hpp>` | `probe-pair` checks CPU parity, dispatch and pool identity |
 | Cleanup placement | `<flow/execution/extensions.hpp>` | `cleanup-routing` checks child start, terminal delivery and conflict handling |

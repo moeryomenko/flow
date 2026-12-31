@@ -113,6 +113,7 @@ python3 tests/format/routing-contexts.py --prepared "${contexts[@]}"
 build/native-format/flow-native-format check \
   --formatter "$FLOW_TEST_FORMATTER" \
   --header-tu tests/queue-protocol/probes.hpp=tests/queue-protocol/queue-ut.cpp \
+  --header-tu tests/execution-v2/contracts/vector-test.hpp=tests/execution-v2/contracts/vector-dispatch.cpp \
   --header-tu tests/execution-v2/contracts/completion-fixture.hpp=tests/execution-v2/contracts/undeclared-arity.cpp \
   --header-tu tests/execution-v2/contracts/route-fixture.hpp=tests/execution-v2/contracts/effect-routing.cpp \
   "${contexts[@]}"

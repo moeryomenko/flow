@@ -2,7 +2,8 @@
 
 ## Unreleased
 
-- Add [vector pool qualification](docs/api/cpu.md#vector-pool-qualification).
+- Add [environment-based vector dispatch](docs/api/execution-v2.md#dispatch-through-the-receiver-environment)
+  and [vector pool qualification](docs/api/cpu.md#vector-pool-qualification).
 - Hide stale scheduler routes after domain rewrites. Final domain owners
   can opt into inherited routing with `enable_passive_domain`. Rebuild
   affected sender expressions and their static operation storage.

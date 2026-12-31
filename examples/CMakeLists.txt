@@ -47,7 +47,7 @@ endforeach()
 if(TARGET flow::execution)
   include(flow_pipeline.cmake)
   add_executable(flow-execution-example execution.cpp)
-  target_link_libraries(flow-execution-example PRIVATE flow::execution)
+  target_link_libraries(flow-execution-example PRIVATE flow::execution_hosted)
   set_target_properties(flow-execution-example PROPERTIES
     CXX_EXTENSIONS OFF CXX_SCAN_FOR_MODULES OFF)
   if(BUILD_TESTING)

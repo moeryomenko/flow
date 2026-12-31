@@ -1,0 +1,13 @@
+set(FLOW_VES_POLICY "auto" CACHE STRING "Vector qualification policy (auto or required)")
+if(NOT FLOW_VES_POLICY MATCHES "^(auto|required)$")
+  message(FATAL_ERROR "Unknown VES policy")
+endif()
+
+function(flow_vector_test target case)
+  set(name "flow.execution.contract.${case}.hardware")
+  add_test(NAME "${name}" COMMAND "${target}" --hardware "${FLOW_VES_POLICY}")
+  set_tests_properties("${name}" PROPERTIES LABELS "integration;hardware" TIMEOUT 60)
+  if(FLOW_VES_POLICY STREQUAL "auto")
+    set_tests_properties("${name}" PROPERTIES SKIP_RETURN_CODE 77)
+  endif()
+endfunction()

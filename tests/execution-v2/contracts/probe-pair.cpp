@@ -1,3 +1,5 @@
+#include "vector-test.hpp"
+
 #include <flow/execution/hosted.hpp>
 
 #include <boost/ut.hpp>
@@ -100,7 +102,7 @@ void exercise(ex::fixed_thread_pool &pool, const cpu::probe_pair &pair,
                        });
               }) |
               ex::write_env(env);
-  auto completed = ex::sync_wait(std::move(work));
+  auto completed = vector_test::submit(pool, std::move(work));
   expect(completed && std::get<0>(*completed) == ves);
   expect(data[0] == table && data[1] == initial);
   for (std::size_t i = 0; i < initial.size(); ++i) {
@@ -111,13 +113,45 @@ void exercise(ex::fixed_thread_pool &pool, const cpu::probe_pair &pair,
                               ? index
                               : std::numeric_limits<std::uint32_t>::max()));
   }
+  const auto reference = data;
+  data[2].fill(99);
+  auto direct = ex::dispatch_on_vector(pair.select(mode), bindings);
+  expect(bool(vector_test::submit(pool, direct | ex::write_env(env))));
+  expect(data == reference);
+  data[2].fill(99);
+  auto pipeline =
+      ex::just(bindings) | ex::dispatch_on_vector(pair.select(mode));
+  expect(bool(
+      vector_test::submit(pool, std::move(pipeline) | ex::write_env(env))));
+  expect(data == reference);
   std::puts(mode == cpu::probe_mode::fixed ? "V3 fixed dispatched"
                                            : "V3 refill dispatched");
 }
 #endif
 } // namespace
 
-int main() {
+int main(int argc, char **argv) {
+  if (argc == 3)
+    if (std::string_view(argv[1]) == "--hardware")
+      return vector_test::hardware(argv[2], [] {
+        "V3 both vector kernels execute against the same oracle"_test = [] {
+#if defined(__linux__) && defined(__x86_64__)
+          ex::fixed_thread_pool pool{1, 4,
+                                     ex::fixed_pool_placement::pinned_vector};
+          auto ves = pool.get_vector_scheduler();
+          boundaries(ves);
+          auto pair = ex::register_probe_pair(ves, 16, 4);
+          expect(bool(pair) >> fatal);
+          exercise(pool, *pair, cpu::probe_mode::fixed);
+          exercise(pool, *pair, cpu::probe_mode::refill);
+#else
+    expect(false);
+#endif
+        };
+      });
+  if (argc != 1)
+    return 2;
+
   "V1 explicit vector property preserves task scheduler"_test = [] {
     ex::fixed_thread_pool pool{1, 2}, other{1, 2};
     auto task = pool.get_scheduler();
@@ -141,23 +175,5 @@ int main() {
     boundaries(ves);
     auto pair = ex::register_probe_pair(ves, 16, 4);
     expect(!pair && pair.error() == cpu::kernel_error::unsupported);
-  };
-
-  "V3 both vector kernels execute against the same oracle"_test = [] {
-#if defined(__linux__) && defined(__x86_64__)
-    ex::fixed_thread_pool pool{1, 4, ex::fixed_pool_placement::pinned_vector};
-    auto ves = pool.get_vector_scheduler();
-    boundaries(ves);
-    auto pair = ex::register_probe_pair(ves, 16, 4);
-    if (!pair) {
-      expect(pair.error() == cpu::kernel_error::unsupported);
-      std::puts("V3 SKIP unsupported vector ISA");
-      return;
-    }
-    exercise(pool, *pair, cpu::probe_mode::fixed);
-    exercise(pool, *pair, cpu::probe_mode::refill);
-#else
-    std::puts("V3 SKIP pinned vector pool requires Linux x86-64");
-#endif
   };
 }

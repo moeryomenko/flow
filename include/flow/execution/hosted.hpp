@@ -11,6 +11,7 @@
 #include <expected>
 #include <memory>
 #include <span>
+#include <type_traits>
 #include <utility>
 
 namespace flow::execution {
@@ -313,6 +314,149 @@ dispatch(const vector_scheduler &scheduler, ::flow::cpu::kernel_handle kernel,
 
   return detail::make_native_poll_sender<Signatures>(std::move(source),
                                                      scheduler);
+}
+
+namespace detail {
+using vector_dispatch = decltype(execution::dispatch(
+    std::declval<vector_scheduler>(), std::declval<cpu::kernel_handle>(), {}));
+
+struct vector_input {
+  cpu::kernel_handle kernel;
+  cpu::kernel_bindings bindings;
+  cpu::dispatch_options options;
+};
+struct vector_direct;
+using vector_work = sender_expression<vector_direct, vector_input>;
+
+template <class Self> struct vector_attributes {
+  // Domain selection precedes proof of the successful completion site.
+  template <class E>
+  constexpr default_domain query(get_completion_domain_t<>,
+                                 const E &) const noexcept {
+    return {};
+  }
+
+  // The predecessor can select a different completion domain for a
+  // borrowed environment. Recompute the overlay as well as its parent.
+  template <class Parent> static consteval bool nested_route() {
+    using Child = expression_child_t<Self>;
+
+    using Overlay =
+        let_overlay<set_value_t, Child, Parent, cpu::kernel_bindings>;
+
+    using Inner = env<const Overlay &, let_parent_t<Overlay, Parent>>;
+
+    return uniform_route_transform<vector_work, Inner, vector_work>;
+  }
+
+  template <class E> static consteval bool proven() {
+    if constexpr (!uniform_route_transform<Self, E, Self> ||
+                  !sender_in<Self, E>)
+      return false;
+    else if constexpr (count_signatures<set_value_t,
+                                        completion_signatures_of_t<Self, E>> ==
+                       0)
+      return false;
+    else if constexpr (std::same_as<Self, vector_work>)
+      return true;
+    else
+      return nested_route<E>() &&
+             nested_route<projected_env_t<E, std::type_identity_t>>() &&
+             nested_route<projected_env_t<E, borrow_const>>() &&
+             nested_route<projected_env_t<E, std::add_lvalue_reference_t>>();
+  }
+
+  template <class E>
+    requires requires(const E &e) { get_vector_scheduler(e); } && (proven<E>())
+  vector_scheduler query(get_completion_scheduler_t<set_value_t>,
+                         const E &e) const noexcept {
+    return get_vector_scheduler(e);
+  }
+
+  template <class Sig, class E>
+    requires(!is_channel<set_value_t, Sig> || !proven<E>())
+  constexpr std::true_type query(route_conflict<Sig>,
+                                 const E &) const noexcept {
+    return {};
+  }
+};
+
+struct vector_direct {
+  template <class Self> static constexpr auto get_attrs(const Self &) noexcept {
+    return vector_attributes<Self>{};
+  }
+
+  template <class Self, class... E> static consteval auto signatures() {
+    if constexpr (sizeof...(E) == 0)
+      return dependent_signatures{};
+    else if constexpr (requires {
+                         get_vector_scheduler(std::declval<const E &>()...);
+                       })
+      return discover_signatures<vector_dispatch>();
+    else
+      return unavailable_signatures{};
+  }
+
+  template <class Self, receiver R>
+  static auto connect(Self &&self, R &&receiver) noexcept(noexcept(
+      std::declval<vector_dispatch>().connect(std::forward<R>(receiver)))) {
+    auto scheduler = get_vector_scheduler(execution::get_env(receiver));
+    auto &&input = std::forward<Self>(self).template get<0>();
+    // The resource bridge is the operation itself. No scheduler hop or
+    // extra operation state, even for an inline admission failure.
+    return execution::dispatch(scheduler, std::forward_like<Self>(input.kernel),
+                               std::forward_like<Self>(input.bindings),
+                               input.options)
+        .connect(std::forward<R>(receiver));
+  }
+};
+
+struct vector_factory {
+  cpu::kernel_handle kernel;
+  cpu::dispatch_options options;
+
+  template <std::same_as<cpu::kernel_bindings> B>
+  auto operator()(B &bindings) && noexcept {
+    return make_sender<vector_direct>(
+        vector_input{std::move(kernel), std::move(bindings), options});
+  }
+};
+
+struct vector_pipe : let_adaptor<vector_pipe, set_value_t> {
+  template <class Self> static constexpr auto get_attrs(const Self &) noexcept {
+    return vector_attributes<Self>{};
+  }
+};
+
+struct bind_vector {
+  template <sender S>
+  auto operator()(S &&child, vector_factory factory) const
+      noexcept(noexcept(make_sender<vector_pipe>(std::move(factory),
+                                                 std::forward<S>(child)))) {
+    return make_sender<vector_pipe>(std::move(factory), std::forward<S>(child));
+  }
+};
+} // namespace detail
+
+[[nodiscard]] inline auto
+dispatch_on_vector(cpu::kernel_handle kernel, cpu::kernel_bindings bindings,
+                   cpu::dispatch_options options = {}) noexcept {
+  return detail::make_sender<detail::vector_direct>(
+      detail::vector_input{std::move(kernel), std::move(bindings), options});
+}
+
+template <class Options>
+  requires std::same_as<std::remove_cvref_t<Options>, cpu::dispatch_options>
+[[nodiscard]] inline auto dispatch_on_vector(cpu::kernel_handle kernel,
+                                             Options &&options) noexcept {
+  return detail::bind_adaptor<detail::bind_vector>(
+      detail::vector_factory{std::move(kernel), options});
+}
+
+[[nodiscard]] inline auto
+dispatch_on_vector(cpu::kernel_handle kernel) noexcept {
+  return execution::dispatch_on_vector(std::move(kernel),
+                                       cpu::dispatch_options{});
 }
 
 } // namespace flow::execution

@@ -23,7 +23,7 @@ if(CMAKE_CURRENT_SOURCE_DIR STREQUAL CMAKE_SOURCE_DIR)
     message(FATAL_ERROR "Unexpected installed handoff storage contract")
   endif()
   string(JSON facilities GET "${manifest}" execution facilities)
-  foreach(name IN ITEMS select register_probe_pair enable_passive_domain consumption_limits consumption_layout consumption_storage
+  foreach(name IN ITEMS select register_probe_pair dispatch_on_vector enable_passive_domain consumption_limits consumption_layout consumption_storage
       admit_on admit_with sequence_sender sequence_sender_tag set_next subscribe sequence_one
       from_next iterate transform_each promise_without_await_transform
       any_sequence_of merge_limits merge merge_each flat_map sequence_env rate_quota
@@ -91,7 +91,7 @@ check_literal(3 "[Pp]rivate|inaccessible")
 check_literal(4 "convert|conversion|cannot initialize")
 check_literal(5 "constraint|no matching|no viable")
 
-foreach(case IN ITEMS select-routing probe-pair completion-positive retarget cleanup-routing exceptional-lifetime erased-failure
+foreach(case IN ITEMS select-routing probe-pair vector-dispatch completion-positive retarget cleanup-routing exceptional-lifetime erased-failure
     future-cancellation routes semaphore handoff bounded bounded-retirement bounded-environment
     await-discovery sequence-senders consumption-limits window
     parity-commit parity-bridge parity-merge parity-ranges
@@ -102,7 +102,7 @@ foreach(case IN ITEMS select-routing probe-pair completion-positive retarget cle
   if(case STREQUAL "erased-failure")
     target_sources("${target}" PRIVATE erased-failure-allocation.cpp)
   endif()
-  if(case STREQUAL "bounded-environment" OR case STREQUAL "probe-pair")
+  if(case STREQUAL "bounded-environment" OR case STREQUAL "probe-pair" OR case STREQUAL "vector-dispatch")
     target_link_libraries("${target}" PRIVATE flow::execution_hosted)
   endif()
   target_include_directories("${target}" SYSTEM PRIVATE "${BOOST_UT_INCLUDE_DIR}")
@@ -129,6 +129,10 @@ set_target_properties(flow-completion-controls PROPERTIES
 
 include(completion-tests.cmake)
 flow_completion_tests("${execution_test_standard}")
+
+include(vector-test.cmake)
+flow_vector_test(flow-contract-probe-pair probe-pair)
+flow_vector_test(flow-contract-vector-dispatch vector-dispatch)
 
 # Pass an actual permit between independent translation units. A portable
 # C++26 consumer also exercises a C++23 peer with the same installed profile.

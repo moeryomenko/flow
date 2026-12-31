@@ -661,6 +661,10 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CMAKE_CXX_COMPILER_FRONTEND_VARIANT ST
     wrap_cpu_publication
     "LINKER:--wrap=_ZN4flow3cpu7workers6fabric7publishERKNS1_4workEb"
   )
+  target_link_options(flow-contract-vector-dispatch PRIVATE "${wrap_cpu_publication}")
+  target_link_libraries(flow-contract-vector-dispatch PRIVATE flow-execution-cpu-gate)
+  target_compile_definitions(flow-contract-vector-dispatch PRIVATE TEST_NATIVE_CPU_GATE)
+
   target_link_options(
     flow-execution-hosted-test
     PRIVATE "${wrap_cpu_publication}"

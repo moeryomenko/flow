@@ -745,6 +745,55 @@ allocating or throwing. Custom properties must support a nonthrowing read
 and copy of the public handle. Concurrent reads of an immutable property
 are safe. Keep the pool alive through all uses of the returned handles.
 
+### Dispatch through the receiver environment
+
+Include `<flow/execution/hosted.hpp>` and link `flow::execution_hosted`.
+The Flow extension `dispatch_on_vector` works with any registered
+`flow::cpu::kernel_handle`. A handle borrows its pool. Keep the pool
+alive until every operation retires, and respect the [buffer access and
+stop rules](cpu.md#bindings-and-completion) of the native kernel.
+
+```cpp
+namespace ex = flow::execution;
+auto direct = ex::dispatch_on_vector(kernel, bindings, options);
+auto work = ex::just(bindings) | ex::dispatch_on_vector(kernel)
+          | ex::then([] { return 42; })
+          | ex::write_env(ex::env{ex::prop{ex::get_scheduler, task},
+                                  ex::prop{ex::get_vector_scheduler, ves}});
+```
+
+The direct form defaults the options. The closure accepts the handle
+alone or the handle and a typed `flow::cpu::dispatch_options`. Braces in
+`dispatch_on_vector(kernel, {})` mean empty bindings. Every reachable
+success of a pipe must supply exactly one `flow::cpu::kernel_bindings`.
+Values and capturable references are accepted. A reference is copied
+into owned storage at delivery. Capture copies lease handles, never the
+buffer payload. Upstream errors and stopped pass through without needing
+a vector scheduler.
+
+Construction is lazy and nonthrowing for the direct form. Connection
+resolves `get_vector_scheduler` anew, without scheduling or caching the
+answer. A malformed explicit property blocks fallback. Neither discovery
+nor connection publishes a kernel. The direct operation uses the same
+fixed storage as `dispatch` and adds no allocation or blocking. The pipe
+uses the storage of a `let_value` composition, including the decayed
+arguments and a variant of child operations. It inherits predecessor
+capture, allocator, exception and stop behavior. The factory moves the
+captured bindings without throwing. An exception channel is possible
+when supplied by the predecessor or by a potentially throwing nested
+connection. Connect distinct operations for concurrent starts, and start
+each operation exactly once. Preserve all lease obligations through
+retirement. A terminal receiver may destroy its operation inline.
+
+A successful input makes one dispatch attempt. The direct completions
+are `set_value_t()`, `set_error_t(flow::cpu::dispatch_error)` and
+`set_stopped_t()`. Admission errors stay typed and are never retried.
+A proven value route reports the selected vector scheduler with the
+receiver environment. No scheduler is inferred from the handle alone,
+or advertised for inline error or stop. A reachable `let_value` sees
+the proven VES as start scheduler while the current task scheduler and
+forwarding properties remain available.
+
 ## Resource extensions
 
 Include `<flow/execution/extensions.hpp>` and request both
