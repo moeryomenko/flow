@@ -9,6 +9,7 @@
 #include <flow/detail/execution/native-poll.hpp>
 #include <flow/detail/execution/parallel-scheduler.hpp>
 #include <flow/detail/execution/scope.hpp>
+#include <flow/detail/execution/select.hpp>
 #include <flow/detail/execution/spawn.hpp>
 #include <flow/detail/execution/task-scheduler.hpp>
 #include <flow/detail/execution/task.hpp>

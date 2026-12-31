@@ -185,7 +185,7 @@ if(TARGET flow-execution)
                    "domain_transforms", "sender_adaptor_closure",
                    "just", "just_error", "just_stopped", "read_env", "write_env",
                    "unstoppable", "then", "upon_error", "upon_stopped", "let_value",
-                   "let_error", "let_stopped", "signature_scheduler_t", "into_variant", "stopped_as_optional",
+                   "let_error", "let_stopped", "signature_scheduler_t", "select", "into_variant", "stopped_as_optional",
                    "stopped_as_error", "inline_scheduler", "run_loop", "schedule",
                    "starts_on", "continues_on", "schedule_from", "on", "when_all",
                    "when_all_with_variant", "sync_wait", "sync_wait_with_variant",

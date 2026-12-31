@@ -190,6 +190,7 @@ struct inline_tree<S, E, sender_expression<Tag, Data, C>> {
     else if constexpr (std::same_as<Tag, then_t> ||
                        std::same_as<Tag, upon_error_t> ||
                        std::same_as<Tag, upon_stopped_t> ||
+                       std::same_as<Tag, select_t> ||
                        std::same_as<Tag, into_variant_t> ||
                        std::same_as<Tag, stopped_as_optional_t>)
       return completes_inline<Child, forwarded_environment<E>>();

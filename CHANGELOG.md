@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Add [value projection](docs/api/execution-v2.md#value-projection-flow-extension)
+  with `flow::execution::select<I...>`. This is a Flow extension.
+
 - Expose the value completion scheduler of `flow::execution::dispatch` and
   add the forwarding [get_vector_scheduler](docs/api/execution-v2.md)
   query for an explicit vector view or the current vector scheduler.

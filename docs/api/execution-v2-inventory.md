@@ -378,6 +378,12 @@ Exposition-only names such as `receiver-of`, `sender-to`, `type-list`,
 
 ## Terminal routes and extension checks
 
+The following are Flow extensions outside the N5050 inventory.
+
+| Facility | Installed entry point | Contract test |
+| --- | --- | --- |
+| `select_t`, `select<I...>` | `<flow/execution.hpp>` | `select-routing` covers forwarding, discovery and inverse routes |
+
 The private `detail/execution/effects.hpp` machinery groups declared
 signatures by terminal route. Immediate senders complete at start.
 `then`, `upon_error` and `upon_stopped` run on the selected predecessor
@@ -534,10 +540,13 @@ alone leaves inheritance intact, including for synchronous `just`.
   establish that proof. When usable sender categories disagree on the
   input signatures, mapping, packing and replacement block implicit
   inheritance unless a channel scheduler already covers the output.
-- **Projections.** A transparent adapter must project the same environment
-  for scheduler queries and conflict detection. `write_env` projects its
-  local properties. A `let_*` with an unreachable selected channel forwards
-  both kinds of evidence without invoking the handler.
+- **Projections.** `select` groups all source keys that project to each
+  decayed output key, including empty success. A proof for the complete
+  group does not certify arbitrary subsets. A transparent adapter must
+  project the same environment for scheduler queries and conflict detection.
+  `write_env` projects its local properties. A `let_*` with an unreachable
+  selected channel forwards both kinds of evidence without invoking
+  the handler.
 - **Packing.** `into_variant` groups all value alternatives. For
   `stopped_as_optional` both a value and a stop can construct the same
   optional. Include the input of each potentially throwing construction
@@ -548,7 +557,7 @@ alone leaves inheritance intact, including for synchronous `just`.
   retain their input key. After domain transformation, plain `just`,
   `just_error`, `just_stopped` and `read_env` also complete there.
   The proof crosses unchanged `then`, `upon_error`, `upon_stopped`,
-  `into_variant`, `stopped_as_optional` and `write_env` expressions. Each
+  `select`, `into_variant`, `stopped_as_optional` and `write_env` expressions. Each
   child is checked after domain transformation in its projected environment.
   Other replacements can migrate. An output reachable through any such
   replacement blocks implicit start scheduler inheritance, even with a

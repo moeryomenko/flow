@@ -258,6 +258,40 @@ The variant wait can handle senders with several value alternatives. Both
 waits return an optional, with a disengaged result for stopped, and
 rethrow errors. A `std::error_code` becomes a `std::system_error`.
 
+### Value projection (Flow extension)
+
+Include `<flow/execution.hpp>` and link `flow::execution`.
+
+```cpp
+namespace ex = flow::execution;
+auto reordered = ex::select<2, 0>(ex::just(10, 20, 30)); // 30, 10
+auto second = ex::just(10, 20) | ex::select<1>();       // 20
+auto empty = ex::just(10, 20) | ex::select<>();         // success, no arguments
+```
+
+`select<I...>` is a stateless adaptor with zero-based `std::size_t` indices.
+Its closure composes with other adaptors. Domains see the common tag
+`select_t` and data `std::index_sequence<I...>`. Each reachable value
+signature must have all the requested positions and each position may
+appear only once. An invalid projection fails `sender_in` in the environment
+where the signatures become known. Error and stopped pass through unchanged.
+An empty projection preserves the absence of a value channel.
+
+The expression owns its captured child. Creation and connection retain the
+conditional exception guarantees of their captures and child connection.
+Delivery forwards selected arguments in order with their original cv/ref
+categories. It leaves discarded arguments untouched and adds no allocation,
+blocking, exception channel or thread switch. References still borrow the
+original objects. Keep them alive through every use and synchronize access
+as required by the source.
+
+Equal output signatures merge. For each output Flow checks all contributing
+input routes in the forwarded environment. A common route requires a single
+proof covering those inputs. Distinct outputs can retain different exact
+schedulers. A collision without proof hides an inherited start scheduler
+from the corresponding `let_*` continuation. Querying attributes starts no
+work. Keep the sender alive while using borrowed attributes.
+
 ## Execution contexts
 
 `inline_scheduler` completes inline on the calling thread. `run_loop`

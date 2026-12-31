@@ -168,6 +168,7 @@ target_sources(flow-execution
       "${PROJECT_SOURCE_DIR}/include/flow/detail/execution/scheduler.hpp"
       "${PROJECT_SOURCE_DIR}/include/flow/detail/execution/scheduler-bulk.hpp"
       "${PROJECT_SOURCE_DIR}/include/flow/detail/execution/scope.hpp"
+      "${PROJECT_SOURCE_DIR}/include/flow/detail/execution/select.hpp"
       "${PROJECT_SOURCE_DIR}/include/flow/detail/execution/spawn.hpp"
       "${PROJECT_SOURCE_DIR}/include/flow/detail/execution/stop-binding.hpp"
       "${PROJECT_SOURCE_DIR}/include/flow/detail/execution/task-scheduler.hpp"

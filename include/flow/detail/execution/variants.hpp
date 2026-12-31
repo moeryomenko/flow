@@ -11,6 +11,8 @@
 
 namespace flow::execution {
 
+struct select_t;
+
 namespace detail {
 
 template <class... A>
@@ -175,7 +177,7 @@ consteval bool
 forwarded_route(std::type_identity<sender_expression<Tag, Data, Child>>) {
   if constexpr (std::same_as<Tag, write_env_adaptor>)
     return preserves_child_route<Child, written_environment<Data, const E &>>();
-  else if constexpr (std::same_as<Tag, then_t> ||
+  else if constexpr (std::same_as<Tag, select_t> || std::same_as<Tag, then_t> ||
                      std::same_as<Tag, upon_error_t> ||
                      std::same_as<Tag, upon_stopped_t>)
     return preserves_child_route<Child, forwarded_environment<const E &>>();
@@ -252,13 +254,11 @@ template <bool Optional, class Self, class Child> struct packing_inputs {
   }
 };
 
-template <class Child, bool ConvertsStop, class Self>
-struct variant_placement
-    : inverse_placement<Child, packing_inputs<ConvertsStop, Self, Child>> {
-  using Map = packing_inputs<ConvertsStop, Self, Child>;
+template <class Child, class Self, class Map, class Forwarding>
+struct projected_placement : inverse_placement<Child, Map> {
   using Inverse = inverse_placement<Child, Map>;
 
-  using dispatch = packing_forwarding<Child, ConvertsStop>;
+  using dispatch = Forwarding;
 
   template <class Tag, class... E> static consteval bool forwards() {
     return dispatch::template forwards<Tag, E...>();
@@ -300,6 +300,11 @@ struct variant_placement
     return resolve(attrs, e, outputs<Tag, E>());
   }
 };
+
+template <class Child, bool ConvertsStop, class Self>
+using variant_placement =
+    projected_placement<Child, Self, packing_inputs<ConvertsStop, Self, Child>,
+                        packing_forwarding<Child, ConvertsStop>>;
 
 } // namespace detail
 
