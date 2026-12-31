@@ -231,6 +231,7 @@ function(flow_cpu_primitive_test name)
 endfunction()
 
 flow_cpu_primitive_test(primitives primitives.cpp)
+flow_cpu_primitive_test(adaptive adaptive.cpp)
 if(TARGET flow-kernel-reduce-avx2)
   set_source_files_properties(amac-avx2.cpp PROPERTIES COMPILE_OPTIONS
     "-march=x86-64;-mavx2;-mno-fma;-mno-avx512f;-fno-lto")

@@ -150,3 +150,71 @@ allocations or capacity waits in the library's `connect`, `start` or
 tile body. Hosted pool setup allocates backing and starts threads; this
 is not an installed STATIC managed provider. The feature manifest lists
 built ISA variants independently of a pool's certified capabilities.
+
+## Adaptive probe selection
+
+Include `<flow/cpu/adaptive.hpp>`. This experiment is opt-in. The default
+dispatch path does not collect timings. Register two demand-only AVX2
+certificates on the same live vector scheduler. The same hop limit
+(1–64) and segment length (1–8 rounds, at most the hop limit) apply to
+both. Invalid settings and unsupported placement return a registration
+error. There is no implicit ISA fallback.
+
+```cpp
+auto pair = flow::cpu::register_probe_pair(scheduler, 16, 4);
+if (pair) {
+  constexpr flow::cpu::probe_policy config{};
+  static_assert(config.valid());
+  flow::cpu::probe_selector policy{64, 16, config};
+  // Keep policy for this entire stream of comparable submissions.
+  const auto mode = policy.current();
+  const auto handle = pair->select(mode);
+  // Bind handle once for a dispatch or runtime_vector_stage.
+  // Keep it unchanged on retry and through all segments.
+}
+```
+
+One owner serializes decisions and feedback. Keep at most one outstanding
+operation per selector. After successful terminal completion and result
+validation, pass elapsed nanoseconds to `policy.observe(wall_ns, ts_ns)`.
+Both start at the same instant, before submission retries. Measure the
+whole graph and the completion of a comparable, independent managed task
+in it. Invalid times (zero or TS later than the graph) reset the selector
+and return false. Call `reset()` on errors or stop. Reconstruct the
+selector if shape, pool or budget changes. Without comparable feedback
+use an explicit mode.
+
+The third constructor argument is a copied `probe_policy`. Omitting it
+preserves the original selector settings. Check `valid()` before use.
+The selector stays fixed for invalid policies, fewer than 16 logical IDs
+or a hop count outside 2–64. A reset preserves configuration. Construct
+a new selector on policy changes. Do not share mutable feedback state.
+
+| Field | Valid range | Default | Meaning |
+|---|---|---|---|
+| `entry_pct` | 1–40 | 8 | Required wall-time reduction for refill relative to fixed |
+| `exit_pct` | 1–40 | 4 | Required reduction for fixed relative to refill |
+| `min_wins` | 5–8 | 6 | Winning pairs required in either direction |
+| `dwell` | 8–256 | 64 | Successful observations held after each window |
+| `ts_guard_pct` | 0–5 | 5 | Maximum allowed TS peak increase in refill relative to fixed |
+
+`current()` returns the next mode. `incumbent()` reports the last winner,
+initially fixed. During `sampling()`, eight pairs alternate their order.
+Each vote needs the configured percentage improvement, including equality.
+A refill TS maximum **above** the allowed increase forces fixed regardless
+of votes. Otherwise keep the incumbent if neither mode wins. Only integer
+comparisons are used. `probe_selector::pairs` is the fixed pair count,
+and `probe_selector::dwell` names the default hold length. The active
+hold length is the value copied from the supplied policy.
+
+These settings do not guarantee any latency percentile. The private
+[calibration fixture](../../benchmarks/probe-budget/README.md) explores
+the product of policies and budgets, then verifies one frozen choice.
+No tuning code, CPU model table or generated profile is installed.
+
+Only successful results coincide by logical ID. Stop may expose different
+partial output subsets. Consume output on success only. Admission still
+uses the selected certificate's own static segment charge. The selector
+does not edit credits, access the clock, allocate, wait or submit work.
+Choose a [shared CPU profile](runtime.md#fixed-cpu-admission) offline and
+construct a new runtime to change it.

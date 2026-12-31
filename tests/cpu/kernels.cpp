@@ -2,6 +2,7 @@
 #include "platform.hpp"
 
 #include <flow/cpu.hpp>
+#include <flow/cpu/adaptive.hpp>
 
 #include <boost/ut.hpp>
 
@@ -63,6 +64,13 @@ void policy() {
          !supported(mixed, avx512f));
 
   ex::fixed_thread_pool pool{1, 2};
+  for (auto shape :
+       {std::array{0U, 1U}, std::array{64U, 9U}, std::array{16U, 0U},
+        std::array{2U, 3U}, std::array{257U, 1U}, std::array{16U, 257U}}) {
+    auto pair = cpu::register_probe_pair(pool.get_vector_scheduler(), shape[0],
+                                         shape[1]);
+    verify(!pair && pair.error() == cpu::kernel_error::invalid_manifest);
+  }
   auto handle = cpu::register_kernel(pool.get_vector_scheduler(), {});
   verify(!handle && handle.error() == cpu::kernel_error::unsupported);
   auto invalid =
@@ -352,6 +360,66 @@ void probes(cpu::vector_scheduler scheduler) {
       return cpu::kernel_bindings{input, *destination,
                                   read_slice(from, 0, bytes)};
     };
+
+    auto const pair = cpu::register_probe_pair(scheduler, hops, rounds);
+    verify(pair.has_value());
+    ex::fixed_thread_pool other{1, 1};
+    ex::fixed_thread_pool closing{1, 1,
+                                  ex::fixed_pool_placement::pinned_vector};
+    const auto closed = closing.get_vector_scheduler();
+    const auto certificates = cpu::register_probe_pair(closed, hops, rounds);
+    verify(certificates.has_value());
+    closing.finish();
+
+    for (auto mode : {cpu::probe_mode::fixed, cpu::probe_mode::refill}) {
+      const auto frozen = pair->select(mode);
+      observation result;
+      output.fill(untouched);
+
+      run(other.get_vector_scheduler(), frozen, bind(output.size()), result);
+      verify(result.result == signal::other_error &&
+             result.error == cpu::dispatch_error::wrong_pool);
+
+      auto invalid = bind(output.size());
+      invalid.starts = read_slice(from, 0, sizeof(std::uint32_t));
+      run(scheduler, frozen, invalid, result);
+      verify(result.result == signal::other_error &&
+             result.error == cpu::dispatch_error::invalid_bindings);
+
+      flow::inplace_stop_source before;
+      verify(before.request_stop());
+      run(scheduler, frozen, bind(output.size()), result, {}, &before);
+      verify(result.result == signal::stopped);
+      run(closed, certificates->select(mode), bind(output.size()), result);
+      verify(result.result == signal::stopped);
+      verify(
+          std::ranges::all_of(output, [](auto v) { return v == untouched; }));
+
+      // Stop after the first segment and before the next commit.
+      flow::inplace_stop_source between;
+      unsigned polls{};
+      run(scheduler, frozen, bind(output.size()), result, {}, &between, &polls,
+          5);
+      verify(result.result == signal::stopped && polls == 5);
+    }
+
+    for (auto config :
+         {cpu::probe_policy{}, cpu::probe_policy{4, 2, 5, 32, 2}}) {
+      cpu::probe_selector policy{initial.size(), hops, config};
+      for (unsigned i = 0; i != 2 * cpu::probe_selector::pairs + 1; ++i) {
+        auto const mode = policy.current();
+        auto const frozen = pair->select(mode);
+        observation result;
+        output.fill(untouched);
+        run(scheduler, frozen, bind(output.size()), result);
+        verify(result.result == signal::value && output == expected);
+        // Same 4% advantage. Only the lower entry threshold should switch.
+        verify(policy.observe(mode == cpu::probe_mode::fixed ? 100 : 96, 40));
+      }
+      auto const winner = config.entry_pct == 4 ? cpu::probe_mode::refill
+                                                : cpu::probe_mode::fixed;
+      verify(!policy.sampling() && policy.incumbent() == winner);
+    }
 
     auto refill = cpu::register_kernel(
         scheduler, {.kind = cpu::kernel_kind::probe_refill_u32,

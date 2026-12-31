@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Add an opt-in [paired probe selector](docs/api/cpu.md#adaptive-probe-selection)
+  for demand-only AVX2 probes. The caller owns feedback and chooses one
+  immutable kernel before admission. Thresholds, votes, dwell and the task
+  latency guard are explicit parameters. The private
+  [benchmark](benchmarks/probe-budget/README.md) calibrates them jointly
+  with admission rates and bursts. Existing defaults are unchanged.
+
 - Prototype Flow 1.8.0 [CPU primitives](docs/api/cpu-primitives.md),
   opt-in [task traffic accounting](docs/api/runtime.md#fixed-cpu-admission)
   and two new [registered CPU kernels](docs/api/cpu.md).

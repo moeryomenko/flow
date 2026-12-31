@@ -57,6 +57,9 @@ for project in cpu-workloads memory io-workloads pressure-workloads scan; do
     -DFLOW_TBB_REFERENCE_VERSION="$(pkg-config --modversion tbb)" \
     -DFLOW_HIGHWAY_REFERENCE_VERSION="$(pkg-config --modversion libhwy)"
 done
+cmake -S benchmarks/probe-budget -B "$build/format-standalone/probe-budget" -G Ninja \
+  -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_EXPORT_COMPILE_COMMANDS=ON \
+  -DFLOW_PREFIX="$prefix"
 cmake -S benchmarks/perf-obs-02 -B "$build/format-standalone/perf-obs-02" -G Ninja \
   -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_EXPORT_COMPILE_COMMANDS=ON \
   -DCMAKE_PREFIX_PATH="$diag_prefix;$json_prefix" -DFLOW_UT_INCLUDE="$ut" \
@@ -96,6 +99,7 @@ jq -s --arg root "$root/" --slurpfile main "$build/format-main-context/compile_c
     end)' \
   "$build/format-standalone/cpu-workloads/compile_commands.json" \
   "$build/format-standalone/memory/compile_commands.json" \
+  "$build/format-standalone/probe-budget/compile_commands.json" \
   "$build/format-standalone/perf-obs-02/compile_commands.json" \
   "$build/format-standalone/io-workloads/compile_commands.json" \
   "$build/format-standalone/pressure-workloads/compile_commands.json" \

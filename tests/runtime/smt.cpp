@@ -1,5 +1,7 @@
 #include "state.hpp"
 
+#include <flow/cpu/adaptive.hpp>
+
 #include <boost/ut.hpp>
 
 #include <array>
@@ -251,7 +253,7 @@ int task_charge(bool fixed, bool strict = false) {
   sf::memory::reclamation_domain reclamation;
   sf::runtime_control control;
 
-  require(root.configure(128, 64, 2).has_value());
+  require(root.configure(192, 64, 3).has_value());
   require(reclamation.start({0, 1}).has_value());
 
   const int primary = ::sched_getcpu();
@@ -358,6 +360,35 @@ int task_charge(bool fixed, bool strict = false) {
 
         const std::array nodes{fl::node{route, accesses}};
         std::array<sf::runtime_stage, 1> stages{binding};
+        if (queued && !stage) {
+          // Hold the only graph slot with a task parked on depleted credits.
+          sf::inplace_stop_source blocker;
+          const std::array jobs{task};
+          const std::array<sf::runtime_stage, 1> actions{
+              sf::runtime_task_stage{&seen, run, declared, affine}};
+          require(runtime
+                      .try_submit({jobs, {}, {}, {}}, actions, {}, finish,
+                                  blocker.get_token())
+                      .has_value());
+          require(runtime.drive(io, 1) == sf::runtime_progress::progress);
+          require(runtime.drive(cpu, 1) == sf::runtime_progress::idle);
+
+          const auto denied = runtime.try_submit(
+              {nodes, {}, {}, future}, stages, {}, finish, source.get_token());
+          require(!denied &&
+                  denied.error() == fl::flow_error::frontier_exhausted);
+          require(!seen.calls && !seen.deliveries);
+          require(blocker.request_stop());
+          require(runtime.drive(cpu, 1) == sf::runtime_progress::progress);
+          wait_for([&] {
+            static_cast<void>(runtime.drive(io, 1));
+            return !runtime.metrics().managed_slot_occupied;
+          });
+          require(!seen.calls && seen.deliveries == 1 &&
+                  seen.result == fl::outcome::stopped);
+          seen = {};
+        }
+
         const auto accepted = runtime.try_submit(
             {nodes, {}, {}, future}, stages, {}, finish, source.get_token());
         require(accepted.has_value());
@@ -433,6 +464,33 @@ int task_charge(bool fixed, bool strict = false) {
     if (strict) {
       // A fresh descriptor must not inherit stop or cost from a reused slot.
       exercise(sf::runtime_task_stage{&seen, run, declared, {}}, cancel::none);
+      alignas(64) std::array<std::uint32_t, 16> table{}, starts{}, results{};
+      sf::memory::unit_slot indices{root};
+      const std::array buffers{
+          sf::memory::reserve_request{
+              &from, std::as_writable_bytes(std::span{table}), 64, 64},
+          sf::memory::reserve_request{
+              &to, std::as_writable_bytes(std::span{results}), 64, 64},
+          sf::memory::reserve_request{
+              &indices, std::as_writable_bytes(std::span{starts}), 64, 64}};
+      const std::array ranges{
+          accesses[0], accesses[1],
+          fl::access{2, 0, 64, sf::memory::access_mode::read_only}};
+      auto pair =
+          sf::cpu::register_probe_pair(runtime.vector_scheduler(), 16, 4);
+      require(pair.has_value());
+      for (bool second : {false, true}) {
+        sf::cpu::probe_selector selector{starts.size(), 16};
+        if (second)
+          require(selector.observe(100, 50));
+        const auto mode = selector.current();
+        const auto frozen = pair->select(mode);
+        exercise(sf::runtime_vector_stage{frozen, 0, 1, 2, {}},
+                 cancel::queued_io, ranges, buffers);
+        require(selector.current() == mode);
+        selector.reset();
+        require(selector.current() == sf::cpu::probe_mode::fixed);
+      }
       exercise(charged, cancel::shutdown);
     } else {
       exercise(sf::runtime_task_stage{&seen, run}, cancel::none);

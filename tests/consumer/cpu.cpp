@@ -1,4 +1,5 @@
 #include <flow/cpu.hpp>
+#include <flow/cpu/adaptive.hpp>
 #include <flow/cpu/primitives.hpp>
 
 #include <concepts>
@@ -57,6 +58,22 @@ int main() {
 
   ex::fixed_thread_pool other(1, 1);
   const auto scheduler = other.get_vector_scheduler();
+
+  constexpr cpu::probe_policy policy{4, 2, 5, 32, 2};
+
+  static_assert(policy.valid());
+
+  static_assert(cpu::probe_selector{64, 16, policy}.sampling());
+
+  static_assert(!cpu::probe_selector{64, 16, {.min_wins = 4}}.sampling());
+
+  constexpr cpu::probe_selector strategy{8, 8};
+
+  static_assert(strategy.current() == cpu::probe_mode::fixed);
+
+  auto pair = cpu::register_probe_pair(scheduler, 16, 4);
+  if (pair || pair.error() != cpu::kernel_error::unsupported)
+    return 1;
 
   const auto unsupported = cpu::register_kernel(scheduler, {});
   if (unsupported || unsupported.error() != cpu::kernel_error::unsupported)
