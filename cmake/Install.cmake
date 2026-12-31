@@ -151,7 +151,7 @@ set(vector_numeric null)
 if(TARGET flow-kernel-avx2)
   set(native_vector true)
   set(vector_variants "[\"avx2\", \"avx2_fma\", \"avx512f\"]")
-  set(vector_kernels "[\"affine_f32\", \"probe_u32\"]")
+  set(vector_kernels "[\"affine_f32\", \"probe_u32\", \"positive_square_sum_i32\", \"probe_refill_u32\"]")
   set(vector_requirements
     "[\"avx2: XCR0.XMM+YMM\", \"avx2_fma: AVX2 + FMA\", \"avx512f: AVX2 + FMA + AVX512F + XCR0.opmask+ZMM\"]")
   set(vector_topology "\"opt-in vector placement: one pinned worker per selected physical core\"")

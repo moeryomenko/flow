@@ -7,8 +7,17 @@ namespace flow::cpu::kernels {
 inline constexpr unsigned max_probe_rounds = 8;
 
 inline constexpr bool valid_manifest(kernel_manifest manifest) noexcept {
-  if (manifest.kind == kernel_kind::probe_u32)
+  if (manifest.kind == kernel_kind::positive_square_sum_i32)
     return manifest.isa == vector_isa::avx2 &&
+           manifest.numerical == numerical_mode::split &&
+           manifest.stores == store_mode::temporal &&
+           manifest.probe_hops == 0 && manifest.probe_rounds_per_segment == 0 &&
+           !manifest.prefetch_next;
+  if (manifest.kind == kernel_kind::probe_u32 ||
+      manifest.kind == kernel_kind::probe_refill_u32)
+    return (manifest.kind == kernel_kind::probe_u32 ||
+            !manifest.prefetch_next) &&
+           manifest.isa == vector_isa::avx2 &&
            manifest.numerical == numerical_mode::split &&
            manifest.stores == store_mode::temporal &&
            manifest.probe_hops != 0 && manifest.probe_hops <= 64 &&

@@ -4,11 +4,11 @@
 
 - Prototype Flow 1.8.0 [CPU primitives](docs/api/cpu-primitives.md),
   opt-in [task traffic accounting](docs/api/runtime.md#fixed-cpu-admission)
-  for managed callbacks.
+  and two new [registered CPU kernels](docs/api/cpu.md).
   Use `runtime_config::require_task_charge` to reject unpriced useful CPU
   tasks before accepting a managed graph. Existing defaults are unchanged.
   Rebuild all linked libraries, installed consumers and providers together.
-  Task descriptors, traces, runtime storage
+  Task descriptors, traces, runtime storage and vector operation layouts
   can change size. Query storage requirements for the new build.
 
 - Expose a proven common completion scheduler through nested `starts_on`

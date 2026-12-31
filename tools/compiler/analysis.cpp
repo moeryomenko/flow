@@ -390,16 +390,26 @@ bool analyzer::parse_kernel(clang::FunctionDecl const &function,
   auto const isa = fields[3] == "avx2"       ? vector_isa::avx2
                    : fields[3] == "avx2_fma" ? vector_isa::avx2_fma
                                              : vector_isa::avx512f;
-  if ((fields[2] != "affine_f32" && fields[2] != "probe_u32") ||
-      (fields[4] != "split" && fields[4] != "fused") ||
+
+  kernel_kind kind;
+  if (fields[2] == "affine_f32")
+    kind = kernel_kind::affine_f32;
+  else if (fields[2] == "probe_u32")
+    kind = kernel_kind::probe_u32;
+  else if (fields[2] == "probe_refill_u32")
+    kind = kernel_kind::probe_refill_u32;
+  else if (fields[2] == "positive_square_sum_i32")
+    kind = kernel_kind::positive_square_sum_i32;
+  else
+    return error(loc, "incompatible numerical policy or kernel settings");
+  if ((fields[4] != "split" && fields[4] != "fused") ||
       (fields[5] != "temporal" && fields[5] != "streaming"))
     return error(loc, "incompatible numerical policy or kernel settings");
 
   item.prefetch = fields[8] == "true";
 
   auto const declaration = kernel_manifest{
-      fields[2] == "affine_f32" ? kernel_kind::affine_f32
-                                : kernel_kind::probe_u32,
+      kind,
       isa,
       fields[4] == "split" ? numerical_mode::split : numerical_mode::fused,
       fields[5] == "temporal" ? store_mode::temporal : store_mode::streaming,

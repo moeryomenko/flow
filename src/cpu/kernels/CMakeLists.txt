@@ -36,6 +36,8 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND
   endfunction()
 
   add_flow_isa(avx2 avx2.cpp -mavx2 -mno-fma -mno-avx512f)
+  add_flow_isa(reduce-avx2 reduce-avx2.cpp -mavx2 -mno-fma -mno-avx512f)
+  add_flow_isa(refill-avx2 refill-avx2.cpp -mavx2 -mno-fma -mno-avx512f)
   add_flow_isa(fma fma.cpp -mavx2 -mfma -mno-avx512f)
   add_flow_isa(avx512 avx512.cpp -mno-fma -mavx512f)
 else()

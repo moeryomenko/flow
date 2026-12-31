@@ -62,6 +62,11 @@ int main() {
   if (unsupported || unsupported.error() != cpu::kernel_error::unsupported)
     return 1;
 
+  auto const sum = cpu::register_kernel(
+      scheduler, {.kind = cpu::kernel_kind::positive_square_sum_i32});
+  if (sum || sum.error() != cpu::kernel_error::unsupported)
+    return 1;
+
 #if defined(__linux__) && defined(__x86_64__)
   ex::fixed_thread_pool pool(1, 1, ex::fixed_pool_placement::pinned_vector);
 #else

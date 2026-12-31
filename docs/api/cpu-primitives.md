@@ -81,3 +81,10 @@ must bound its own step, provide a finite termination policy and check for stop
 at appropriate boundaries. A cancelled batch has no implicit rollback.
 Copying a cursor duplicates progress only and does not copy external state
 or grant a second writer permission. The same applies to a moved cursor.
+
+The native differential test in `tests/cpu/amac-avx2.cpp` uses two independent
+batches of eight lanes. Each advances one hop per turn, prefetches only valid
+successors with work left and yields to the other batch by returning from
+`advance(1,step)`. A prefetch gives no readiness notification. The test driver
+runs to completion synchronously. The registered `probe_refill_u32` uses one such batch with demand loads only.
+See [registered kernels](cpu.md) for its segment and publication contract.

@@ -6,6 +6,9 @@ uses the same hosted task/vector worker fabric as `flow::hosted`,
 which also remains usable for this API. `schedule(vector_scheduler)`
 still schedules arbitrary work.
 
+For allocation-free synchronous operations, see
+[masks, ordered folds and independent batches](cpu-primitives.md).
+
 ## Worker placement and registration
 
 Construct a `fixed_thread_pool` with
@@ -43,6 +46,8 @@ its own alternative through the task view.
 | `affine_f32` | `avx2`, `avx512f` | `split` | `temporal` or `streaming`; no probe settings |
 | `affine_f32` | `avx2_fma` | `fused` | Same as above |
 | `probe_u32` | `avx2` | `split` (integer kernel) | `temporal`; 1–64 hops, 1–8 rounds per segment, at most the hop count; optional `prefetch_next` |
+| `probe_refill_u32` | `avx2` | `split` | Same bounds as the fixed probe, temporal stores and demand only |
+| `positive_square_sum_i32` | `avx2` | `split` | Temporal stores, no probe settings |
 
 Affine writes `input * scale + bias` using `dispatch_options` (default
 identity parameters). Split rounds the multiply and the add separately;
@@ -53,7 +58,7 @@ reassociation, approximation, or reduction. Reproducibility is scoped to
 one selected variant, supported platform and compiler build; NaN payload
 identity across builds or variants is not promised.
 
-Probe treats the input as a table of native `uint32_t` next indices, and
+The fixed probe treats the input as a table of native `uint32_t` next indices, and
 `starts` as one initial index for each output. It follows at most the
 requested number of hops and writes the resulting index. A starting or
 loaded index outside the table produces `UINT32_MAX` for that chain.
@@ -62,6 +67,24 @@ indices and leases across yields. It never waits for a prefetched address
 to become cache-resident. `prefetch_next` requests L1-oriented read
 prefetch (`T0`) for the next legal element of each live chain, at most once
 per chain per round and never after the final hop.
+
+The refill probe computes the same per-ID result. Each segment advances
+one batch of eight slots for at most `r = probe_rounds_per_segment` rounds.
+A round advances each active ID by at most one hop. A terminal lane writes
+its result immediately and can take a new ID at the next round. Each ID
+consumes at least one slot-round, even with an invalid start. The bound
+per segment is `p = 8*r` starts, indirect demands and outputs each. The
+conservative modeled charge is `{3*p+8,p,p,0}`, including write allocation.
+There is no speculative issue. IDs, next indices and remaining hops are
+local to the operation. Only the complete result is consumable on value.
+
+The integer reduction sums the squares of the positive elements of a
+native `int32_t` span modulo 2^64. A segment consumes up to 1,024 elements.
+Two AVX2 accumulators feed one operation-local partial. The final segment
+writes a single native `uint64_t`. Every segment, including the tail, uses
+the common experiment envelope `{195,66,0,0}`. This covers input, possible
+scratch read and write allocation for the staged control, output and slack.
+Both integer kernels ignore the affine scale and bias.
 
 ## Bindings and completion
 
@@ -85,7 +108,9 @@ outputs, including accesses through distinct mappings of the same memory.
   whole number of 64-byte output cache lines. Choose it explicitly for
   write-only results when avoiding output-cache allocation is useful on
   the deployment; temporal is the default.
-- Probe requires `starts` and output of equal length and a table of no
+- Reduction requires an empty starts lease, a writable output of exactly
+  eight bytes aligned for `uint64_t` and no overlap with input.
+- Either probe requires `starts` and output of equal length and a table of no
   more than `INT32_MAX` elements. The output must be writable and may not
   overlap either input (for affine, it may not overlap the input).
 
@@ -102,8 +127,9 @@ freezing the terminal outcome. A stop seen before admission consumes no
 segment charge. A committed charge is retained even if the body is
 skipped. Polling does not wake the pool or interrupt a tile. Once the
 outcome is frozen, delivery
-does not poll again. A stopped operation may have written a prefix of its
-output; callers must only consume the entire result on value.
+does not poll again. A stopped operation may have written a prefix,
+an arbitrary subset of IDs for refill, or even the final result if stop
+raced the last store. Consume results only on value.
 Operation leases and the queue entry are retired before invoking the
 receiver. Receivers may run concurrently on different workers and may
 destroy the completed operation.
@@ -115,7 +141,7 @@ tiles and before stop delivery. The fabric's mutex then publishes the
 result; the receiver must synchronize separately with any other consumer.
 The fence is not a storage-durability guarantee.
 
-Both kernels use reserved queue backing and fixed operation-state
+All kernels use reserved queue backing and fixed operation-state
 scratch. The internal admission ledger charges modeled read/write lines,
 irregular accesses and prefetch requests for each segment in observe
 mode. A continuation settles its permit before yielding and reacquires

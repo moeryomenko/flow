@@ -1,4 +1,6 @@
 #include "kernels.hpp"
+#include "reduce.hpp"
+#include "refill.hpp"
 
 #if defined(FLOW_PERF_OBS_02)
 #include "../../memory/diagnostic/perf.hpp"
@@ -83,7 +85,21 @@ auto detail::kernel_access::start(vector_scheduler const &scheduler,
   admission::traffic charge{2 * (kernels::affine_lines + 1),
                             kernels::affine_lines + 1, 0, 0};
 
-  if (manifest.kind == kernel_kind::probe_u32) {
+  if (manifest.kind == kernel_kind::positive_square_sum_i32) {
+    if (work.bindings.starts || output->size() != sizeof(std::uint64_t) ||
+        !aligned(*output, alignof(std::uint64_t)))
+      return kernel_publication::invalid_bindings;
+
+    // Fixed envelope for both experimental code paths. Includes a potential
+    // aligned 4 KiB scratch pass (write-allocate + read) and terminal store.
+    constexpr auto lines =
+        kernels::reduction_elements * word / kernels::line_bytes;
+
+    static_assert(lines == 64);
+
+    charge = {3 * lines + 3, lines + 2, 0, 0};
+  } else if (manifest.kind == kernel_kind::probe_u32 ||
+             manifest.kind == kernel_kind::probe_refill_u32) {
     if (!aligned(starts, word) || starts.size() != output->size() ||
         overlaps(starts, *output) ||
         input.size() / word > std::numeric_limits<std::int32_t>::max())
@@ -91,7 +107,14 @@ auto detail::kernel_access::start(vector_scheduler const &scheduler,
 
     auto const probes = admission::quantity{manifest.probe_rounds_per_segment} *
                         work.probe.next.size();
-    charge = {probes + 8, 2, probes, manifest.prefetch_next ? probes : 0};
+    if (manifest.kind == kernel_kind::probe_refill_u32) {
+      // Up to one new ID, indirect load and output per slot per round.
+      // Charge an entire line for each start, demand and write allocation.
+      charge = {3 * probes + 8, probes, probes, 0};
+      work.refill = simd::batch<8, simd::mode::refill>{starts.size() / word};
+    } else {
+      charge = {probes + 8, 2, probes, manifest.prefetch_next ? probes : 0};
+    }
   } else if (work.bindings.starts || input.size() != output->size() ||
              (manifest.stores == store_mode::streaming &&
               !aligned(*output, kernels::line_bytes))) {
@@ -169,8 +192,28 @@ bool detail::kernel_access::step(void *context) noexcept {
   auto &work = *static_cast<kernel_work *>(context);
 
   auto const manifest = work.handle.manifest_;
-  auto const input = work.bindings.input.bytes();
 
+  auto const input = work.bindings.input.bytes();
+  if (manifest.kind == kernel_kind::positive_square_sum_i32) {
+    auto const size =
+        std::min(input.size() - work.cursor,
+                 kernels::reduction_elements * sizeof(std::int32_t));
+    work.partial +=
+        kernels::positive_square_sum_avx2(input.subspan(work.cursor, size));
+    work.cursor += size;
+
+    if (work.cursor != input.size())
+      return true;
+
+    std::memcpy(work.output.data(), &work.partial, sizeof work.partial);
+
+    return false;
+  }
+  if (manifest.kind == kernel_kind::probe_refill_u32)
+    return kernels::refill_avx2(input, work.bindings.starts.bytes(),
+                                work.output, work.refill, work.probe.next,
+                                work.left, manifest.probe_hops,
+                                manifest.probe_rounds_per_segment);
   if (manifest.kind == kernel_kind::affine_f32) {
     auto segment_elements = kernels::affine_elements;
 #if defined(FLOW_PERF_OBS_02)
@@ -212,7 +255,7 @@ bool detail::kernel_access::step(void *context) noexcept {
     perf_obs02::kernel_end(first_kernel_sample);
 #endif
     work.cursor += size;
-  } else {
+  } else if (manifest.kind == kernel_kind::probe_u32) {
     auto &state = work.probe;
 
     if (state.remaining == 0) {
@@ -232,6 +275,8 @@ bool detail::kernel_access::step(void *context) noexcept {
     auto const size = state.chains * sizeof(std::uint32_t);
     std::memcpy(work.output.data() + work.cursor, state.next.data(), size);
     work.cursor += size;
+  } else {
+    std::terminate(); // Registration rejects unrecognized kinds.
   }
 
   return work.cursor != work.output.size();

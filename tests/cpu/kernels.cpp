@@ -71,6 +71,25 @@ void policy() {
   invalid = cpu::register_kernel(pool.get_vector_scheduler(),
                                  {.kind = cpu::kernel_kind::probe_u32});
   verify(!invalid && invalid.error() == cpu::kernel_error::invalid_manifest);
+  invalid = cpu::register_kernel(pool.get_vector_scheduler(),
+                                 {.kind = cpu::kernel_kind::probe_refill_u32,
+                                  .probe_hops = 7,
+                                  .probe_rounds_per_segment = 2,
+                                  .prefetch_next = true});
+  verify(!invalid && invalid.error() == cpu::kernel_error::invalid_manifest);
+  constexpr auto kind = cpu::kernel_kind::positive_square_sum_i32;
+  for (auto manifest :
+       {cpu::kernel_manifest{.kind = kind, .isa = avx512f},
+        cpu::kernel_manifest{.kind = kind,
+                             .numerical = cpu::numerical_mode::fused},
+        cpu::kernel_manifest{.kind = kind,
+                             .stores = cpu::store_mode::streaming},
+        cpu::kernel_manifest{.kind = kind, .probe_hops = 1},
+        cpu::kernel_manifest{.kind = kind, .probe_rounds_per_segment = 1},
+        cpu::kernel_manifest{.kind = kind, .prefetch_next = true}}) {
+    invalid = cpu::register_kernel(pool.get_vector_scheduler(), manifest);
+    verify(!invalid && invalid.error() == cpu::kernel_error::invalid_manifest);
+  }
 }
 
 enum class signal { none, value, stopped, other_error, busy };
@@ -317,6 +336,7 @@ void probes(cpu::vector_scheduler scheduler) {
   memory::unit_slot next_slot(root), starts_slot(root), output_slot(root);
 
   for (auto *table_bytes : {readable, readable + page_size - sizeof(next)}) {
+    starts = initial;
     std::memcpy(table_bytes, next.data(), sizeof(next));
     auto table = retain(next_slot, root, {table_bytes, sizeof(next)});
     auto from =
@@ -332,6 +352,36 @@ void probes(cpu::vector_scheduler scheduler) {
       return cpu::kernel_bindings{input, *destination,
                                   read_slice(from, 0, bytes)};
     };
+
+    auto refill = cpu::register_kernel(
+        scheduler, {.kind = cpu::kernel_kind::probe_refill_u32,
+                    .probe_hops = hops,
+                    .probe_rounds_per_segment = rounds});
+    verify(refill.has_value());
+    for (std::size_t n = 1; n <= output.size(); ++n) {
+      observation result;
+      output.fill(untouched);
+      run(scheduler, *refill, bind(n), result);
+      verify(result.result == signal::value);
+      verify(std::ranges::equal(std::span(output).first(n),
+                                std::span(expected).first(n)));
+      verify(std::ranges::all_of(std::span(output).subspan(n),
+                                 [](auto v) { return v == untouched; }));
+    }
+    {
+      starts.fill(0U); // Cycle 0 -> 1 -> 2 -> 0.
+      starts[0] = terminal;
+      starts[8] = terminal;
+      observation result;
+      output.fill(untouched);
+      flow::inplace_stop_source source;
+      unsigned polls{};
+      run(scheduler, *refill, bind(output.size()), result, {}, &source, &polls,
+          6);
+      verify(result.result == signal::stopped && polls == 6);
+      for (std::size_t i = 0; i < output.size(); ++i)
+        verify(output[i] == ((i == 0 || i == 8) ? terminal : untouched));
+    }
 
     for (bool prefetch : {false, true}) {
       starts = initial;
@@ -382,6 +432,68 @@ void probes(cpu::vector_scheduler scheduler) {
   verify(munmap(mapping, mapped) == 0);
   std::puts(
       "native AMAC: guarded masked gathers, demand/prefetch, yields and stop");
+}
+
+void reduction(cpu::vector_scheduler scheduler) {
+  constexpr auto kind = cpu::kernel_kind::positive_square_sum_i32;
+  auto kernel = cpu::register_kernel(scheduler, {.kind = kind});
+  verify(kernel.has_value());
+  alignas(64) std::array<std::int32_t, 2051> input{};
+  alignas(64) std::array<std::uint64_t, 2> output{};
+  constexpr std::uint64_t canary = 0xcafe12345678ULL;
+  constexpr auto hi = std::numeric_limits<std::int32_t>::max();
+  constexpr auto lo = std::numeric_limits<std::int32_t>::min();
+  constexpr std::array<std::int32_t, 6> pattern{hi, -2, lo, 0, 3, 5};
+  for (std::size_t i = 0; i < input.size(); ++i)
+    input[i] = pattern[i % pattern.size()];
+
+  memory::root_account root;
+  verify(root.configure(32768, 1, 2).has_value());
+  memory::unit_slot from(root), to(root);
+  auto in = retain(from, root, std::as_writable_bytes(std::span(input)));
+  auto out = retain(to, root, std::as_writable_bytes(std::span(output)), 8);
+  auto const target = [&](std::size_t offset, std::size_t bytes) {
+    auto dst = out.slice(offset, bytes, memory::access_mode::read_write);
+    verify(dst.has_value());
+    return *dst;
+  };
+  auto const bind = [&](std::size_t n) {
+    return cpu::kernel_bindings{read_slice(in, 0, n * sizeof(input[0])),
+                                target(0, 8)};
+  };
+  for (auto n : {1U, 7U, 8U, 1023U, 1024U, 1025U, 2051U}) {
+    observation result;
+    output.fill(canary);
+    std::uint64_t expected{};
+    for (auto x : std::span(input).first(n)) {
+      auto const y = x > 0 ? static_cast<std::uint64_t>(x) : 0U;
+      expected += y * y;
+    }
+    run(scheduler, *kernel, bind(n), result);
+    verify(result.result == signal::value);
+    verify(output[0] == expected && output[1] == canary);
+  }
+
+  output.fill(canary);
+  auto const src = read_slice(in, 0, sizeof(input));
+  for (auto const &bad :
+       {cpu::kernel_bindings{src, target(0, 4)},
+        cpu::kernel_bindings{src, target(4, 8)},
+        cpu::kernel_bindings{src, target(0, 16)},
+        cpu::kernel_bindings{src, target(0, 8), src},
+        cpu::kernel_bindings{read_slice(out, 0, 8), target(0, 8)}}) {
+    observation result;
+    run(scheduler, *kernel, bad, result);
+    verify(result.result == signal::other_error &&
+           result.error == cpu::dispatch_error::invalid_bindings);
+  }
+  observation stopped;
+  flow::inplace_stop_source source;
+  unsigned polls{};
+  // One start poll and three polls per finished segment.
+  run(scheduler, *kernel, bind(input.size()), stopped, {}, &source, &polls, 6);
+  verify(stopped.result == signal::stopped && polls == 6);
+  verify(output[0] == canary && output[1] == canary);
 }
 
 void streaming(cpu::vector_scheduler scheduler, bool two_issuers) {
@@ -475,6 +587,10 @@ int main(int argc, char **argv) {
 
       "kernels/guarded probe and cancellation"_test = [&] {
         probes(scheduler);
+      };
+
+      "kernels/segmented integer reduction and stop"_test = [&] {
+        reduction(scheduler);
       };
 
       "kernels/streaming dispatch"_test = [&] {

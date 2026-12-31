@@ -231,3 +231,12 @@ function(flow_cpu_primitive_test name)
 endfunction()
 
 flow_cpu_primitive_test(primitives primitives.cpp)
+if(TARGET flow-kernel-reduce-avx2)
+  set_source_files_properties(amac-avx2.cpp PROPERTIES COMPILE_OPTIONS
+    "-march=x86-64;-mavx2;-mno-fma;-mno-avx512f;-fno-lto")
+  flow_cpu_primitive_test(amac amac-check.cpp amac-avx2.cpp)
+  flow_cpu_primitive_test(reduce reduce-check.cpp)
+  flow_cpu_primitive_test(refill refill-check.cpp)
+  set_tests_properties(flow.cpu.amac flow.cpu.reduce flow.cpu.refill
+    PROPERTIES SKIP_RETURN_CODE 77)
+endif()

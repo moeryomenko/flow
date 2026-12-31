@@ -1,5 +1,6 @@
 #pragma once
 
+#include <flow/cpu/primitives.hpp>
 #include <flow/hosted.hpp>
 #include <flow/memory.hpp>
 
@@ -13,7 +14,12 @@
 
 namespace flow::cpu {
 
-enum class kernel_kind : std::uint8_t { affine_f32, probe_u32 };
+enum class kernel_kind : std::uint8_t {
+  affine_f32,
+  probe_u32,
+  positive_square_sum_i32,
+  probe_refill_u32,
+};
 enum class vector_isa : std::uint8_t { avx2, avx2_fma, avx512f };
 enum class numerical_mode : std::uint8_t { split, fused };
 enum class store_mode : std::uint8_t { temporal, streaming };
@@ -25,7 +31,7 @@ enum class dispatch_error : std::uint8_t {
   busy,
 };
 
-// Built-in version 1 variants. Probe options apply only to probe_u32.
+// Built-in version 1 variants. Only the fixed probe supports prefetch.
 struct kernel_manifest {
   kernel_kind kind{kernel_kind::affine_f32};
   vector_isa isa{vector_isa::avx2};
@@ -85,6 +91,9 @@ struct kernel_work {
     std::size_t chains{};
     std::uint8_t remaining{};
   } probe{};
+  std::uint64_t partial{};
+  simd::batch<8, simd::mode::refill> refill{0};
+  std::array<std::uint8_t, 8> left{};
 };
 
 [[nodiscard]] auto publish_kernel(vector_scheduler const &scheduler,
