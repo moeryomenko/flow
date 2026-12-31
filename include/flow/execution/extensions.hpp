@@ -39,6 +39,229 @@ using ::flow::ext::timeout_error;
 
 namespace detail {
 
+template <class Start> struct cleanup_start {
+  [[no_unique_address]] Start start;
+  const Start &query(child_start_query) const noexcept { return start; }
+};
+
+// A cleanup can follow any primary completion. Use only a single proven
+// primary channel. A resource use always follows acquire value.
+template <class Input, class Env, bool Resource> struct cleanup_context {
+  using E = child_environment<Env>;
+
+  static consteval auto origin() {
+    if constexpr (uniform_completion_signatures<Input, E>() &&
+                  preserves_child_route<Input, E>()) {
+      using Sigs = completion_signatures_of_t<Input, E>;
+
+      constexpr bool v = count_signatures<set_value_t, Sigs> != 0;
+      constexpr bool e = count_signatures<set_error_t, Sigs> != 0;
+      constexpr bool s = count_signatures<set_stopped_t, Sigs> != 0;
+      if constexpr (v && (Resource || (!e && !s)))
+        return set_value_t{};
+      else if constexpr (e && !v && !s)
+        return set_error_t{};
+      else if constexpr (s && !v && !e)
+        return set_stopped_t{};
+      else
+        return unknown_site{};
+    } else {
+      return unknown_site{};
+    }
+  }
+
+  static auto snapshot(const Input &source, const Env &env) noexcept {
+    using Tag = decltype(origin());
+    if constexpr (completion_tag<Tag> && requires(const E &e) {
+                    {
+                      get_completion_scheduler<Tag>(get_env(source), e)
+                    } noexcept -> snapshot_scheduler;
+                  }) {
+      return start_environment{
+          read_completion_scheduler<Tag, true>(get_env(source), E{env})};
+    } else if constexpr (preserves_child_route<Input, E>() &&
+                         completes_inline<Input, E>() && requires(const E &e) {
+                           {
+                             get_start_scheduler(e)
+                           } noexcept -> snapshot_scheduler;
+                         }) {
+      return start_environment{get_start_scheduler(E{env})};
+    } else {
+      return unknown_site{};
+    }
+  }
+
+  using Start = decltype(snapshot(std::declval<const Input &>(),
+                                  std::declval<const Env &>()));
+  using Next = native::detail::joined_env<cleanup_start<Start>, Env>;
+  // The last retirement, a use setup failure or the start frame can run
+  // release. Neither the acquire nor the use site proves where this is.
+  using Release = native::detail::joined_env<cleanup_start<unknown_site>, Env>;
+  [[no_unique_address]] Start start;
+
+  explicit cleanup_context(const native_child<Input> &input,
+                           const Env &env) noexcept
+      : start(snapshot(input.source, env)) {}
+  Next next(Env env) const noexcept { return {{start}, env}; }
+  static Release release(Env env) noexcept { return {{}, env}; }
+};
+
+} // namespace detail
+} // namespace flow::execution
+
+namespace flow::ext::detail {
+template <class Input, class Env, bool Resource>
+struct cleanup_context<execution::detail::native_child<Input>, Env, Resource>
+    : execution::detail::cleanup_context<Input, Env, Resource> {
+  using execution::detail::cleanup_context<Input, Env,
+                                           Resource>::cleanup_context;
+};
+} // namespace flow::ext::detail
+
+namespace flow::execution {
+namespace detail {
+
+template <class E> struct cleanup_probe {
+  const E &env;
+  const E &get_env() const noexcept { return env; }
+};
+
+template <class Tag, class Data, class Input, class... Rest>
+  requires(std::same_as<Tag, ext::finally_t> ||
+           std::same_as<Tag, ext::finally_always_t> ||
+           std::same_as<Tag, ext::with_resource_t>)
+struct extension_attrs<native::detail::sender_expression<
+    Tag, Data, native_child<Input>, Rest...>> {
+  using Source =
+      native::detail::sender_expression<Tag, Data, native_child<Input>,
+                                        Rest...>;
+  static constexpr bool resource = std::same_as<Tag, ext::with_resource_t>;
+  const Source &source;
+
+  template <class E> using Bridge = native_poll_environment<cleanup_probe<E>>;
+  template <class E>
+  using Env = native::detail::scoped_forwarding_env<Bridge<E>>;
+
+  // Keep the extension's existing dispatch domain independent of the
+  // public channel calculation below.
+  auto query(get_completion_domain_t<>, const auto &) const noexcept {
+    return default_domain{};
+  }
+
+  template <class Channel, class E>
+  static auto resolve(const Source &s, const Env<E> &env) noexcept {
+    using First = child_environment<Env<E>>;
+
+    const auto &input = s.template get<2>();
+    if constexpr (!native::sender_in<Source, Bridge<E>> ||
+                  !uniform_route_transform<extension_sender<Source>, E,
+                                           extension_sender<Source>> ||
+                  !uniform_completion_signatures<Input, First>() ||
+                  !preserves_child_route<Input, First>()) {
+      return unknown_site{};
+    } else {
+      using Primary = completion_signatures_of_t<Input, First>;
+
+      constexpr bool primary = count_signatures<Channel, Primary> != 0;
+      if constexpr (resource) {
+        using Plan = ext::detail::resource_plan_t<Source, Bridge<E>>;
+
+        using Use =
+            decltype(public_signatures(typename Plan::Outcomes::signatures{}));
+
+        using Released =
+            decltype(public_signatures(typename Plan::ReleaseFailures{}));
+        // A release sender does not exist until acquire succeeds. Do not
+        // invoke its factory or infer an instance from its type.
+        if constexpr (!std::same_as<Channel, set_value_t> && primary &&
+                      count_signatures<Channel, Use> == 0 &&
+                      count_signatures<Channel, Released> == 0 &&
+                      (!std::same_as<Channel, set_error_t> || Plan::nothrow))
+          return read<Channel>(input.source, First{env});
+        else
+          return unknown_site{};
+      } else {
+        using Plan = ext::detail::finally_plan_t<Source, Bridge<E>>;
+
+        using Context = cleanup_context<Input, Env<E>, false>;
+
+        using Next = child_environment<typename Context::Next>;
+
+        const auto &cleanup = s.template get<3>().source;
+
+        using Cleanup = std::remove_cvref_t<decltype(cleanup)>;
+        if constexpr (!uniform_completion_signatures<Cleanup, Next>() ||
+                      !preserves_child_route<Cleanup, Next>()) {
+          return unknown_site{};
+        } else {
+          using Last = completion_signatures_of_t<Cleanup, Next>;
+
+          constexpr bool error = std::same_as<Channel, set_error_t>;
+          constexpr bool capture = error && !Plan::Outcomes::nothrow;
+          constexpr bool bypass = capture && std::same_as<Tag, ext::finally_t>;
+          constexpr bool replay = count_signatures<set_value_t, Last> != 0 &&
+                                  (primary || (capture && !bypass));
+          constexpr bool override_result =
+              !std::same_as<Channel, set_value_t> &&
+              count_signatures<Channel, Last> != 0;
+          // A failed capture may bypass cleanup. A guaranteed inline
+          // cleanup also delivers directly on the primary completion site.
+          constexpr bool direct = bypass && !replay && !override_result;
+
+          constexpr bool local =
+              (replay || override_result) && completes_inline<Cleanup, Next>();
+          if constexpr ((direct || local) && requires {
+                          Context::snapshot(input.source, env).scheduler;
+                        }) {
+            return Context::snapshot(input.source, env).scheduler;
+          } else if constexpr (!bypass && replay != override_result) {
+            using Route = std::conditional_t<replay, set_value_t, Channel>;
+            return read<Route>(cleanup, Next{Context(input, env).next(env)});
+          } else {
+            return unknown_site{};
+          }
+        }
+      }
+    }
+  }
+
+  template <class Channel, class S, class E>
+  static auto read(const S &s, const E &e) noexcept {
+    if constexpr (requires {
+                    {
+                      get_completion_scheduler<Channel>(get_env(s), e)
+                    } noexcept -> snapshot_scheduler;
+                  })
+      return read_completion_scheduler<Channel, true>(get_env(s), e);
+    else if constexpr (completes_inline<S, E>() && requires {
+                         {
+                           get_start_scheduler(e)
+                         } noexcept -> snapshot_scheduler;
+                       })
+      return get_start_scheduler(e);
+    else
+      return unknown_site{};
+  }
+
+  template <class Channel, class E>
+    requires requires(const Source &s, const Env<E> &env) {
+      { resolve<Channel, E>(s, env) } -> snapshot_scheduler;
+    }
+  auto query(get_completion_scheduler_t<Channel>, const E &e) const noexcept {
+    const cleanup_probe<E> probe{e};
+    return resolve<Channel, E>(source, Env<E>{Bridge<E>{&probe}});
+  }
+
+  template <class Sig, class E>
+    requires(!requires(const extension_attrs &attrs, const E &e) {
+      attrs.query(get_completion_scheduler<typename signature_parts<Sig>::tag>,
+                  e);
+    })
+  std::true_type query(route_conflict<Sig>, const E &) const noexcept {
+    return {};
+  }
+};
+
 template <sender S>
 auto capture_child(S &&source) noexcept(
     std::is_nothrow_constructible_v<std::decay_t<S>, S>) {

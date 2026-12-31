@@ -6,6 +6,10 @@
   with `flow::execution::select<I...>` and expose
   [paired probe registration](docs/api/cpu.md#adaptive-probe-selection)
   through `flow::execution::register_probe_pair`. Both are Flow extensions.
+- Preserve proven completion routes across `finally`, `finally_always`
+  and `with_resource`. Ambiguous routes no longer give nested work a
+  misleading parent start scheduler. Rebuild consumers using these
+  sender types or their operation storage requirements.
 
 - Expose the value completion scheduler of `flow::execution::dispatch` and
   add the forwarding [get_vector_scheduler](docs/api/execution-v2.md)

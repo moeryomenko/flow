@@ -71,6 +71,8 @@ template <class T> auto original_token(native_poll_token<T> token) noexcept {
 // Each nested resource can replace it with its own, shorter-lived hold.
 struct retirement_query : forwarding_query_t {};
 
+struct child_start_query {};
+
 template <class E> struct child_environment {
   E environment;
   // A property query may return a reference into a by-value environment.
@@ -95,8 +97,16 @@ template <class E> struct child_environment {
     }
   }
 
+  auto query(get_start_scheduler_t) const noexcept
+    requires requires { environment.query(child_start_query{}).scheduler; }
+  {
+    return environment.query(child_start_query{}).scheduler;
+  }
+
   template <forwarding_query_type Q, class... A>
     requires(!std::same_as<Q, get_stop_token_t>) &&
+            (!std::same_as<Q, get_start_scheduler_t> ||
+             !requires { environment.query(child_start_query{}); }) &&
             requires(const E &e, Q q, A &&...args) {
               parent_of(e).query(q, std::forward<A>(args)...);
             }
@@ -640,6 +650,8 @@ template <class S, class R> struct handoff_operation : handoff_destination<R> {
 
 template <class S, class R> struct static_handoff_root;
 
+template <class S> struct extension_attrs;
+
 template <class S, bool Handoff = false> class extension_sender {
   template <class, class> friend struct static_handoff_root;
   S source;
@@ -649,6 +661,12 @@ public:
   explicit extension_sender(S input) noexcept(
       std::is_nothrow_move_constructible_v<S>)
       : source(std::move(input)) {}
+
+  auto get_env() const noexcept
+    requires requires { extension_attrs<S>{source}; }
+  {
+    return extension_attrs<S>{source};
+  }
 
   template <class Self, class E>
   static consteval auto get_completion_signatures() {

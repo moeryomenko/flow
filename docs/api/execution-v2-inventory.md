@@ -384,6 +384,7 @@ The following are Flow extensions outside the N5050 inventory.
 | --- | --- | --- |
 | `select_t`, `select<I...>` | `<flow/execution.hpp>` | `select-routing` covers forwarding, discovery and inverse routes |
 | `register_probe_pair` | `<flow/execution/hosted.hpp>` | `probe-pair` checks CPU parity, dispatch and pool identity |
+| Cleanup placement | `<flow/execution/extensions.hpp>` | `cleanup-routing` checks child start, terminal delivery and conflict handling |
 
 The private `detail/execution/effects.hpp` machinery groups declared
 signatures by terminal route. Immediate senders complete at start.

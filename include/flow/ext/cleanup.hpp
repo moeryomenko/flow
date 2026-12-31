@@ -136,9 +136,24 @@ concept cleanup_input =
     core::routed_sender<Child, Env> &&
     (!core::static_storage_env<Env> || core::nothrow_routed_sender<Child, Env>);
 
-template <class Primary, class Cleanup, class Env>
-  requires cleanup_input<Primary, Env> && cleanup_input<Cleanup, Env> &&
-           empty_cleanup<Cleanup, Env> &&
+// The public bridge snapshots start information before connecting either
+// child. Native-only senders keep their original forwarding environment.
+template <class Input, class Env, bool Resource> struct cleanup_context {
+  using Next = Env;
+  using Release = Env;
+
+  cleanup_context(const Input &, const Env &) noexcept {}
+  Env next(Env env) const noexcept { return env; }
+  static Env release(Env env) noexcept { return env; }
+};
+
+template <class Input, class Env, bool Resource>
+using context_for = cleanup_context<std::remove_cvref_t<Input>, Env, Resource>;
+
+template <class Primary, class Cleanup, class Env,
+          class Next = typename context_for<Primary, Env, false>::Next>
+  requires cleanup_input<Primary, Env> && cleanup_input<Cleanup, Next> &&
+           empty_cleanup<Cleanup, Next> &&
            requires { outcomes_of<Primary, Env>::nothrow; } &&
            (!core::static_storage_env<Env> ||
             outcomes_of<Primary, Env>::nothrow)
@@ -147,7 +162,7 @@ struct finally_plan {
   using signatures = typename core::merge_signatures<core::type_list<
       typename Outcomes::signatures,
       typename cleanup_signatures<
-          ex::completion_signatures_of_t<Cleanup, Env>>::failures>>::type;
+          ex::completion_signatures_of_t<Cleanup, Next>>::failures>>::type;
 };
 
 template <class S, class Env>
@@ -162,7 +177,9 @@ struct finally_control
   using Primary = part_t<S, 2>;
   using Cleanup = part_t<S, 3>;
   using PrimaryReceiver = core::input_receiver_t<Primary, Env>;
-  using CleanupReceiver = core::input_receiver_t<Cleanup, Env>;
+  using Context = context_for<Primary, Env, false>;
+  using Next = typename Context::Next;
+  using CleanupReceiver = core::input_receiver_t<Cleanup, Next>;
   using PrimaryOperation = ex::connect_result_t<Primary, PrimaryReceiver>;
   using CleanupOperation = ex::connect_result_t<Cleanup, CleanupReceiver>;
   using Outcomes = typename finally_plan_t<S, ex::env_of_t<R>>::Outcomes;
@@ -174,9 +191,10 @@ struct finally_control
   finally_control(S &&source, Receiver &&downstream) noexcept(
       std::is_nothrow_constructible_v<R, Receiver> &&
       core::nothrow_routed_sender<Primary, Env> &&
-      core::nothrow_routed_sender<Cleanup, Env>)
+      core::nothrow_routed_sender<Cleanup, Next>)
       : scope_retirement(core::hold_child_retirement(downstream)),
         receiver(std::forward<Receiver>(downstream)),
+        context(source.template get<2>(), input_env()),
         cleanup(ex::connect(
             std::forward_like<S>(source.template get<3>()),
             CleanupReceiver{
@@ -191,7 +209,7 @@ struct finally_control
   Env input_env() const noexcept {
     return core::forward_with_held_scopes(receiver, scope_retirement);
   }
-  Env child_env() const noexcept { return input_env(); }
+  Next child_env() const noexcept { return context.next(input_env()); }
 
   template <class Channel, class... Args>
   void complete(Args &&...args) noexcept {
@@ -223,6 +241,7 @@ struct finally_control
       scope_retirement;
   R receiver;
   outcome_slot<Outcomes, R> outcome;
+  [[no_unique_address]] Context context;
   CleanupOperation cleanup;
   PrimaryOperation primary;
 };
@@ -389,39 +408,36 @@ struct resource_child {
 };
 
 template <class Acquire, class Use, class Release, class Env,
-          class Handle = resource_handle<Acquire, Env>>
+          class Handle = resource_handle<Acquire, Env>,
+          class Context = context_for<Acquire, Env, true>,
+          class UseEnv = resource_use_env<typename Context::Next>,
+          class ReleaseEnv = resource_release_env<typename Context::Release>>
   requires cleanup_input<Acquire, Env> &&
-           resource_factory<Use, Handle, resource_use_env<Env>> &&
-           resource_factory<Release, Handle, resource_release_env<Env>> &&
-           resource_child<Release, Handle,
-                          resource_release_env<Env>>::nothrow &&
+           resource_factory<Use, Handle, UseEnv> &&
+           resource_factory<Release, Handle, ReleaseEnv> &&
+           resource_child<Release, Handle, ReleaseEnv>::nothrow &&
            cleanup_signatures<ex::completion_signatures_of_t<
-               resource_sender<Release, Handle>,
-               resource_release_env<Env>>>::release &&
+               resource_sender<Release, Handle>, ReleaseEnv>>::release &&
            requires {
-             outcomes_of<resource_sender<Use, Handle>,
-                         resource_use_env<Env>>::nothrow;
+             outcomes_of<resource_sender<Use, Handle>, UseEnv>::nothrow;
            } &&
            (!core::static_storage_env<Env> ||
-            (resource_child<Use, Handle, resource_use_env<Env>>::nothrow &&
-             outcomes_of<resource_sender<Use, Handle>,
-                         resource_use_env<Env>>::nothrow))
+            (resource_child<Use, Handle, UseEnv>::nothrow &&
+             outcomes_of<resource_sender<Use, Handle>, UseEnv>::nothrow))
 struct resource_plan {
   using Resource = Handle;
-  using UseChild = resource_child<Use, Handle, resource_use_env<Env>>;
-  using ReleaseChild =
-      resource_child<Release, Handle, resource_release_env<Env>>;
-  using Outcomes =
-      outcomes_of<typename UseChild::Sender, resource_use_env<Env>>;
+  using UseChild = resource_child<Use, Handle, UseEnv>;
+  using ReleaseChild = resource_child<Release, Handle, ReleaseEnv>;
+  using Outcomes = outcomes_of<typename UseChild::Sender, UseEnv>;
+  using ReleaseFailures =
+      typename cleanup_signatures<ex::completion_signatures_of_t<
+          typename ReleaseChild::Sender, ReleaseEnv>>::failures;
   static constexpr bool nothrow = UseChild::nothrow && Outcomes::nothrow;
   using signatures = core::with_capture_error<
       typename core::merge_signatures<core::type_list<
           ex::transform_completion_signatures_of<
               Acquire, Env, ex::completion_signatures<>, discard_success>,
-          typename Outcomes::signatures,
-          typename cleanup_signatures<ex::completion_signatures_of_t<
-              typename ReleaseChild::Sender,
-              resource_release_env<Env>>>::failures>>::type,
+          typename Outcomes::signatures, ReleaseFailures>>::type,
       nothrow>;
 };
 
@@ -439,6 +455,7 @@ struct resource_control
   using Env = core::scoped_forwarding_env<ex::env_of_t<R>>;
   using Plan = resource_plan_t<S, ex::env_of_t<R>>;
   using Acquire = part_t<S, 2>;
+  using Context = context_for<Acquire, Env, true>;
   using AcquireReceiver = core::input_receiver_t<Acquire, Env>;
   using AcquireOperation = ex::connect_result_t<Acquire, AcquireReceiver>;
   using UseChild = typename Plan::UseChild;
@@ -455,8 +472,9 @@ struct resource_control
   struct use_port {
     resource_control &state;
 
-    auto child_env() const noexcept -> resource_use_env<Env> {
-      return {{state.retirement}, state.input_env()};
+    auto child_env() const noexcept
+        -> resource_use_env<typename Context::Next> {
+      return {{state.retirement}, state.context.next(state.input_env())};
     }
 
     template <class Channel, class... Args>
@@ -472,6 +490,7 @@ struct resource_control
       core::nothrow_routed_sender<Acquire, Env>)
       : scope_retirement(core::hold_child_retirement(downstream)),
         receiver(std::forward<Receiver>(downstream)),
+        context(source.template get<2>(), input_env()),
         factories(std::forward_like<S>(source.template get<1>())),
         acquire(ex::connect(
             std::forward_like<S>(source.template get<2>()),
@@ -484,8 +503,9 @@ struct resource_control
     return core::forward_with_held_scopes(receiver, scope_retirement);
   }
 
-  auto child_env() const noexcept -> resource_release_env<Env> {
-    return {{}, input_env()};
+  auto child_env() const noexcept
+      -> resource_release_env<typename Context::Release> {
+    return {{}, Context::release(input_env())};
   }
 
   template <class Channel, class... Args>
@@ -556,6 +576,7 @@ struct resource_control
   [[no_unique_address]] core::child_retirement_t<ex::env_of_t<R>>
       scope_retirement;
   R receiver;
+  [[no_unique_address]] Context context;
   Factories factories;
   std::optional<typename Plan::Resource> handle;
   outcome_slot<typename Plan::Outcomes, R> outcome;

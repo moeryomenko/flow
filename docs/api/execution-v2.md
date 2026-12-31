@@ -703,6 +703,17 @@ same operation twice.
   release)` gives both factories a borrowed handle and releases after use,
   including errors. Forwarding properties, allocator identity and stop
   follow the child environment. Use `unstoppable` to mask stop.
+  Cleanup inherits a proven primary completion scheduler and use inherits
+  the acquire value scheduler. Successful cleanup replays on its value
+  route. A failed capture in `finally` bypasses cleanup on the primary
+  route. The public channel query and nested `let_*` expose a scheduler
+  only for a proven common delivery. Attributes borrow the sender.
+  Release is prepared after acquisition, before use, and can start even
+  if creating or connecting use throws. Its factory and connection must
+  be nonthrowing and it cannot complete stopped. Release failure takes
+  precedence. A dynamic release has no assumed start or delivery scheduler.
+  An acquire-only failure can retain the acquire scheduler. A competing
+  failure from release prevents that inference. Queries never call factories.
 - `split(source)` shares one start and replays its saved result. Shared
   result references borrow the state. `when_any` reports an indexed result
   and requests loser cancellation. `timeout_after(source, scheduler, delay)`
