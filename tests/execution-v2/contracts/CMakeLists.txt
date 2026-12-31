@@ -92,7 +92,7 @@ check_literal(4 "convert|conversion|cannot initialize")
 check_literal(5 "constraint|no matching|no viable")
 
 foreach(case IN ITEMS select-routing probe-pair cleanup-routing exceptional-lifetime erased-failure
-    routes semaphore handoff bounded bounded-retirement bounded-environment
+    future-cancellation routes semaphore handoff bounded bounded-retirement bounded-environment
     await-discovery sequence-senders consumption-limits window
     parity-commit parity-bridge parity-merge parity-ranges
     flatten flatten-ack flatten-compose p0-scheduler)

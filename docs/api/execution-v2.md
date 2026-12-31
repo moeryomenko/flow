@@ -392,6 +392,11 @@ future keeps its association through result consumption or abandonment.
 Abandonment requests stop if the child is still running. A future observer
 can complete stopped before a child that ignores cancellation retires.
 The child keeps its operation storage and association through retirement.
+Stopping one observer requests stop only for its child. A child can respond
+synchronously inside the callback or complete later. Only the first
+observer result is delivered. A throwing child connection unwinds before
+start. A completed join alone cannot establish that all destructors have
+returned.
 Both forms use the allocator from the supplied environment or the wrapped
 sender's attributes when present.
 

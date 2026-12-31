@@ -386,8 +386,8 @@ The following are Flow extensions outside the N5050 inventory.
 | `register_probe_pair` | `<flow/execution/hosted.hpp>` | `probe-pair` checks CPU parity, dispatch and pool identity |
 | Cleanup placement | `<flow/execution/extensions.hpp>` | `cleanup-routing` checks child start, terminal delivery and conflict handling |
 
-The `exceptional-lifetime` and `erased-failure` contracts cover unwinding
-and isolated allocation failure.
+The `exceptional-lifetime`, `erased-failure` and `future-cancellation`
+contracts cover unwinding, isolated allocation failure and observer stop.
 
 The private `detail/execution/effects.hpp` machinery groups declared
 signatures by terminal route. Immediate senders complete at start.
