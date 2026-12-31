@@ -5,6 +5,8 @@
 #include <cstddef>
 #include <cstdint>
 #include <optional>
+#include <span>
+#include <string_view>
 #include <vector>
 
 namespace flow::cpu::kernels {
@@ -21,6 +23,31 @@ struct capabilities {
 [[nodiscard]] bool supported(capabilities domain, vector_isa isa) noexcept;
 [[nodiscard]] auto intersect(capabilities left, capabilities right) noexcept
     -> capabilities;
+
+// The injected readers also exercise the production selection policy in tests.
+using topology_reader = std::optional<std::string_view> (*)(int, void *);
+auto select_cores(std::span<const int> allowed, std::size_t count,
+                  std::vector<int> &selected, topology_reader read,
+                  void *context) -> vector_qualification;
+
+template <class Pin>
+auto check_workers(vector_qualification result, std::span<const int> selected,
+                   vector_isa isa, Pin pin) -> vector_qualification {
+  if (result.status != vector_status::ready)
+    return result;
+
+  for (int cpu : selected) {
+    auto worker = pin(cpu);
+    if (!worker || !supported(*worker, isa)) {
+      result.status = worker ? vector_status::unsupported_isa : worker.error();
+      break;
+    }
+
+    ++result.verified;
+  }
+
+  return result;
+}
 
 // Setup-only topology lookup. An empty result means unavailable.
 [[nodiscard]] auto distinct_cpus(std::size_t count) -> std::vector<int>;

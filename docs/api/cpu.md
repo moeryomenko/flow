@@ -231,3 +231,32 @@ uses the selected certificate's own static segment charge. The selector
 does not edit credits, access the clock, allocate, wait or submit work.
 Choose a [shared CPU profile](runtime.md#fixed-cpu-admission) offline and
 construct a new runtime to change it.
+
+## Vector pool qualification
+
+`flow::cpu::qualify_vector_pool(workers, isa)` in `<flow/cpu.hpp>` returns
+a `vector_qualification` snapshot by value. Call it during setup when a
+consumer needs a reason before constructing a pinned pool. It may read
+sysfs, allocate, start and join a probe thread, and propagate allocation
+or thread creation exceptions. Concurrent calls use independent storage
+and leave the caller's affinity unchanged. The result owns no resources.
+
+`allowed` counts CPUs in the effective mask. `cores` counts selected
+physical cores up to the requested worker count. `verified` counts the
+selected CPUs that passed pinning, mask readback and ISA checks.
+The `status` field has type `vector_status`.
+
+| Status | Meaning |
+| --- | --- |
+| `ready` | Every selected worker passed the requested ISA and OS state checks |
+| `backend_unavailable` | This build lacks the native Linux x86-64 backend |
+| `affinity_unavailable` | The effective CPU mask was empty or unreadable |
+| `topology_unavailable` | Sibling lists could not be opened |
+| `invalid_topology` | Empty, malformed or inconsistent sibling lists always fail qualification, even in auto mode |
+| `insufficient_cores` | Too few distinct physical cores in the mask |
+| `bind_failed`, `mask_mismatch` | Pinning failed or readback was not the selected CPU alone |
+| `unsupported_isa` | The requested CPU features or register state were absent |
+| `invalid_request` | Zero workers or an unknown ISA |
+
+The snapshot grants no certificate. The pool verifies the actual workers
+again. A failure after a ready result fails the hardware test.

@@ -21,6 +21,30 @@ enum class kernel_kind : std::uint8_t {
   probe_refill_u32,
 };
 enum class vector_isa : std::uint8_t { avx2, avx2_fma, avx512f };
+// Setup-only snapshot. A pool always certifies its workers again.
+enum class vector_status : std::uint8_t {
+  ready,
+  backend_unavailable,
+  affinity_unavailable,
+  topology_unavailable,
+  insufficient_cores,
+  bind_failed,
+  mask_mismatch,
+  unsupported_isa,
+  invalid_request,
+  invalid_topology
+};
+
+struct vector_qualification {
+  vector_status status{vector_status::invalid_request};
+  std::size_t allowed{};
+  std::size_t cores{};
+  std::size_t verified{};
+};
+
+[[nodiscard]] auto qualify_vector_pool(std::size_t workers, vector_isa isa)
+    -> vector_qualification;
+
 enum class numerical_mode : std::uint8_t { split, fused };
 enum class store_mode : std::uint8_t { temporal, streaming };
 enum class kernel_error : std::uint8_t { invalid_manifest, unsupported };

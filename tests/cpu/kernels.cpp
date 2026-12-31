@@ -12,6 +12,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <limits>
+#include <optional>
 #include <semaphore>
 #include <source_location>
 #include <string_view>
@@ -43,7 +44,52 @@ void verify(bool value,
   check(value, where);
 }
 
+void qualification() {
+  using namespace cpu::kernels;
+  using enum cpu::vector_status;
+  std::array<std::string_view, 3> files{"0,1", "0-1", "2"};
+  auto reader = [](int id, void *data) -> std::optional<std::string_view> {
+    return static_cast<std::string_view *>(data)[id];
+  };
+  std::vector<int> chosen;
+  auto select = [&](std::span<const int> mask) {
+    return select_cores(mask, 2, chosen, reader, files.data());
+  };
+  verify(select({}).status == affinity_unavailable);
+  verify(select(std::array{0}).status == insufficient_cores);
+  verify(select(std::array{0, 1}).status == insufficient_cores);
+  auto valid = select(std::array{0, 1, 2});
+  verify(valid.status == ready && chosen == std::vector<int>{0, 2});
+  using result = std::expected<capabilities, cpu::vector_status>;
+  for (auto failure : {bind_failed, mask_mismatch}) {
+    auto q = check_workers(valid, chosen, cpu::vector_isa::avx2,
+                           [=](int id) -> result {
+                             if (id == 2)
+                               return std::unexpected(failure);
+                             return capabilities{true, false, false};
+                           });
+    verify(q.status == failure && q.verified == 1);
+  }
+  auto good =
+      check_workers(valid, chosen, cpu::vector_isa::avx2, [](int) -> result {
+        return capabilities{true, false, false};
+      });
+  verify(good.status == ready && good.verified == 2);
+  auto missing = [](int, void *) -> std::optional<std::string_view> {
+    return std::nullopt;
+  };
+  verify(select_cores(std::array{0}, 1, chosen, missing, nullptr).status ==
+         topology_unavailable);
+  for (auto bad : {"", "0", "2,", "2-1", "1-2", "2x"}) {
+    files[2] = bad;
+    verify(select(std::array{0, 2}).status == invalid_topology);
+  }
+  verify(cpu::qualify_vector_pool(0, cpu::vector_isa::avx2).status ==
+         invalid_request);
+}
+
 void policy() {
+  qualification();
   using namespace cpu::kernels;
   using enum cpu::vector_isa;
   constexpr auto basic_avx = (1U << 26U) | (1U << 27U) | (1U << 28U);
