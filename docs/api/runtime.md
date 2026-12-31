@@ -227,10 +227,37 @@ The root and normal-class buckets both start full and are charged at
 segment commit. Insufficient credit defers execution until monotonic refill;
 caller-driven runtimes still require CPU turns, and owned runtimes use
 their worker's timer. Segment permit return and cancellation do not refund
-committed traffic. This profile does not charge plain scheduler submissions
-or runtime task callbacks, and does not change application queue capacities,
-I/O admission, callback retirement or reserved cleanup. The modeled work
-does not measure hardware traffic.
+committed traffic. Plain scheduler submissions have no declared charge.
+Application queue capacities, I/O admission, callback retirement and reserved
+cleanup remain independent. Modeled units do not measure hardware traffic.
+
+A useful managed CPU `runtime_task_stage` can set `charge_kind` to
+`runtime_charge_kind::declared` (caller-provided bound) or `estimate`
+(caller estimate) and set `charge` to a `runtime_cpu_charge`. One callback
+is one bounded normal-class segment. Both tags use the same ledger as VES,
+with totals in observe mode and root and normal credits in fixed mode.
+The caller is responsible for a valid bound or estimate. A fixed profile
+cannot enforce the behavior of arbitrary code. CPU trace dispatch records
+for managed tasks include `task_charge_kind`. A missing tag denotes a
+different kind of work.
+
+The default kind `unknown` accepts only a zero descriptor and preserves the
+uncharged behavior. Control and cleanup require this default. An unknown
+enum value, an invalid combination or any dimension above
+`{514,257,64,64}` rejects the graph with `invalid_binding` before acceptance.
+Set `runtime_config::require_task_charge` before construction to reject
+useful managed CPU callbacks tagged `unknown` in either mode. This includes
+provider tasks, whose current binding has no charge descriptor. The runtime
+copies the flag at startup. Rejection returns `invalid_binding` before
+ownership transfer, with no callback, dispatch event or debit. The flag
+defaults to false and leaves plain schedule, control and cleanup unaffected.
+Accepted tasks report the original tag and effective `cpu_charge` at dispatch.
+
+Split larger callbacks into bounded stages. In fixed mode an opted-in
+callback may wait for credits. Stop is checked at commit and a queued
+cancelled task can be retired without waiting for refill. A committed
+charge is retained if cancellation prevents entry. An entered callback
+keeps its returned outcome. No user callback runs under the ledger lock.
 
 In both observe and fixed mode, the worker checks a managed vector's stop
 source at commit, independently of I/O lane progress. A stop observed

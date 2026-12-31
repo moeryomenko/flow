@@ -95,6 +95,34 @@ bool valid_access(::flow::graph::node const &node, std::size_t index,
           node.accesses[index].mode == mode);
 }
 
+auto task_traffic(runtime_cpu_charge charge) noexcept -> admission::traffic {
+  return {charge.read_lines, charge.write_work, charge.irregular_accesses,
+          charge.prefetch_requests};
+}
+
+bool valid_task_charge(::flow::graph::node const &node,
+                       runtime_task_stage const &task,
+                       bool require_charge) noexcept {
+  using enum runtime_charge_kind;
+
+  if (task.charge_kind == unknown)
+    return task.charge == runtime_cpu_charge{} &&
+           (!require_charge || node.kind != ::flow::graph::stage_kind::useful ||
+            node.target.resource != ::flow::graph::domain::cpu);
+
+  if ((task.charge_kind != declared && task.charge_kind != estimate) ||
+      node.target.resource != ::flow::graph::domain::cpu ||
+      node.kind != ::flow::graph::stage_kind::useful)
+    return false;
+
+  const auto charge = task_traffic(task.charge);
+  for (std::size_t dim = 0; dim != charge.size(); ++dim)
+    if (charge[dim] > kernels::maximum_charge[dim])
+      return false;
+
+  return true;
+}
+
 auto validate_file_order(void *context, ::flow::graph::description const &plan,
                          std::span<std::uint8_t const> reachable) noexcept
     -> std::expected<void, ::flow::graph::flow_error> {
@@ -219,6 +247,7 @@ auto state::accept_managed(::flow::graph::description const &plan,
     using enum memory::access_mode;
     if (const auto *task = std::get_if<runtime_task_stage>(&binding)) {
       if ((!task->run && !retained) ||
+          !valid_task_charge(node, *task, config.require_task_charge) ||
           (node.target.resource != ::flow::graph::domain::cpu &&
            node.target.resource != ::flow::graph::domain::control))
         return std::unexpected(invalid_binding);
@@ -384,9 +413,17 @@ bool state::managed_turn(unsigned mode) noexcept {
     }
 
     for (auto &node : item.active) {
-      if (node.kernel && node.useful())
+      if (!node.stage || !node.useful())
+        continue;
+
+      if (node.kernel)
         static_cast<void>(fabric.stop(
             static_cast<cpu::detail::kernel_work *>(&*node.kernel)));
+      else if (const auto *task =
+                   std::get_if<runtime_task_stage>(&item.stages[node.id]);
+               task && task->charge_kind != runtime_charge_kind::unknown)
+        // A charged task may be parked until refill. Wake its owner now.
+        static_cast<void>(fabric.stop(&node));
     }
   }
 
@@ -640,9 +677,22 @@ bool state::dispatch_managed_node(managed_flow::execution &node) noexcept {
   }
 
   node.task_stop = io::stop_reason::none;
+  node.task_entered = false;
+  observed.identity.task_charge_kind = task.charge_kind;
+
+  admission::stop_check stop;
+  if (task.charge_kind != runtime_charge_kind::unknown)
+    stop = {&node, +[](void const *context) noexcept {
+              auto const &node =
+                  *static_cast<managed_flow::execution const *>(context);
+
+              return node.graph->observe_stop() != io::stop_reason::none;
+            }};
 
   auto const published = fabric.publish(
-      {.plan = {admission::service_class::normal, {}, {}},
+      {.plan = {admission::service_class::normal,
+                task_traffic(task.charge),
+                {}},
        .view = workers::placement::task,
        .context = &node,
        .execute =
@@ -650,6 +700,7 @@ bool state::dispatch_managed_node(managed_flow::execution &node) noexcept {
              auto &node = *static_cast<managed_flow::execution *>(context);
 
              auto &flow = *node.graph;
+             node.task_entered = true;
 
              if (node.useful()) {
                // Publish the flow-wide decision before reporting this task's
@@ -672,15 +723,24 @@ bool state::dispatch_managed_node(managed_flow::execution &node) noexcept {
            },
        .complete =
            +[](void *context, workers::outcome outcome) noexcept {
-             if (outcome != workers::outcome::value)
-               std::terminate();
-
              auto &node = *static_cast<managed_flow::execution *>(context);
+             // Once execute entered, its stop attribution and returned outcome
+             // survive a concurrent stop, including one from the callback.
+             if (outcome == workers::outcome::stopped) {
+               if (!node.task_entered) {
+                 node.task_stop = node.graph->cancel.reason();
+                 node.cpu_outcome = ::flow::graph::outcome::stopped;
+               }
+             } else if (outcome != workers::outcome::value) {
+               std::terminate();
+             }
 
              node.publish_cpu_result();
            },
        .reserved = true,
-       .observer = observed.cpu_observer()},
+       .observer = observed.cpu_observer(),
+       .stop = stop,
+       .bounded_stop = stop.requested != nullptr},
       true);
   if (published == workers::publication::busy)
     return false;

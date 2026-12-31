@@ -76,7 +76,16 @@ add_test(
   NAME flow.runtime-owner-results
   COMMAND flow-runtime-smt-test owner-results
 )
+foreach(mode IN ITEMS observe fixed protected)
+  add_test(
+    NAME flow.runtime-task-charge-${mode}
+    COMMAND flow-runtime-smt-test task-charge-${mode}
+  )
+endforeach()
 set_tests_properties(
+  flow.runtime-task-charge-observe
+  flow.runtime-task-charge-fixed
+  flow.runtime-task-charge-protected
   flow.runtime-development-smt
   flow.runtime-topology
   flow.runtime-distinct-cores

@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- Prototype Flow 1.8.0 with opt-in [task traffic accounting](docs/api/runtime.md#fixed-cpu-admission)
+  for managed callbacks.
+  Use `runtime_config::require_task_charge` to reject unpriced useful CPU
+  tasks before accepting a managed graph. Existing defaults are unchanged.
+  Rebuild all linked libraries, installed consumers and providers together.
+  Task descriptors, traces and runtime storage
+  can change size. Query storage requirements for the new build.
+
 - Expose a proven common completion scheduler through nested `starts_on`
   and packing adapters. Ambiguous channels retain their individual
   signature routes without publishing a common scheduler. Check domain

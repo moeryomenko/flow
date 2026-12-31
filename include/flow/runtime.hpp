@@ -167,6 +167,8 @@ struct runtime_cpu_charge {
   bool operator==(runtime_cpu_charge const &) const noexcept = default;
 };
 
+enum class runtime_charge_kind : std::uint8_t { unknown, declared, estimate };
+
 struct runtime_trace_event {
   std::chrono::steady_clock::time_point time{};
   std::uint64_t owner_generation{};
@@ -187,6 +189,8 @@ struct runtime_trace_event {
   std::size_t bytes{};
   std::optional<std::size_t> queue_depth{};
   std::optional<runtime_prefetch_status> prefetch{};
+  // Present for managed CPU task events on the CPU trace lane.
+  std::optional<runtime_charge_kind> task_charge_kind{};
 };
 
 // Each count is for (previous upper bound, current upper bound], with a
@@ -669,6 +673,8 @@ struct runtime_config {
   std::optional<int> retirement_cpu{};
   // Optional, one distinct prepared resource per owned CPU lane.
   std::span<std::shared_ptr<memory::worker_resource> const> worker_resources{};
+  // Reject useful managed CPU tasks without a declared or estimated charge.
+  bool require_task_charge{};
 };
 
 // Startup-only normal-class and root budget. Rate is in modeled units/second;
@@ -698,6 +704,11 @@ struct runtime_task_stage {
   void *context{};
   ::flow::graph::outcome (*run)(void *, ::flow::graph::node_id,
                                 ::flow::graph::stage const &) noexcept {};
+  // Useful CPU stages can opt into one normal-class segment per callback.
+  // Unknown requires zero traffic. Declared is the caller's bound, estimate
+  // a modeled cost. Both spend the supplied units without measuring the body.
+  runtime_charge_kind charge_kind{runtime_charge_kind::unknown};
+  runtime_cpu_charge charge{};
 };
 
 struct runtime_vector_stage {

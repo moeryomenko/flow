@@ -280,6 +280,7 @@ struct managed_flow {
     std::optional<vector_work> kernel;
     ::flow::graph::outcome cpu_outcome{};
     io::stop_reason task_stop{};
+    bool task_entered{};
   };
 
   state &runtime;

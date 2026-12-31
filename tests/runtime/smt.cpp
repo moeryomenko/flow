@@ -233,6 +233,238 @@ void wait_for(auto predicate) {
   }
 }
 
+int task_charge(bool fixed, bool strict = false) {
+  namespace fl = sf::graph;
+
+  using enum sf::runtime_charge_kind;
+  using enum sf::runtime_lane;
+
+  constexpr fl::route route{fl::domain::cpu, 0, 0};
+  constexpr sf::runtime_cpu_charge affine{514, 257, 0, 0};
+  constexpr sf::runtime_cpu_charge estimate_cost{1, 2, 64, 64};
+  // One estimate and one affine tile drain every dimension. The refill
+  // needed by a second tile exceeds the entire CTest timeout.
+  constexpr sf::runtime_fixed_cpu_profile profile{{1, 1, 1, 1},
+                                                  {515, 259, 64, 64}};
+
+  sf::memory::root_account root;
+  sf::memory::reclamation_domain reclamation;
+  sf::runtime_control control;
+
+  require(root.configure(128, 64, 2).has_value());
+  require(reclamation.start({0, 1}).has_value());
+
+  const int primary = ::sched_getcpu();
+  require(primary >= 0 && primary < CPU_SETSIZE);
+  cpu_set_t allowed{};
+  CPU_SET(primary, &allowed);
+  require(::sched_setaffinity(0, sizeof(allowed), &allowed) == 0);
+
+  sf::runtime_config config{
+      .agent_mode = sf::runtime_agent_mode::caller_driven,
+      .cpu = primary,
+      .development_probe = true,
+      .storage = {.account = &root, .reclamation = &reclamation},
+      .control = &control};
+  config.require_task_charge = strict;
+  const auto layout = fixed
+                          ? sf::runtime_requirements_fixed_cpu(config, profile)
+                          : sf::runtime_requirements(config);
+  require(layout.has_value());
+
+  void *allocation{};
+  require(::posix_memalign(&allocation, layout->alignment, layout->bytes) == 0);
+  const std::unique_ptr<void, decltype(&std::free)> backing{allocation,
+                                                            &std::free};
+  config.backing = {static_cast<std::byte *>(allocation), layout->bytes};
+  auto owner = fixed ? sf::make_runtime_fixed_cpu(config, profile)
+                     : sf::make_runtime(config);
+  if (!owner) {
+    const auto error = owner.error();
+    require(
+        (error.field == sf::runtime_field::cpu &&
+         error.cause == sf::initialization_failure::unsupported) ||
+        (error.field == sf::runtime_field::native_io &&
+         (error.cause == sf::initialization_failure::unsupported ||
+          error.native_status == EPERM || error.native_status == EACCES ||
+          error.native_status == ENOSYS || error.native_status == EOPNOTSUPP)));
+    require(reclamation.finish().has_value());
+    return 77;
+  }
+
+  auto &runtime = **owner;
+
+  struct observation {
+    unsigned calls{};
+    unsigned deliveries{};
+    fl::outcome result{};
+    sf::inplace_stop_source *stop_inside{};
+  } seen;
+
+  const auto run = +[](void *context, fl::node_id, fl::stage const &) noexcept {
+    auto &seen = *static_cast<observation *>(context);
+    ++seen.calls;
+    if (seen.stop_inside)
+      hard_require(seen.stop_inside->request_stop());
+
+    return fl::outcome::success;
+  };
+  const sf::runtime_flow_completion finish{
+      &seen, +[](void *context, sf::runtime_flow_result result) noexcept {
+        auto &seen = *static_cast<observation *>(context);
+        hard_require(result.nodes.size() == 1);
+        ++seen.deliveries;
+        seen.result = result.nodes.front().outcome;
+      }};
+
+  const auto reject = [&](sf::runtime_charge_kind kind,
+                          sf::runtime_cpu_charge charge, fl::node node) {
+    const std::array nodes{node};
+    const std::array<sf::runtime_stage, 1> stages{
+        sf::runtime_task_stage{&seen, run, kind, charge}};
+    const auto result =
+        runtime.try_submit({nodes, {}, {}, {}}, stages, {}, finish);
+    require(!result && result.error() == fl::flow_error::invalid_binding);
+    require(!runtime.metrics().managed_slot_occupied);
+  };
+
+  const fl::node task{route, {}};
+  if (strict)
+    reject(unknown, {}, task);
+  reject(unknown, {1}, task);
+  reject(static_cast<sf::runtime_charge_kind>(255), {}, task);
+  reject(declared, {515}, task);
+  reject(estimate, {0, 258}, task);
+  reject(declared, {0, 0, 65}, task);
+  reject(estimate, {0, 0, 0, 65}, task);
+  reject(declared, {1}, {{fl::domain::control, 0, 0}, {}});
+  reject(estimate, {1}, {route, {}, fl::stage_kind::cleanup});
+  require(!seen.calls && !seen.deliveries);
+
+  enum class cancel { none, before, inside, queued_cpu, queued_io, shutdown };
+  const auto exercise =
+      [&](sf::runtime_stage binding, cancel action,
+          std::span<fl::access const> accesses = {},
+          std::span<sf::memory::reserve_request const> future = {}) {
+        const auto *stage = std::get_if<sf::runtime_task_stage>(&binding);
+        const bool queued = action == cancel::queued_cpu ||
+                            action == cancel::queued_io ||
+                            action == cancel::shutdown;
+        const bool stopped = queued || action == cancel::before;
+        sf::inplace_stop_source source;
+        seen = {};
+        if (action == cancel::inside)
+          seen.stop_inside = &source;
+
+        const std::array nodes{fl::node{route, accesses}};
+        std::array<sf::runtime_stage, 1> stages{binding};
+        const auto accepted = runtime.try_submit(
+            {nodes, {}, {}, future}, stages, {}, finish, source.get_token());
+        require(accepted.has_value());
+        stages[0] = sf::runtime_task_stage{}; // Acceptance copied the plan.
+        require(runtime.drive(io, 1) == sf::runtime_progress::progress);
+        if (queued) {
+          require(runtime.drive(cpu, 1) == sf::runtime_progress::idle);
+          const auto usage = runtime.metrics().cpu;
+          require(usage && usage->occupied_slots == 1 &&
+                  !usage->active_permits && !seen.calls && !seen.deliveries);
+        }
+        if (action == cancel::shutdown)
+          runtime.request_shutdown(sf::shutdown_mode::cancel);
+        else if (stopped)
+          require(source.request_stop());
+        if (action == cancel::queued_io)
+          static_cast<void>(runtime.drive(io, 1));
+
+        require(runtime.drive(cpu, 1) == sf::runtime_progress::progress);
+        wait_for([&] {
+          static_cast<void>(runtime.drive(io, 1));
+          return !runtime.metrics().managed_slot_occupied;
+        });
+        require(seen.calls == static_cast<unsigned>(stage && !stopped));
+        require(seen.deliveries == 1 &&
+                seen.result ==
+                    (stopped ? fl::outcome::stopped : fl::outcome::success));
+
+        std::array<sf::runtime_trace_event, sf::runtime_trace_capacity> trace{};
+        const auto count =
+            runtime.drain_trace(sf::runtime_trace_lane::cpu, trace);
+        unsigned dispatches{};
+        for (auto const &event : std::span{trace}.first(count)) {
+          if (event.transition != sf::runtime_transition::dispatched)
+            continue;
+          ++dispatches;
+          require(event.cpu_charge == (stage ? stage->charge : affine));
+          if (stage)
+            require(event.task_charge_kind == stage->charge_kind);
+          else
+            require(!event.task_charge_kind);
+        }
+        require(dispatches == static_cast<unsigned>(!stopped));
+      };
+
+  if (!strict)
+    exercise(sf::runtime_task_stage{&seen, run}, cancel::none);
+  exercise(sf::runtime_task_stage{&seen, run, declared, affine},
+           cancel::before);
+  exercise(sf::runtime_task_stage{&seen, run, estimate, estimate_cost},
+           cancel::none);
+
+  alignas(64) std::array<float, 16> input{}, output{};
+  sf::memory::unit_slot from{root}, to{root};
+  const std::array future{
+      sf::memory::reserve_request{
+          &from, std::as_writable_bytes(std::span{input}), 64, 64},
+      sf::memory::reserve_request{
+          &to, std::as_writable_bytes(std::span{output}), 64, 64}};
+  const std::array accesses{
+      fl::access{0, 0, 64, sf::memory::access_mode::read_only},
+      fl::access{1, 0, 64, sf::memory::access_mode::read_write}};
+  const auto kernel = sf::cpu::register_kernel(runtime.vector_scheduler(), {});
+  require(kernel.has_value());
+  exercise(sf::runtime_vector_stage{*kernel, 0, 1, {}, {2.F, 1.F}},
+           cancel::none, accesses, future);
+  require(output.front() == 1.F && output.back() == 1.F);
+
+  const sf::runtime_task_stage charged{&seen, run, declared, affine};
+  if (fixed) {
+    exercise(charged, cancel::queued_cpu);
+    exercise(charged, cancel::queued_io);
+    if (strict) {
+      // A fresh descriptor must not inherit stop or cost from a reused slot.
+      exercise(sf::runtime_task_stage{&seen, run, declared, {}}, cancel::none);
+      exercise(charged, cancel::shutdown);
+    } else {
+      exercise(sf::runtime_task_stage{&seen, run}, cancel::none);
+    }
+    const auto usage = runtime.metrics().cpu;
+    require(usage && usage->modeled_traffic == sf::runtime_cpu_charge{});
+    for (const auto credit : usage->root_token_credits)
+      require(credit < 64ULL * 1'000'000'000);
+  } else {
+    exercise(charged, cancel::inside);
+    const auto usage = runtime.metrics().cpu;
+    require(usage && usage->modeled_traffic ==
+                         sf::runtime_cpu_charge{1029, 516, 64, 64});
+  }
+
+  runtime.request_shutdown(sf::shutdown_mode::drain);
+  constexpr std::array lanes{io, cpu, retirement};
+  std::array<bool, lanes.size()> retired{};
+  wait_for([&] {
+    for (std::size_t i = 0; i != lanes.size(); ++i)
+      if (!retired[i])
+        retired[i] =
+            runtime.drive(lanes[i], 4) == sf::runtime_progress::retired;
+    return retired[0] && retired[1] && retired[2];
+  });
+  require(runtime.join() == sf::runtime_join::joined);
+  owner = std::unexpected(sf::initialization_error{});
+  require(reclamation.finish().has_value());
+
+  return 0;
+}
+
 struct work {
   std::atomic<int> cpu{-1};
   std::atomic<bool> release{};
@@ -492,6 +724,12 @@ auto run_sibling_trial(sf::runtime_config config,
 } // namespace
 
 int run_selected(int argc, char **argv) {
+  if (argc == 2 && std::string_view{argv[1]} == "task-charge-observe")
+    return task_charge(false);
+  if (argc == 2 && std::string_view{argv[1]} == "task-charge-fixed")
+    return task_charge(true);
+  if (argc == 2 && std::string_view{argv[1]} == "task-charge-protected")
+    return task_charge(true, true);
   if (argc == 2 && std::string_view{argv[1]} == "owner-results")
     return owner_results();
 
