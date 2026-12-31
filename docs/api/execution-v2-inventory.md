@@ -383,6 +383,7 @@ The following are Flow extensions outside the N5050 inventory.
 | Facility | Installed entry point | Contract test |
 | --- | --- | --- |
 | `select_t`, `select<I...>` | `<flow/execution.hpp>` | `select-routing` covers forwarding, discovery and inverse routes |
+| `enable_passive_domain<D>` | `<flow/execution.hpp>` | `retarget` checks inherited domains, explicit final opt-in and active overloads |
 | `register_probe_pair` | `<flow/execution/hosted.hpp>` | `probe-pair` checks CPU parity, dispatch and pool identity |
 | Cleanup placement | `<flow/execution/extensions.hpp>` | `cleanup-routing` checks child start, terminal delivery and conflict handling |
 
@@ -644,3 +645,14 @@ Run `bash .github/ci/execution-routing.sh` with `FAMILY=gcc` or `clang`,
 [Boost.UT](https://github.com/boost-ext/ut/tree/f923e6fe4b7542d75e0c4ee54ad0af6a5382a87c)
 (Boost Software License 1.0) and `FLOW_REPORT_DIR` to a separate directory
 per configuration. Each run writes all fourteen contract results to `result.xml`.
+
+
+The project follows [N5050 sender requirements](https://timsong-cpp.github.io/cppwp/n5050/exec.snd.general)
+and [completion scheduler requirements](https://timsong-cpp.github.io/cppwp/n5050/exec.get.compl.sched).
+Paragraph 4 of the former conditions the default answer on establishing a
+common scheduler. Paragraph 5 constrains custom algorithm signatures.
+Paragraph 7 of the latter ties an advertised scheduler to the delivering
+resource. The [current sender text](https://eel.is/c++draft/exec.snd.general)
+and [current query text](https://eel.is/c++draft/exec.get.compl.sched)
+retain these distinctions. Flow additionally rejects unproven same-type
+retargets through its exact and grouped route APIs.

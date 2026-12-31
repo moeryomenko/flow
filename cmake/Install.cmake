@@ -195,7 +195,7 @@ if(TARGET flow-execution)
                    "get_await_completion_adaptor", "as_awaitable", "with_awaitable_senders",
                    "affine", "task_scheduler", "with_error", "task", "parallel_scheduler",
                    "get_parallel_scheduler", "parallel_scheduler_replacement",
-                   "register_probe_pair", "with_memory_resource", "schedule_with_resource", "bounded_queue",
+                   "register_probe_pair", "enable_passive_domain", "with_memory_resource", "schedule_with_resource", "bounded_queue",
                    "finally", "finally_always", "with_resource", "split", "when_any",
                    "repeat_n", "schedule_at", "schedule_after", "timeout_after",
                    "consumption_limits", "consumption_storage", "consumption_layout",

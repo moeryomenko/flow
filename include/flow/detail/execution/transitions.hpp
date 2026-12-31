@@ -12,6 +12,8 @@
 
 namespace flow::execution {
 
+struct continues_on_t;
+
 struct schedule_from_t {
   template <sender S>
   constexpr auto operator()(S &&source) const
@@ -108,10 +110,19 @@ inline constexpr bool uniform_transfer_stops =
 template <class Sch, class Child> struct transfer_attributes {
   Sch scheduler;
 
+  using Self = sender_expression<continues_on_t, Sch, Child>;
+
+  template <class... E> static consteval bool preserved() {
+    // The no-environment query describes the stored destination. A
+    // receiver can select a different transformation at connection.
+    return (uniform_route_transform<Self, std::remove_cvref_t<E>, Self> && ...);
+  }
+
   template <class... E>
     requires permits_completion_fallback<Sch, set_value_t> &&
              (child_channel_can_be_present<set_value_t, Child,
-                                           forwarded_environment<E>...>())
+                                           forwarded_environment<E>...>()) &&
+             (preserved<E...>())
   constexpr Sch query(get_completion_scheduler_t<set_value_t>,
                       E &&...) const noexcept {
     return scheduler;
@@ -221,7 +232,7 @@ private:
 public:
   template <class First, class... Rest, class E,
             class From = decltype(origin<First, E>())>
-    requires(!std::is_void_v<From>) &&
+    requires(preserved<E>()) && (!std::is_void_v<From>) &&
             (std::same_as<From, decltype(origin<Rest, E>())> && ...) &&
             requires(const Sch &sch, const E &e) {
               {
@@ -237,9 +248,10 @@ public:
 
   // The run_loop stop and replay paths both execute on its driver.
   template <class Sig, class E>
-    requires(is_channel<set_error_t, Sig> || (is_channel<set_stopped_t, Sig> &&
-                                              !uniform_transfer_stops<Sch>)) &&
-            (decltype(origins<Sig, E>())::multiple)
+    requires(!preserved<E>() || ((is_channel<set_error_t, Sig> ||
+                                  (is_channel<set_stopped_t, Sig> &&
+                                   !uniform_transfer_stops<Sch>)) &&
+                                 (decltype(origins<Sig, E>())::multiple)))
   constexpr std::true_type query(route_conflict<Sig>,
                                  const E &) const noexcept {
     return {};
@@ -255,7 +267,8 @@ public:
   }
 
   template <class E>
-    requires(uses_schedule_stop<E>() && has_explicit_schedule_stop<E>)
+    requires(preserved<E>() && uses_schedule_stop<E>() &&
+             has_explicit_schedule_stop<E>)
   constexpr decltype(auto) query(get_completion_scheduler_t<set_stopped_t>,
                                  E &&environment) const
       noexcept(noexcept(get_completion_scheduler<set_stopped_t>(
@@ -265,7 +278,7 @@ public:
   }
 
   template <class E>
-    requires(uses_captured_stop<E>() &&
+    requires(preserved<E>() && uses_captured_stop<E>() &&
              requires(const Sch &sch, E &&environment) {
                get_completion_scheduler<set_value_t>(
                    sch, forwarded_environment<E>{std::forward<E>(environment)});

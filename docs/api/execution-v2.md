@@ -321,6 +321,50 @@ When a sender has no value completion-domain query, the synchronous wait
 uses the default domain. The inventory records the wording question for
 this case and the completion-scheduler query restriction for absent channels.
 
+### Route proofs and domain transformations
+
+A completion scheduler identifies a resource instance. Two run loops can
+have identical scheduler types and distinct driver threads. With an
+environment, Flow checks the value and start transformation steps before
+reusing the stored destination of `continues_on`. An opaque rewrite can
+replace that destination even when the final type is unchanged. An
+unproven route blocks the ordinary, exact and grouped answers and prevents
+a reachable `let_*` from falling back to an unrelated parent start scheduler.
+A genuinely synchronous source can still inherit its parent. Without an
+environment, a stored destination describes the original expression.
+
+For nested forwarding adapters the environment used by a query can hold
+references to temporary wrappers. At connection the wrappers are values.
+Flow also checks the reconstructed projections for receivers that return
+the environment by value, by mutable reference or by const reference.
+A constrained transform in any of these paths can invalidate the answer.
+
+Queries do not invoke the user transformation or a continuation to guess
+a destination. The domain owner must uphold published channel and placement
+contracts. A transformation that violates those contracts has no portable
+delivery guarantee. Flow's defensive tests check the absence of a stale
+answer separately from the observed delivery of the particular fixture.
+
+For a non-final subclass of `default_domain`, the implementation checks
+lookup through a second base path to the same inherited static member.
+For a final class C++23 cannot use that test. Comparing the address of a
+particular specialization misses competing overloads. A domain owner may
+specialize the following variable template before the first use of the
+domain, consistently in every translation unit.
+
+```cpp
+struct local_domain final : flow::execution::default_domain {};
+template<>
+inline constexpr bool
+    flow::execution::enable_passive_domain<local_domain> = true;
+```
+
+This opt-in promises that **all** selected transforms are the inherited
+default for every phase, sender category and environment. It has no runtime
+state, allocation or synchronization. Leave the default `false` on active
+domains. The promise does not cover custom sender-tag rewrites. Automatic
+recognition of an arbitrary unannotated final domain remains unsupported.
+
 ## Scheduling transitions and fan-in
 
 `starts_on` starts the child on the supplied scheduler. `continues_on`

@@ -185,9 +185,9 @@ struct bulk_inputs {
 
       using Loop = sender_expression<bulk_chunked_t, D, Child>;
 
-      return uniform_transform<Original, E, Loop>;
+      return uniform_route_transform<Original, E, Loop>;
     } else {
-      return uniform_transform<Original, E, Original>;
+      return uniform_route_transform<Original, E, Original>;
     }
   }
 
@@ -209,7 +209,9 @@ struct bulk_inputs {
 template <class Tag, bulk_form Form, class Data, class Child>
 struct bulk_placement
     : bulk_value_placement<Child>,
-      inverse_placement<Child, bulk_inputs<Tag, Form, Data, Child>> {};
+      inverse_placement<Child, bulk_inputs<Tag, Form, Data, Child>> {
+  using dispatch = bulk_value_placement<Child>;
+};
 
 template <class Tag, bulk_form Form> struct bulk_adaptor {
   template <class Self>
@@ -218,7 +220,8 @@ template <class Tag, bulk_form Form> struct bulk_adaptor {
 
     using Data = std::remove_cvref_t<expression_data_t<const Self &>>;
 
-    return child_completion_attrs<bulk_placement<Tag, Form, Data, Child>>(self);
+    return child_completion_attrs<
+        guarded_placement<Self, bulk_placement<Tag, Form, Data, Child>>>(self);
   }
 
   template <sender S, execution_policy P, std::integral N, bulk_function F>
@@ -328,6 +331,10 @@ struct bulk_t : detail::bulk_adaptor<bulk_t, detail::bulk_form::indexed> {
                         Chunk{std::move(function)});
   }
 };
+
+template <class Data, class Child>
+inline constexpr bool detail::known_route_lowering<
+    set_value_t, detail::sender_expression<bulk_t, Data, Child>> = true;
 
 inline constexpr bulk_t bulk{};
 

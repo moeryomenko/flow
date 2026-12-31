@@ -29,8 +29,7 @@ template <class Scheduler> struct start_environment {
 };
 
 template <class Channel, class S, class E>
-constexpr auto let_env(const S &source, const E &environment) noexcept {
-  const auto forwarded = forwarded_environment<const E &>{environment};
+constexpr auto let_env(const S &source, const E &forwarded) noexcept {
   if constexpr (requires {
                   get_completion_scheduler<Channel>(get_env(source), forwarded);
                 }) {
@@ -74,8 +73,9 @@ using let_parent_t = typename let_parent<Overlay, E>::type;
 // All arguments already have to be captured by decay for let_*.
 template <class Channel, class S, class E> struct let_routing {
   using Source = std::remove_reference_t<S>;
-  using Parent = std::remove_reference_t<E>;
-  using Forward = forwarded_environment<const Parent &>;
+  // A domain can constrain its overload on the precise projection type.
+  // Snapshot the same environment that the predecessor receiver returns.
+  using Forward = forwarded_environment<E>;
   struct common {};
   struct conflict {};
 
@@ -102,22 +102,21 @@ template <class Channel, class S, class E> struct let_routing {
   template <class... A> using key = decltype(choose<A...>());
 
   template <class K>
-  static constexpr auto read(const Source &s, const Parent &e) noexcept {
+  static constexpr auto read(const Source &s, const Forward &e) noexcept {
     if constexpr (std::same_as<K, common>) {
       return let_env<Channel>(s, e);
     } else if constexpr (std::same_as<K, conflict>) {
       using Base = decltype(let_env<Channel>(s, e));
       return conflicted_overlay<Base>{let_env<Channel>(s, e)};
     } else {
-      const auto forwarded = Forward{e};
       // Signature attributes supply a resolved scheduler. Copy the
       // value before the predecessor or its attributes can be destroyed.
-      return start_environment{try_query(get_env(s), K{}, forwarded)};
+      return start_environment{try_query(get_env(s), K{}, e)};
     }
   }
   template <class K>
   using overlay = decltype(read<K>(std::declval<const Source &>(),
-                                   std::declval<const Parent &>()));
+                                   std::declval<const Forward &>()));
 
   // Snapshot before predecessor connect moves the source. Store each
   // distinct key once, even when two signatures have the same decay.
@@ -125,7 +124,7 @@ template <class Channel, class S, class E> struct let_routing {
     [[no_unique_address]] overlay<K> value;
   };
   template <class... Keys> struct table : slot<Keys>... {
-    constexpr table(const Source &s, const Parent &e) noexcept
+    constexpr table(const Source &s, const Forward &e) noexcept
         : slot<Keys>{read<Keys>(s, e)}... {}
     template <class... A> constexpr const auto &select() const noexcept {
       return static_cast<const slot<key<A...>> &>(*this).value;
@@ -457,7 +456,7 @@ public:
                                   Predecessor{nullptr})))
       : let_receiver_storage<R>(std::forward<Receiver>(receiver)),
         fn_(receiver_capture(std::forward<F>(fn), this->value)),
-        routes_(source, get_env(this->value)),
+        routes_(source, forwarded_environment<E>{get_env(this->value)}),
         operations_(std::in_place_type<PredecessorOp>,
                     emplace_operation{
                         [&]() noexcept(noexcept(execution::connect(
@@ -568,7 +567,8 @@ template <class Tag, class Selected> struct let_adaptor {
 
     using Fn = std::remove_cvref_t<expression_data_t<const Self &>>;
 
-    return completion_attrs<Env, let_placement<Selected, Child, Fn>>{
+    return completion_attrs<
+        Env, guarded_placement<Self, let_placement<Selected, Child, Fn>>>{
         {get_env(self.template get<1>())}};
   }
 

@@ -155,6 +155,8 @@ template <> struct scheduler_bulk_backend<parallel_scheduler> {
   }
 };
 
+template <> inline constexpr bool builtin_bulk_domain<parallel_domain> = true;
+
 struct parallel_domain {
   template <sender S, class E>
     requires(std::same_as<tag_of_t<S>, bulk_chunked_t> ||

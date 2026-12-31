@@ -18,6 +18,10 @@ namespace flow::execution {
 // This tag must not be forwarded through an arbitrary transformation.
 template <class Signature> struct signature_scheduler_t {};
 
+// Domain-owner promise for final subclasses: every selected transform
+// is the inherited default. This never certifies a sender-tag transform.
+template <class Domain> inline constexpr bool enable_passive_domain = false;
+
 namespace detail {
 
 template <class S>
@@ -156,20 +160,19 @@ struct completion_attrs : forwarding_env<Env> {
   template <class Query, class... E> static consteval bool may_forward() {
     using Tag = typename completion_query_channel<Query>::type;
     if constexpr (sizeof...(E) == 1 &&
-                  requires { typename Policy::dispatch; }) {
-      if constexpr (std::same_as<Query, get_completion_domain_t<>>)
-        return false;
-      else if constexpr (std::same_as<Query, get_completion_scheduler_t<Tag>>)
-        return Policy::template forwards<Tag, E...>() &&
-               Policy::template preserves_route<Tag, E...>();
-    }
-
-    return Policy::template forwards<Tag, E...>();
+                  std::same_as<Query, get_completion_scheduler_t<Tag>> &&
+                  requires { Policy::template preserves_route<Tag, E...>(); })
+      return Policy::template forwards<Tag, E...>() &&
+             Policy::template preserves_route<Tag, E...>();
+    else
+      return Policy::template forwards<Tag, E...>();
   }
 
   // Avoid probing launch children outside the projected environment.
   template <completion_query Query, class... E>
     requires(!std::derived_from<Policy, no_completion_placement>) &&
+            (!std::same_as<Query, get_completion_domain_t<>> ||
+             !requires { typename Policy::dispatch; }) &&
             requires(const Env &attrs, const Query &key, E &&...environments) {
               try_query(attrs, key,
                         forwarding_env<E &&>{std::forward<E>(environments)}...);
@@ -645,6 +648,12 @@ inline constexpr bool known_route_lowering = false;
 // Two inheritance paths to the same static member are unambiguous.
 // A different overload set (even with a using-declaration) fails lookup.
 struct default_lookup : default_domain {};
+
+// The two Flow bulk domains either delegate to default_domain or
+// lower to parallel_bulk_tag with the original child value scheduler.
+// This proves value placement only. Inverse maps still require the
+// actual loop type before attributing any error or stopped path.
+template <class Domain> inline constexpr bool builtin_bulk_domain = false;
 template <class D> struct domain_lookup : D, default_lookup {};
 
 template <class Step, class E> consteval bool standard_steps() {
@@ -660,14 +669,17 @@ template <class Step, class E> consteval bool standard_steps() {
     if constexpr (has_tag_transform<Tag, S, E> &&
                   !known_route_lowering<Tag, std::remove_cvref_t<S>>)
       return false;
-    if constexpr (!uses_default_transform<D>) {
-      if constexpr (!std::derived_from<D, default_domain> || std::is_final_v<D>)
+    if constexpr (!uses_default_transform<D> && !builtin_bulk_domain<D>) {
+      if constexpr (!std::derived_from<D, default_domain>)
         return false;
-      else if constexpr (!requires(const E &e) {
-                           domain_lookup<D>::transform_sender(
-                               typename Step::tag{},
-                               transform_input<typename Step::input>(), e);
-                         })
+      else if constexpr (std::is_final_v<D>) {
+        if constexpr (!enable_passive_domain<D>)
+          return false;
+      } else if constexpr (!requires(const E &e) {
+                             domain_lookup<D>::transform_sender(
+                                 typename Step::tag{},
+                                 transform_input<typename Step::input>(), e);
+                           })
         return false;
     }
 
@@ -675,9 +687,41 @@ template <class Step, class E> consteval bool standard_steps() {
   }
 }
 
+// A query borrows its environment. At connect each transparent wrapper
+// returns a value, even when the receiver at the root returns a reference.
+// Rebuild the entire projection before testing constrained transforms.
+template <class E> using borrow_const = const E &;
+template <class E, template <class> class Storage> struct route_projection {
+  using type = Storage<E>;
+};
+
+template <class E, template <class> class Storage>
+using projected_env_t =
+    typename route_projection<std::remove_cvref_t<E>, Storage>::type;
+
+template <class E, template <class> class Storage>
+struct route_projection<forwarding_env<E>, Storage> {
+  using type = forwarding_env<projected_env_t<E, Storage>>;
+};
+
+template <class Local, class E, template <class> class Storage>
+struct route_projection<env<const Local &, forwarding_env<E>>, Storage> {
+  using type = env<const Local &, forwarding_env<projected_env_t<E, Storage>>>;
+};
+
+template <class E, template <class> class Storage>
+using route_env_t = std::remove_cvref_t<projected_env_t<E, Storage>>;
+
 template <class S, class E, class Expected>
-concept route_transform = transforms_to<S, E, Expected> &&
-                          standard_steps<sender_transformation<S, E>, E>();
+concept proven_transform = transforms_to<S, E, Expected> &&
+                           standard_steps<sender_transformation<S, E>, E>();
+
+template <class S, class E, class Expected>
+concept route_transform =
+    proven_transform<S, E, Expected> &&
+    proven_transform<S, route_env_t<E, std::type_identity_t>, Expected> &&
+    proven_transform<S, route_env_t<E, borrow_const>, Expected> &&
+    proven_transform<S, route_env_t<E, std::add_lvalue_reference_t>, Expected>;
 
 template <class S, class E, class Expected>
 concept uniform_route_transform =
@@ -933,6 +977,78 @@ struct mapped_placement
   }
 };
 
+// Use the original policy for domain selection. Only after transformation
+// discovery may a wrapper reuse its own forwarding and inverse maps.
+template <class Self, class Attr> struct forwarding_proof {
+  // Determine the incoming domain from the unguarded forwarding map.
+  // Asking Self for its scheduler here would recursively ask for this proof.
+  template <class S, class E> static consteval bool unchanged() {
+    using Domain = typename decltype([] {
+      if constexpr (requires(const Attr &a, const E &e) {
+                      get_completion_domain<>(a, e);
+                    })
+        return std::type_identity<decltype(get_completion_domain<>(
+            std::declval<const Attr &>(), std::declval<const E &>()))>{};
+      else
+        return std::type_identity<default_domain>{};
+    }())::type;
+
+    using Steps = transformation<set_value_t, Domain, S, E>;
+    if constexpr (Steps::valid)
+      return standard_steps<Steps, E>();
+    else
+      return false;
+  }
+
+  template <class Env> static consteval bool all_categories() {
+    return unchanged<Self &&, Env>() &&
+           (!sender<Self &> || unchanged<Self &, Env>()) &&
+           (!sender<const Self &> || unchanged<const Self &, Env>()) &&
+           (!sender<const Self &&> || unchanged<const Self &&, Env>());
+  }
+
+  template <class Tag, class E> static consteval bool preserves_route() {
+    return all_categories<std::remove_cvref_t<E>>() &&
+           all_categories<route_env_t<E, std::type_identity_t>>() &&
+           all_categories<route_env_t<E, borrow_const>>() &&
+           all_categories<route_env_t<E, std::add_lvalue_reference_t>>();
+  }
+};
+
+template <class Self, class Policy> struct guarded_placement : Policy {
+  using Proof = forwarding_proof<
+      Self,
+      completion_attrs<env_of_t<std::remove_cvref_t<expression_child_t<Self>>>,
+                       Policy>>;
+
+  template <class Tag, class E> static consteval bool preserves_route() {
+    return Proof::template preserves_route<Tag, E>();
+  }
+
+  template <class Sig, class Attr, class E> static consteval bool conflict() {
+    return !preserves_route<void, E>() ||
+           Policy::template conflict<Sig, Attr, E>();
+  }
+
+  template <class Sig, class Attr, class E>
+    requires(preserves_route<void, E>()) &&
+            requires(const Attr &a, const E &e) {
+              Policy::template route<Sig>(a, e);
+            }
+  static constexpr auto route(const Attr &a, const E &e) noexcept {
+    return Policy::template route<Sig>(a, e);
+  }
+
+  template <class... Sigs, class Attr, class E>
+    requires(preserves_route<void, E>()) &&
+            requires(const Attr &a, const E &e) {
+              Policy::template shared<Sigs...>(a, e);
+            }
+  static constexpr auto shared(const Attr &a, const E &e) noexcept {
+    return Policy::template shared<Sigs...>(a, e);
+  }
+};
+
 template <class Tag, class Selected> struct then_adaptor {
   template <class Self>
   static constexpr auto get_attrs(const Self &self) noexcept {
@@ -942,7 +1058,8 @@ template <class Tag, class Selected> struct then_adaptor {
 
     using Env = env_of_t<Child>;
 
-    return completion_attrs<Env, mapped_placement<Selected, Fn, Child>>{
+    return completion_attrs<
+        Env, guarded_placement<Self, mapped_placement<Selected, Fn, Child>>>{
         {get_env(self.template get<1>())}};
   }
 
@@ -991,13 +1108,26 @@ template <class Local> struct written_completion_environment {
   }
 };
 
-template <class Env, class Projection>
+template <class Env, class Projection, class Self = void>
 struct projected_completion_attrs : forwarding_env<Env>, Projection {
-  template <class... Sigs, class E>
-    requires requires(const Env &attrs, const Projection &p, const E &e) {
-      attrs.shared_scheduler(shared_route<Sigs...>{},
-                             p.project_completion_environment(e));
+  template <class... E> static consteval bool preserved() {
+    if constexpr (std::is_void_v<Self>)
+      return true;
+    else {
+      using Raw = projected_completion_attrs<Env, Projection>;
+
+      return (
+          forwarding_proof<Self, Raw>::template preserves_route<void, E>() &&
+          ...);
     }
+  }
+
+  template <class... Sigs, class E>
+    requires(preserved<E>()) &&
+            requires(const Env &attrs, const Projection &p, const E &e) {
+              attrs.shared_scheduler(shared_route<Sigs...>{},
+                                     p.project_completion_environment(e));
+            }
   constexpr auto shared_scheduler(shared_route<Sigs...> group,
                                   const E &e) const noexcept {
     return this->environment.shared_scheduler(
@@ -1005,22 +1135,24 @@ struct projected_completion_attrs : forwarding_env<Env>, Projection {
   }
 
   template <class Sig, class E>
-    requires requires(const Projection &p, const E &e) {
-      requires conflicting_route<Env, Sig,
-                                 decltype(p.project_completion_environment(e))>;
-    }
+    requires(!preserved<E>() ||
+             requires(const Projection &p, const E &e) {
+               requires conflicting_route<
+                   Env, Sig, decltype(p.project_completion_environment(e))>;
+             })
   constexpr std::true_type query(route_conflict<Sig>,
                                  const E &) const noexcept {
     return {};
   }
 
   template <class Sig, class E>
-    requires requires(const Env &attrs, const Projection &p, const E &e) {
-      {
-        try_query(attrs, signature_scheduler_t<Sig>{},
-                  p.project_completion_environment(e))
-      } noexcept -> snapshot_scheduler;
-    }
+    requires(preserved<E>()) &&
+            requires(const Env &attrs, const Projection &p, const E &e) {
+              {
+                try_query(attrs, signature_scheduler_t<Sig>{},
+                          p.project_completion_environment(e))
+              } noexcept -> snapshot_scheduler;
+            }
   constexpr auto query(signature_scheduler_t<Sig> tag,
                        const E &e) const noexcept {
     return try_query(this->environment, tag,
@@ -1049,12 +1181,17 @@ struct projected_completion_attrs : forwarding_env<Env>, Projection {
   }
 
   template <completion_query Query, class... E>
-    requires(sizeof...(E) != 0) && requires(const Env &attrs, const Query &tag,
-                                            const Projection &projection) {
-      try_query(
-          attrs, tag,
-          projection.project_completion_environment(std::declval<E>())...);
-    }
+    requires(sizeof...(E) != 0) &&
+            requires(const Env &attrs, const Query &tag,
+                     const Projection &projection) {
+              try_query(attrs, tag,
+                        projection.project_completion_environment(
+                            std::declval<E>())...);
+            } &&
+            (!std::same_as<
+                 Query, get_completion_scheduler_t<
+                            typename completion_query_channel<Query>::type>> ||
+             preserved<E...>())
   constexpr decltype(auto) query(const Query &tag, E &&...environments) const
       noexcept(noexcept(try_query(this->environment, tag,
                                   this->project_completion_environment(
@@ -1065,9 +1202,9 @@ struct projected_completion_attrs : forwarding_env<Env>, Projection {
   }
 };
 
-template <class Env, class Projection>
+template <class Env, class Projection, class Self>
 inline constexpr bool projects_completion_environment<
-    projected_completion_attrs<Env, Projection>> = true;
+    projected_completion_attrs<Env, Projection, Self>> = true;
 
 struct write_policy : forwarding_policy {
   template <class R, class Local>
@@ -1086,8 +1223,8 @@ struct write_env_adaptor {
 
     using Local = std::remove_cvref_t<expression_data_t<const Self &>>;
 
-    return projected_completion_attrs<Env,
-                                      written_completion_environment<Local>>{
+    return projected_completion_attrs<
+        Env, written_completion_environment<Local>, Self>{
         {get_env(self.template get<1>())}, {self.template get<0>()}};
   }
 

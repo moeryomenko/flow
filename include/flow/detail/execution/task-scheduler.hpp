@@ -348,6 +348,11 @@ private:
   std::shared_ptr<const detail::task_schedule_backend> backend_;
 };
 
+template <>
+inline constexpr bool detail::builtin_bulk_domain<
+    decltype(std::declval<const task_scheduler &>().query(
+        get_completion_domain<set_value_t>))> = true;
+
 template <class Tag>
 inline constexpr bool detail::permits_completion_fallback<task_scheduler, Tag> =
     std::same_as<Tag, set_value_t>;

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Hide stale scheduler routes after domain rewrites. Final domain owners
+  can opt into inherited routing with `enable_passive_domain`. Rebuild
+  affected sender expressions and their static operation storage.
+
 - Add [value projection](docs/api/execution-v2.md#value-projection-flow-extension)
   with `flow::execution::select<I...>` and expose
   [paired probe registration](docs/api/cpu.md#adaptive-probe-selection)
