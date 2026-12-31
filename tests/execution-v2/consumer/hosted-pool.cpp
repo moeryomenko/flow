@@ -131,7 +131,17 @@ int main() {
 
   using Dispatch = decltype(ex::dispatch(vector, *unsupported, {}));
 
+  using Attributes = ex::env_of_t<Dispatch>;
+
   static_assert(ex::sender_in<Dispatch, ex::env<>>);
+
+  static_assert(has_completion_scheduler<ex::set_value_t, Attributes>);
+
+  static_assert(!has_completion_scheduler<ex::set_error_t, Attributes>);
+
+  static_assert(!has_completion_scheduler<ex::set_stopped_t, Attributes>);
+
+  static_assert(rejects_domain_fallback<Attributes, ex::env<>>);
 
   return exercise(task) && exercise(vector) && nested_wait(task, vector) &&
                  nested_wait(vector, task)

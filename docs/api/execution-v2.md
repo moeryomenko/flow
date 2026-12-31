@@ -607,6 +607,12 @@ the pinned vector configuration and supported ISA. The sender retains the
 leases through dispatch and reports the [CPU errors](cpu.md) directly.
 The separate task route returns a `task_pool_scheduler`.
 
+The attributes of `flow::execution::dispatch` report the supplied
+`vector_scheduler` through `get_completion_scheduler<set_value_t>`, with or
+without a receiver environment. The query copies the borrowing handle
+without starting the kernel. Error and stopped have no advertised scheduler.
+Publication can fail or observe stop on the calling thread.
+
 ## Resource extensions
 
 Include `<flow/execution/extensions.hpp>` and request both

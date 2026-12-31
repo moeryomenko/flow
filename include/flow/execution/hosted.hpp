@@ -271,8 +271,17 @@ register_kernel(const vector_scheduler &scheduler,
 dispatch(const vector_scheduler &scheduler, ::flow::cpu::kernel_handle kernel,
          ::flow::cpu::kernel_bindings bindings,
          ::flow::cpu::dispatch_options options = {}) noexcept {
-  return ::flow::cpu::dispatch(kernel_resource(scheduler), std::move(kernel),
-                               std::move(bindings), options);
+  auto source =
+      ::flow::cpu::dispatch(kernel_resource(scheduler), std::move(kernel),
+                            std::move(bindings), options);
+
+  using Contract = detail::contract_of<decltype(source)>;
+
+  using Signatures =
+      decltype(detail::public_signatures(typename Contract::signatures{}));
+
+  return detail::make_native_poll_sender<Signatures>(std::move(source),
+                                                     scheduler);
 }
 
 } // namespace flow::execution

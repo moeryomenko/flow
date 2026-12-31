@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Expose the value completion scheduler of `flow::execution::dispatch`.
+  Rebuild consumers that depend on the dispatch sender type or its attributes.
+
 - Add an opt-in [paired probe selector](docs/api/cpu.md#adaptive-probe-selection)
   for demand-only AVX2 probes. The caller owns feedback and chooses one
   immutable kernel before admission. Thresholds, votes, dwell and the task

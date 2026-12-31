@@ -12,6 +12,7 @@
 #include <exception>
 #include <memory>
 #include <semaphore>
+#include <span>
 #include <stop_token>
 #include <thread>
 #include <tuple>
@@ -175,6 +176,19 @@ constexpr bool full_value_only_matrix =
 
 static_assert(full_value_only_matrix<ex::task_pool_scheduler>);
 static_assert(full_value_only_matrix<ex::vector_scheduler>);
+
+using dispatch_sender =
+    decltype(ex::dispatch(std::declval<ex::vector_scheduler>(),
+                          std::declval<sf::cpu::kernel_handle>(), {}));
+using dispatch_attrs = ex::env_of_t<dispatch_sender>;
+static_assert(has_completion_scheduler<ex::set_value_t, dispatch_attrs>);
+static_assert(!has_completion_scheduler<ex::set_error_t, dispatch_attrs>);
+static_assert(!has_completion_scheduler<ex::set_stopped_t, dispatch_attrs>);
+static_assert(
+    std::same_as<
+        ex::completion_signatures_of_t<dispatch_sender, stop_env>,
+        ex::completion_signatures<ex::set_value_t(), ex::set_stopped_t(),
+                                  ex::set_error_t(sf::cpu::dispatch_error)>>);
 
 using masked_loop = ex::detail::unstoppable_scheduler<named_loop_scheduler>;
 using twice_masked_loop = ex::detail::unstoppable_scheduler<masked_loop>;
@@ -673,6 +687,75 @@ template <bool VectorFirst> void pool_capacity_and_stop() {
   boost::ut::expect(queued.thread == blocking.thread);
 }
 
+#if defined(__linux__) && defined(__x86_64__)
+bool vector_dispatch() {
+  namespace memory = sf::memory;
+  ex::fixed_thread_pool pool(1, 1, ex::fixed_pool_placement::pinned_vector);
+  const auto vector = pool.get_vector_scheduler();
+  const auto kernel = ex::register_kernel(vector, {});
+  if (!kernel)
+    return kernel.error() == sf::cpu::kernel_error::unsupported;
+
+  ex::fixed_thread_pool other(1, 1);
+  const auto foreign = other.get_vector_scheduler();
+  auto rejected = ex::dispatch(foreign, *kernel, {});
+  if (ex::get_completion_scheduler<ex::set_value_t>(ex::get_env(rejected)) !=
+      foreign)
+    return false;
+
+  try {
+    ex::sync_wait(rejected);
+    return false;
+  } catch (sf::cpu::dispatch_error error) {
+    if (error != sf::cpu::dispatch_error::wrong_pool)
+      return false;
+  }
+
+  float data[]{3.0F, 0.0F};
+  memory::root_account account;
+  if (!account.configure(sizeof(data), 1, 1))
+    return false;
+
+  memory::unit_slot slot(account);
+  memory::reserve_request request{&slot,
+                                  std::as_writable_bytes(std::span{data}),
+                                  sizeof(data), alignof(float)};
+  memory::reservation reserved;
+  if (!account.try_reserve(std::span{&request, 1}, std::span{&reserved, 1}))
+    return false;
+
+  auto buffer = reserved.materialize();
+  auto input = memory::const_buffer_lease::slice(buffer, 0, sizeof(float));
+  auto output = buffer.slice(sizeof(float), sizeof(float),
+                             memory::access_mode::read_write);
+  if (!input || !output)
+    return false;
+
+  const auto source = ex::dispatch(vector, *kernel, {*input, *output});
+  const auto env = ex::prop{ex::get_scheduler, foreign};
+  if (ex::get_completion_scheduler<ex::set_value_t>(ex::get_env(source), env) !=
+      vector)
+    return false;
+
+  for (int attempt = 0; attempt != 128; ++attempt) {
+    try {
+      auto result =
+          ex::sync_wait(source | ex::let_value([] {
+                          return ex::read_env(ex::get_start_scheduler);
+                        }));
+      return result && std::get<0>(*result) == vector && data[1] == data[0];
+    } catch (sf::cpu::dispatch_error error) {
+      if (error != sf::cpu::dispatch_error::busy)
+        return false;
+
+      std::this_thread::yield();
+    }
+  }
+
+  return false;
+}
+#endif
+
 void vector_success() {
   ex::fixed_thread_pool pool(1, 1);
   auto vector = pool.get_vector_scheduler();
@@ -731,6 +814,10 @@ int main() {
   "vector pool capacity and stop"_test = pool_capacity_and_stop<true>;
 
   "vector pool success"_test = vector_success;
+
+#if defined(__linux__) && defined(__x86_64__)
+  "dispatch value scheduler"_test = [] { expect(vector_dispatch()); };
+#endif
 }
 
 namespace {
