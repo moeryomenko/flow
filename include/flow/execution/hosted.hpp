@@ -261,6 +261,27 @@ using vector_scheduler =
 using task_pool_scheduler =
     detail::hosted_pool_scheduler<::flow::cpu::task_scheduler>;
 
+struct get_vector_scheduler_t : forwarding_query_t {
+  template <class Env>
+    requires requires(const Env &environment, const get_vector_scheduler_t &q) {
+      { auto(environment.query(q)) } noexcept -> std::same_as<vector_scheduler>;
+    }
+  vector_scheduler operator()(const Env &environment) const noexcept {
+    return environment.query(*this);
+  }
+
+  template <class Env>
+    requires(!detail::has_query<Env, get_vector_scheduler_t>) &&
+            requires(const Env &environment) {
+              { get_scheduler(environment) } -> std::same_as<vector_scheduler>;
+            }
+  vector_scheduler operator()(const Env &environment) const noexcept {
+    return get_scheduler(environment);
+  }
+};
+
+inline constexpr get_vector_scheduler_t get_vector_scheduler{};
+
 [[nodiscard]] inline auto
 register_kernel(const vector_scheduler &scheduler,
                 ::flow::cpu::kernel_manifest manifest) noexcept {

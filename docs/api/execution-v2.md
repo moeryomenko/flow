@@ -613,6 +613,27 @@ without a receiver environment. The query copies the borrowing handle
 without starting the kernel. Error and stopped have no advertised scheduler.
 Publication can fail or observe stop on the calling thread.
 
+The forwarding query `get_vector_scheduler` (tag `get_vector_scheduler_t`)
+reads a public `vector_scheduler` from the receiver environment. An explicit
+property takes precedence. Without one, the query is available only when
+`get_scheduler` resolves to a `vector_scheduler`. A task scheduler alone
+does not identify a vector view. A start scheduler supplied by `starts_on`
+is distinct from the current scheduler.
+
+```cpp
+namespace ex = flow::execution;
+auto ves = pool.get_vector_scheduler();
+auto work = ex::read_env(ex::get_vector_scheduler)
+          | ex::write_env(ex::prop{ex::get_vector_scheduler, ves});
+auto result = ex::sync_wait(std::move(work));
+```
+
+The property leaves the current scheduler intact. Reading it does not
+schedule work or certify an ISA. The query returns a copy without blocking,
+allocating or throwing. Custom properties must support a nonthrowing read
+and copy of the public handle. Concurrent reads of an immutable property
+are safe. Keep the pool alive through all uses of the returned handles.
+
 ## Resource extensions
 
 Include `<flow/execution/extensions.hpp>` and request both

@@ -2,7 +2,9 @@
 
 ## Unreleased
 
-- Expose the value completion scheduler of `flow::execution::dispatch`.
+- Expose the value completion scheduler of `flow::execution::dispatch` and
+  add the forwarding [get_vector_scheduler](docs/api/execution-v2.md)
+  query for an explicit vector view or the current vector scheduler.
   Rebuild consumers that depend on the dispatch sender type or its attributes.
 
 - Add an opt-in [paired probe selector](docs/api/cpu.md#adaptive-probe-selection)

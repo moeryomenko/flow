@@ -4,6 +4,7 @@
 #include <optional>
 #include <thread>
 #include <tuple>
+#include <utility>
 
 namespace ex = flow::execution;
 
@@ -117,6 +118,40 @@ bool nested_wait(const Outer &outer, const Inner &inner) {
   return false;
 }
 
+bool vector_environment(const ex::task_pool_scheduler &task,
+                        const ex::vector_scheduler &vector) {
+  const auto task_only = ex::prop{ex::get_scheduler, task};
+  const auto current = ex::prop{ex::get_scheduler, vector};
+
+  static_assert(ex::forwarding_query(ex::get_vector_scheduler));
+
+  static_assert(!std::invocable<ex::get_vector_scheduler_t, ex::env<>>);
+
+  static_assert(
+      !std::invocable<ex::get_vector_scheduler_t, decltype(task_only)>);
+
+  static_assert(noexcept(ex::get_vector_scheduler(current)));
+
+  static_assert(std::same_as<decltype(ex::get_vector_scheduler(current)),
+                             ex::vector_scheduler>);
+
+  ex::fixed_thread_pool other(1, 1);
+  const auto selected = other.get_vector_scheduler();
+  const auto property = ex::prop{ex::get_vector_scheduler, selected};
+  const auto override_env = ex::env{current, property};
+  auto inherited = ex::sync_wait(ex::read_env(ex::get_vector_scheduler) |
+                                 ex::write_env(current));
+  auto queries = ex::when_all(ex::read_env(ex::get_scheduler),
+                              ex::read_env(ex::get_vector_scheduler)) |
+                 ex::write_env(ex::env{task_only, property});
+  auto result = ex::sync_wait(std::move(queries));
+
+  return inherited && std::get<0>(*inherited) == vector &&
+         ex::get_vector_scheduler(override_env) == selected &&
+         selected != vector && result && std::get<0>(*result) == task &&
+         std::get<1>(*result) == selected;
+}
+
 int main() {
   ex::fixed_thread_pool pool(1, 1, ex::fixed_pool_placement::portable);
   auto task = pool.get_scheduler();
@@ -143,7 +178,8 @@ int main() {
 
   static_assert(rejects_domain_fallback<Attributes, ex::env<>>);
 
-  return exercise(task) && exercise(vector) && nested_wait(task, vector) &&
+  return vector_environment(task, vector) && exercise(task) &&
+                 exercise(vector) && nested_wait(task, vector) &&
                  nested_wait(vector, task)
              ? 0
              : 1;
