@@ -259,4 +259,20 @@ The `status` field has type `vector_status`.
 | `invalid_request` | Zero workers or an unknown ISA |
 
 The snapshot grants no certificate. The pool verifies the actual workers
-again. A failure after a ready result fails the hardware test.
+again. A failure after a ready result fails the hardware test. On a
+qualified host run the following from the source root with verified
+Boost.UT headers and the exact installed liburing version.
+
+```sh
+FLOW_UT_INCLUDE="$PWD/build/format-ut/include" \
+FLOW_LIBURING_VERSION="$(pkg-config --modversion liburing)" \
+FAMILY=gcc STANDARD=23 SANITIZER=none FLOW_VES_POLICY=required \
+bash .github/ci/execution-routing.sh
+```
+
+The default `auto` policy permits CTest exit 77 only for the two named
+hardware processes with a matching unavailability reason. Portable
+registration, invalid shapes and environment checks always run. The
+workflow tests portable C++23 and portable C++26 separately with GCC
+and Clang and with none, address, undefined or thread instrumentation.
+A portable C++26 run does not qualify the strict profile.

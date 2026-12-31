@@ -227,6 +227,13 @@ After installing the product, `ci-ut/contexts.sh` configures the standalone
 `tests/execution-v2/routing` consumer in portable C++23 mode. Include
 `--build-dir build/format-routing` alongside the four existing databases
 when reproducing the strict check. Its Ninja database is consumed directly.
+The routing database owns both erased-failure translation units and the
+generated header probes. Filter those exact source paths from the main
+database before checking ownership. The in-tree completion controls provide
+compilable contexts for the negative fixtures. Use their arity control for
+`completion-fixture.hpp` and the installed vector-dispatch command for
+`vector-test.hpp`.
+
 The installed include tree contains the generated version header. The
 registry export header is private to the producer.
 

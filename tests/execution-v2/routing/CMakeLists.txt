@@ -5,25 +5,88 @@ if(NOT CMAKE_CXX_STANDARD MATCHES "^(23|26)$")
   message(FATAL_ERROR "Set CMAKE_CXX_STANDARD to 23 or 26")
 endif()
 find_package(Threads REQUIRED)
-find_package(flow CONFIG REQUIRED COMPONENTS execution
+find_package(flow CONFIG REQUIRED COMPONENTS execution execution_hosted extensions memory
   PATHS "${CMAKE_PREFIX_PATH}" NO_DEFAULT_PATH)
 find_path(BOOST_UT_INCLUDE_DIR boost/ut.hpp PATHS "${FLOW_UT_INCLUDE}"
   NO_DEFAULT_PATH REQUIRED)
 file(READ "${flow_FEATURE_MANIFEST}" manifest)
 string(JSON profile GET "${manifest}" execution language_profile)
 string(JSON facilities GET "${manifest}" execution facilities)
-string(FIND "${facilities}" "\"signature_scheduler_t\"" found)
-if(NOT profile STREQUAL "portable" OR found EQUAL -1)
-  message(FATAL_ERROR "Expected portable Flow with signature_scheduler_t")
+if(NOT profile STREQUAL "portable")
+  message(FATAL_ERROR "Expected portable Flow")
 endif()
+foreach(feature IN ITEMS signature_scheduler_t select register_probe_pair dispatch_on_vector enable_passive_domain)
+  string(FIND "${facilities}" "\"${feature}\"" found)
+  if(found EQUAL -1)
+    message(FATAL_ERROR "Missing installed facility ${feature}")
+  endif()
+endforeach()
+
+file(REAL_PATH "${CMAKE_PREFIX_PATH}" prefix)
+function(check_installed path)
+  file(REAL_PATH "${path}" actual)
+  cmake_path(IS_PREFIX prefix "${actual}" NORMALIZE below)
+  if(NOT below OR NOT EXISTS "${actual}")
+    message(FATAL_ERROR "Outside relocated installation: ${actual}")
+  endif()
+  file(APPEND "${CMAKE_BINARY_DIR}/imports.txt" "${actual}\n")
+endfunction()
+
+file(WRITE "${CMAKE_BINARY_DIR}/imports.txt" "")
+check_installed("${flow_CONFIG}")
+check_installed("${flow_FEATURE_MANIFEST}")
+get_property(imports DIRECTORY PROPERTY IMPORTED_TARGETS)
+foreach(target IN LISTS imports)
+  if(target MATCHES "^flow::")
+    get_target_property(includes "${target}" INTERFACE_INCLUDE_DIRECTORIES)
+    if(includes)
+      foreach(path IN LISTS includes)
+        if(path MATCHES "^\\$<BUILD_INTERFACE:(.*)>$")
+          set(path "${CMAKE_MATCH_1}")
+        endif()
+        check_installed("${path}")
+      endforeach()
+    endif()
+    get_target_property(configs "${target}" IMPORTED_CONFIGURATIONS)
+    foreach(config IN LISTS configs)
+      get_target_property(location "${target}" "IMPORTED_LOCATION_${config}")
+      if(location)
+        check_installed("${location}")
+      endif()
+    endforeach()
+  endif()
+endforeach()
+
+# Keep header probes separate from the executable and CTest populations.
+foreach(header IN ITEMS execution.hpp execution/hosted.hpp execution/memory.hpp
+    execution/extensions.hpp cpu.hpp)
+  string(REPLACE "/" "-" name "${header}")
+  file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/${name}.cc"
+    CONTENT "#include <flow/${header}>\n")
+  add_library("header-${name}" OBJECT "${CMAKE_CURRENT_BINARY_DIR}/${name}.cc")
+  target_compile_options("header-${name}" PRIVATE -Wall -Wextra -Wpedantic)
+  target_link_libraries("header-${name}" PRIVATE flow::execution_hosted flow::extensions flow::memory)
+  target_include_directories("header-${name}" SYSTEM PRIVATE "${BOOST_UT_INCLUDE_DIR}")
+  set_target_properties("header-${name}" PROPERTIES CXX_SCAN_FOR_MODULES OFF
+    CXX_EXTENSIONS OFF CXX_STANDARD_REQUIRED ON COMPILE_WARNING_AS_ERROR ON)
+endforeach()
 
 foreach(case IN ITEMS transfer-routing signature-routing provenance
                       dynamic-routing packing-discovery effect-routing
                       site-routing arrival-routing launch-sharing bulk-input
                       public-routing nested-launch
-                      route-domains shared-fallback)
+                      route-domains shared-fallback select-routing probe-pair vector-dispatch completion-positive retarget
+                      cleanup-routing exceptional-lifetime erased-failure future-cancellation)
   add_executable("${case}" "../contracts/${case}.cpp")
   target_link_libraries("${case}" PRIVATE flow::execution Threads::Threads)
+  if(case STREQUAL "probe-pair" OR case STREQUAL "vector-dispatch")
+    target_link_libraries("${case}" PRIVATE flow::execution_hosted flow::memory)
+  elseif(case MATCHES "^(cleanup-routing|exceptional-lifetime|erased-failure)$")
+    target_link_libraries("${case}" PRIVATE flow::extensions flow::memory)
+  endif()
+  if(case STREQUAL "erased-failure")
+    target_sources(erased-failure PRIVATE ../contracts/erased-failure-allocation.cpp)
+  endif()
   target_include_directories("${case}" SYSTEM PRIVATE "${BOOST_UT_INCLUDE_DIR}")
   set_target_properties("${case}" PROPERTIES
     CXX_STANDARD "${CMAKE_CXX_STANDARD}" CXX_STANDARD_REQUIRED ON
@@ -32,3 +95,10 @@ foreach(case IN ITEMS transfer-routing signature-routing provenance
   add_test(NAME "flow.execution.contract.${case}" COMMAND "${case}")
   set_tests_properties("flow.execution.contract.${case}" PROPERTIES TIMEOUT 60)
 endforeach()
+
+include(../contracts/completion-tests.cmake)
+flow_completion_tests("${CMAKE_CXX_STANDARD}")
+
+include(../contracts/vector-test.cmake)
+flow_vector_test(probe-pair probe-pair)
+flow_vector_test(vector-dispatch vector-dispatch)

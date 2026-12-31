@@ -85,7 +85,12 @@ mkdir -p "$build/format-main-context" "$build/format-standalone-context" \
 cmake --build "$build/format" --target flow-queue-variants \
   tests/queue-protocol/generated/flow/ext/queue.hpp
 jq -e --arg root "$root/" -f tools/native-format/ci-ut/main-context.jq \
-  "$build/format/compile_commands.json" > "$build/format-main-context/compile_commands.json"
+  "$build/format/compile_commands.json" > "$build/format-main-context/main.json"
+# Installed contracts use their relocated command, including both erased TUs.
+jq -e --slurpfile routing "$build/format-routing/compile_commands.json" '
+  ($routing[0] | map(.file)) as $files
+  | map(select(.file as $file | $files | index($file) == null))' \
+  "$build/format-main-context/main.json" > "$build/format-main-context/compile_commands.json"
 
 # Use the Flow reference targets when CMake emits several implementations.
 # Reject any other ambiguous selection instead of choosing an arbitrary entry.

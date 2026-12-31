@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Bootstrap only inside the disposable Arch container used by public-routes.yml.
 set -euo pipefail
-echo 'Server = https://archive.archlinux.org/repos/2026/12/22/$repo/os/$arch' > /etc/pacman.d/mirrorlist
+echo "Server = https://archive.archlinux.org/repos/2026/12/22/\$repo/os/\$arch" > /etc/pacman.d/mirrorlist
 pacman -Syu --noconfirm --needed gcc clang compiler-rt git ninja curl pkgconf liburing \
   tar gzip make python nlohmann-json pugixml
 git config --global --add safe.directory "$PWD"
@@ -18,5 +18,6 @@ curl -fsSL --retry 3 https://raw.githubusercontent.com/boost-ext/ut/f923e6fe4b75
 cmake -S tools/native-format/ci-ut -B /tmp/ut-verify -G Ninja \
   -DFLOW_UT_HINT=/tmp/ut -DFLOW_UT_OUTPUT="$FLOW_UT_INCLUDE"
 
+export FLOW_VES_POLICY=auto
 export CMAKE_BUILD_PARALLEL_LEVEL=2
 exec bash .github/ci/execution-routing.sh

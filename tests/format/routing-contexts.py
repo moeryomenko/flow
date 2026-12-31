@@ -14,8 +14,9 @@ UT = BUILD / "format-ut/include"
 PRODUCT = BUILD / "format-product-install/include"
 CONTRACTS = ROOT / "tests/execution-v2/contracts"
 # Use the installed consumer's independent test oracle, not the database under test.
-REQUIRED = runpy.run_path(".github/ci/execution-routing.py")["required"]()
-SOURCES = {CONTRACTS / (name.rsplit(".", 1)[1] + ".cpp") for name in REQUIRED}
+INVENTORY = runpy.run_path(".github/ci/execution-routing.py")["sources"](ROUTING)
+TARGETS = {path: target for target, path in INVENTORY}
+SOURCES = set(TARGETS)
 
 
 def source(row):
@@ -36,9 +37,9 @@ def validate(databases):
 
     for row in rows:
         path = source(row)
-        args = shlex.split(row["command"])
+        args = row["arguments"] if "arguments" in row else shlex.split(row["command"])
         output = ROUTING / row["output"]
-        target = ROUTING / "CMakeFiles" / (path.stem + ".dir")
+        target = ROUTING / "CMakeFiles" / (TARGETS[path] + ".dir")
         if (Path(row["directory"]) != ROUTING or Path(args[0]).name != "clang++"
                 or not output.is_relative_to(target) or output.name != path.name + ".o"
                 or ROUTING / args[args.index("-o") + 1] != output
@@ -64,7 +65,7 @@ def validate(databases):
 def fixture():
     rows = []
     for path in sorted(SOURCES):
-        obj = Path("CMakeFiles") / (path.stem + ".dir") / "contracts" / (path.name + ".o")
+        obj = Path("CMakeFiles") / (TARGETS[path] + ".dir") / "contracts" / (path.name + ".o")
         args = ["clang++", "-isystem", str(UT), "-isystem", str(PRODUCT),
                 "-std=c++23", "-Wall", "-Wextra", "-Wpedantic", "-Werror",
                 "-o", str(obj), "-c", str(path)]
