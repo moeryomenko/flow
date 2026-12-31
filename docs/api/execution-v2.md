@@ -374,6 +374,12 @@ the receiver's start scheduler once the final association retires. Keep the
 scope alive through use of its tokens and associations. Destroying a used
 scope before it joins invokes `std::terminate`.
 
+`associate` wraps its input before asking the token for an association.
+If either step throws, the exception propagates and already constructed
+objects unwind. A refused association completes stopped on start. Copying
+a copyable associated sender requests a separate association. A failed
+copy releases that association and leaves the original usable.
+
 `counting_scope` also provides `request_stop()`. Its token forwards scope
 stop to the wrapped sender alongside the downstream stop token. An active
 scope stop request keeps the join pending until callbacks finish accessing
@@ -732,7 +738,11 @@ same operation twice.
   `any_sender<Signatures, Queries>` owns a bounded inline model and connects
   as an rvalue. The default `erased_queries<>` exposes no external queries.
   For caller storage, use `requirements<R>()` and `connect_checked` on
-  the sender lvalue. A rejected slot leaves the sender available to retry.
+  the sender lvalue. A short or misaligned slot leaves both inputs available
+  to retry. Destroy the operation before reusing its backing. Ordinary
+  connection may throw `std::bad_alloc` and can consume the receiver before
+  failure. The inline sender model must fit its size and alignment bounds
+  and support nonthrowing construction, move and native connection.
 - For nonthrowing connections, compute `static_connection_requirements<S,R>()`
   or `static_split_requirements<S>()`. Bind an aligned byte span to
   `static_operation_storage`, then call `try_prepare_static_connection` or
