@@ -157,6 +157,7 @@ target_sources(flow-execution
       "${PROJECT_SOURCE_DIR}/include/flow/detail/execution/domains.hpp"
       "${PROJECT_SOURCE_DIR}/include/flow/detail/execution/expression.hpp"
       "${PROJECT_SOURCE_DIR}/include/flow/detail/execution/fan-in.hpp"
+      "${PROJECT_SOURCE_DIR}/include/flow/detail/execution/if-then-else.hpp"
       "${PROJECT_SOURCE_DIR}/include/flow/detail/execution/let.hpp"
       "${PROJECT_SOURCE_DIR}/include/flow/detail/execution/loop.hpp"
       "${PROJECT_SOURCE_DIR}/include/flow/detail/execution/native-poll.hpp"

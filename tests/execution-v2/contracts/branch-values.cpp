@@ -1,0 +1,322 @@
+#include <boost/ut.hpp>
+#include <flow/execution.hpp>
+
+#include <concepts>
+#include <exception>
+#include <memory>
+#include <optional>
+#include <tuple>
+#include <type_traits>
+#include <utility>
+
+namespace {
+namespace ex = flow::execution;
+struct failure {};
+struct invalid {};
+struct factory {
+  int *built;
+  int *ran;
+  bool fail;
+  template <class S> auto operator()(S s) && {
+    ++*built;
+    if (fail)
+      throw failure{};
+    return std::move(s) | ex::then([n = ran](std::unique_ptr<int> p) {
+             ++*n;
+             return *p;
+           });
+  }
+};
+
+struct connect_failure {
+  using sender_concept = ex::sender_tag;
+  template <class Self, class... E>
+  static consteval auto get_completion_signatures() {
+    return ex::completion_signatures<ex::set_value_t(int)>{};
+  }
+  template <class R>
+  auto connect(R r) && -> decltype(ex::connect(ex::just(7), std::move(r))) {
+    throw failure{};
+  }
+};
+
+struct observations {
+  int errors = 0, stopped = 0, values = 0, code = 0;
+};
+struct sink {
+  using receiver_concept = ex::receiver_tag;
+  observations *e;
+  void set_value(int) && noexcept { ++e->values; }
+  void set_error(int x) && noexcept {
+    ++e->errors;
+    e->code = x;
+  }
+  void set_error(std::exception_ptr x) && noexcept {
+    ++e->errors;
+    try {
+      std::rethrow_exception(x);
+    } catch (const failure &) {
+      e->code = 42;
+    } catch (...) {
+      e->code = -1;
+    }
+  }
+  void set_stopped() && noexcept { ++e->stopped; }
+};
+
+struct capture {
+  bool *armed;
+  explicit capture(bool &flag) : armed(&flag) {}
+  capture(capture &&other) : armed(other.armed) {
+    if (*armed)
+      throw failure{};
+  }
+};
+
+struct marker : ex::forwarding_query_t {};
+struct environment_query {
+  ex::inplace_stop_token token;
+  template <class E>
+    requires requires(const E &e) {
+      e.query(marker{});
+      ex::get_allocator(e);
+      ex::get_scheduler(e);
+    }
+  int operator()(const E &e) const noexcept {
+    return ex::get_stop_token(e) == token &&
+                   ex::get_allocator(e) == std::allocator<int>{} &&
+                   ex::get_scheduler(e) == ex::inline_scheduler{}
+               ? e.query(marker{})
+               : -1;
+  }
+};
+
+struct reset_sink {
+  using receiver_concept = ex::receiver_tag;
+  void *state;
+  void (*reset)(void *);
+  int *result;
+  void set_value(int n) && noexcept {
+    *result = n;
+    reset(state);
+  }
+  void set_error(std::exception_ptr) && noexcept {
+    *result = -1;
+    reset(state);
+  }
+};
+
+using unreachable = decltype(ex::if_then_else(
+    ex::just(7), [](int) { return true; }, ex::then([](int) {}), invalid{}));
+static_assert(!ex::sender_in<unreachable, ex::env<>>);
+using bad =
+    decltype(ex::if_then_else(ex::just(7), invalid{}, invalid{}, invalid{}));
+static_assert(!ex::sender_in<bad, ex::env<>>);
+using pass = decltype(ex::if_then_else(ex::just_error(7), invalid{}, invalid{},
+                                       invalid{}));
+static_assert(std::same_as<ex::completion_signatures_of_t<pass, ex::env<>>,
+                           ex::completion_signatures<ex::set_error_t(int)>>);
+} // namespace
+
+int main() {
+  using namespace boost::ut;
+  "C1 lazy selection, identical arms and move-only payload"_test = [] {
+    for (bool pick : {true, false}) {
+      int preds = 0, left = 0, right = 0, runs = 0;
+      auto s = ex::just(std::make_unique<int>(17)) |
+               ex::if_then_else(
+                   [&, token = std::make_unique<int>(17)](const auto &p) {
+                     ++preds;
+                     return *p == *token && pick;
+                   },
+                   factory{&left, &runs, !pick}, factory{&right, &runs, pick});
+      static_assert(
+          std::same_as<ex::tag_of_t<decltype(s)>, ex::if_then_else_t>);
+      (void)ex::get_env(s);
+      expect(preds == 0 && left == 0 && right == 0 && runs == 0);
+      auto r = ex::sync_wait(std::move(s));
+      expect(r && std::get<0>(*r) == 17);
+      expect(preds == 1 && left == int(pick) && right == int(!pick) &&
+             runs == 1);
+    }
+  };
+  "C2 zero and multiple arguments, reusable closure"_test = [] {
+    auto add = ex::then([](int a, int b) { return a + b; });
+    auto sub = ex::then([](int a, int b) { return a - b; });
+    auto choose =
+        ex::if_then_else([](int a, int b) { return a < b; }, add, sub);
+    auto a = ex::sync_wait(ex::just(2, 3) | choose);
+    auto b = ex::sync_wait(ex::just(9, 2) | choose);
+    expect(a && b && std::get<0>(*a) == 5 && std::get<0>(*b) == 7);
+    auto c = ex::sync_wait(ex::if_then_else(
+        ex::just(), [] { return false; }, ex::then([] { return 1; }),
+        ex::then([] { return 8; })));
+    expect(c && std::get<0>(*c) == 8);
+  };
+  "C3 upstream error and stop bypass all user code"_test = [] {
+    observations e;
+    auto err = ex::connect(
+        ex::just_error(9) | ex::if_then_else(invalid{}, invalid{}, invalid{}),
+        sink{&e});
+    auto stop = ex::connect(
+        ex::just_stopped() | ex::if_then_else(invalid{}, invalid{}, invalid{}),
+        sink{&e});
+    ex::start(err);
+    ex::start(stop);
+    expect(e.errors == 1 && e.code == 9 && e.stopped == 1 && e.values == 0);
+  };
+  "C4 predicate and factory failures are delivered once"_test = [] {
+    for (bool in_pred : {true, false}) {
+      observations e;
+      int built = 0, runs = 0;
+      auto s = ex::just(std::make_unique<int>(5)) |
+               ex::if_then_else(
+                   [in_pred](const auto &) {
+                     if (in_pred)
+                       throw failure{};
+                     return true;
+                   },
+                   factory{&built, &runs, true}, factory{&built, &runs, false});
+      auto op = ex::connect(std::move(s), sink{&e});
+      expect(e.errors == 0 && built == 0 && runs == 0);
+      ex::start(op);
+      expect(e.errors == 1 && e.code == 42 && e.stopped == 0 && e.values == 0);
+      expect(built == int(!in_pred) && runs == 0);
+    }
+  };
+
+  "C5 selected connect failure reaches set_error"_test = [] {
+    observations e;
+    auto s =
+        ex::just(1) | ex::if_then_else([](int) { return true; },
+                                       [](auto) { return connect_failure{}; },
+                                       ex::then([](int v) { return v; }));
+    auto op = ex::connect(std::move(s), sink{&e});
+    ex::start(op);
+    expect(e.errors == 1 && e.code == 42 && e.values == 0 && e.stopped == 0);
+  };
+  "C6 selected terminal channels are preserved"_test = [] {
+    observations e;
+    for (bool pick : {true, false}) {
+      auto s = ex::just(pick) |
+               ex::if_then_else([](bool b) { return b; },
+                                [](auto) { return ex::just_error(23); },
+                                [](auto) { return ex::just_stopped(); });
+      auto op = ex::connect(std::move(s), sink{&e});
+      ex::start(op);
+    }
+    expect(e.errors == 1 && e.code == 23 && e.values == 0 && e.stopped == 1);
+  };
+
+  "C7 repeated composition and move-only arms"_test = [] {
+    auto pass_value = ex::then([](int n) noexcept { return n; });
+    auto choose = ex::if_then_else([](const int &n) { return n > 0; },
+                                   pass_value, pass_value);
+    auto step = choose | ex::then([](int n) { return n + 1; });
+    for (int i : {-1, 41}) {
+      auto r = ex::sync_wait(ex::just(i) | step);
+      expect(r && std::get<0>(*r) == i + 1);
+    }
+    auto arm = [](int v) {
+      return [p = std::make_unique<int>(v)](auto seed) mutable {
+        return std::move(seed) |
+               ex::then([q = std::move(p)](int i) { return *q + i; });
+      };
+    };
+    auto r =
+        ex::sync_wait(ex::just(40) | ex::if_then_else([](int) { return false; },
+                                                      arm(1), arm(2)));
+    expect(r && std::get<0>(*r) == 42);
+  };
+  "C8 capture failure bypasses selection"_test = [] {
+    bool armed = false;
+    int calls = 0;
+    observations e;
+    auto arm = ex::then([](capture) { return 7; });
+    auto s = ex::just(capture{armed}) | ex::if_then_else(
+                                            [&](const capture &) {
+                                              ++calls;
+                                              return true;
+                                            },
+                                            arm, arm);
+    auto op = ex::connect(std::move(s), sink{&e});
+    armed = true;
+    ex::start(op);
+    expect(!calls && e.errors == 1 && e.code == 42 && !e.stopped && !e.values);
+  };
+  "C9 both arms discover the projected receiver environment"_test = [] {
+    ex::inplace_stop_source source;
+    auto token = source.get_token();
+    auto s = ex::just() |
+             ex::if_then_else([] { return true; },
+                              [token](auto) {
+                                return ex::read_env(environment_query{token});
+                              },
+                              ex::then([] { return -1; }));
+    auto e =
+        ex::env{ex::prop{marker{}, 73}, ex::prop{ex::get_stop_token, token},
+                ex::prop{ex::get_allocator, std::allocator<int>{}},
+                ex::prop{ex::get_scheduler, ex::inline_scheduler{}}};
+    static_assert(!ex::sender_in<decltype(s), ex::env<>>);
+    static_assert(ex::sender_in<decltype(s), decltype(e)>);
+    using sigs = ex::completion_signatures_of_t<decltype(s), decltype(e)>;
+    static_assert(std::same_as<sigs, ex::completion_signatures<
+                                         ex::set_value_t(int),
+                                         ex::set_error_t(std::exception_ptr)>>);
+    auto r = ex::sync_wait(ex::write_env(std::move(s), e));
+    expect(r && std::get<0>(*r) == 73);
+  };
+  "C10 terminal delivery may destroy the enclosing operation"_test = [] {
+    for (bool fail : {false, true}) {
+      int result = 0;
+      auto arm = ex::then([](int n) { return n; });
+      auto s = ex::just(42) | ex::if_then_else(
+                                  [fail](int) {
+                                    if (fail)
+                                      throw failure{};
+                                    return true;
+                                  },
+                                  arm, arm);
+      using op = ex::connect_result_t<decltype(s), reset_sink>;
+      static_assert(!std::is_move_constructible_v<op>);
+      std::optional<op> active;
+      auto reset = [](void *p) {
+        static_cast<std::optional<op> *>(p)->reset();
+      };
+      auto make = [&] {
+        return ex::connect(std::move(s), reset_sink{&active, reset, &result});
+      };
+      struct init {
+        decltype(make) &factory;
+        operator op() && { return factory(); }
+      };
+      active.emplace(init{make});
+      ex::start(*active);
+      expect(!active && result == (fail ? -1 : 42));
+    }
+  };
+
+  "C11 deferred delivery owns the selected payload"_test = [] {
+    ex::run_loop loop;
+    observations e;
+    auto p = std::make_shared<int>(42);
+    std::weak_ptr<int> weak = p;
+    int delivered = 0;
+    auto arm = ex::continues_on(loop.get_scheduler()) |
+               ex::then([&](std::shared_ptr<int> value) {
+                 delivered = *value;
+                 return delivered;
+               });
+    {
+      auto s = ex::just(std::move(p)) |
+               ex::if_then_else([](const auto &) { return false; }, arm, arm);
+      auto op = ex::connect(std::move(s), sink{&e});
+      ex::start(op);
+      expect(!weak.expired() && !delivered && !e.values);
+      loop.finish();
+      loop.run();
+      expect(delivered == 42 && e.values == 1 && !e.errors && !e.stopped);
+    }
+    expect(weak.expired());
+  };
+}

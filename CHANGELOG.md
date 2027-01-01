@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Add [conditional sender composition](docs/api/execution-v2.md#conditional-composition-flow-extension)
+  with `flow::execution::if_then_else`, lazy branch selection and
+  signature-specific scheduler queries for C++23 and C++26.
+
 - Add [environment-based vector dispatch](docs/api/execution-v2.md#dispatch-through-the-receiver-environment)
   and [vector pool qualification](docs/api/cpu.md#vector-pool-qualification).
 - Hide stale scheduler routes after domain rewrites. Final domain owners

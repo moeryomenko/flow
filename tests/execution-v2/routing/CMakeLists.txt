@@ -15,7 +15,7 @@ string(JSON facilities GET "${manifest}" execution facilities)
 if(NOT profile STREQUAL "portable")
   message(FATAL_ERROR "Expected portable Flow")
 endif()
-foreach(feature IN ITEMS signature_scheduler_t select register_probe_pair dispatch_on_vector enable_passive_domain)
+foreach(feature IN ITEMS signature_scheduler_t select if_then_else register_probe_pair dispatch_on_vector enable_passive_domain)
   string(FIND "${facilities}" "\"${feature}\"" found)
   if(found EQUAL -1)
     message(FATAL_ERROR "Missing installed facility ${feature}")
@@ -75,7 +75,7 @@ foreach(case IN ITEMS transfer-routing signature-routing provenance
                       dynamic-routing packing-discovery effect-routing
                       site-routing arrival-routing launch-sharing bulk-input
                       public-routing nested-launch
-                      route-domains shared-fallback select-routing probe-pair vector-dispatch completion-positive retarget branch-runtime
+                      route-domains shared-fallback select-routing probe-pair vector-dispatch completion-positive retarget branch-values branch-routing branch-runtime
                       cleanup-routing exceptional-lifetime erased-failure future-cancellation)
   add_executable("${case}" "../contracts/${case}.cpp")
   target_link_libraries("${case}" PRIVATE flow::execution Threads::Threads)

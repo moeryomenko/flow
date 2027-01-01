@@ -32,9 +32,13 @@ concept adaptor_closure =
     std::derived_from<std::remove_cvref_t<T>,
                       sender_adaptor_closure<std::remove_cvref_t<T>>>;
 
+template <class Closure> struct branch_destination;
+
 template <class Left, class Right>
 class composed_closure
     : public sender_adaptor_closure<composed_closure<Left, Right>> {
+  friend struct branch_destination<composed_closure>;
+
 public:
   template <class L, class R>
   constexpr composed_closure(L &&left, R &&right) noexcept(
@@ -64,6 +68,8 @@ private:
 template <class Tag, class... Data>
 class bound_adaptor
     : public sender_adaptor_closure<bound_adaptor<Tag, Data...>> {
+  friend struct branch_destination<bound_adaptor>;
+
 public:
   template <class... A>
     requires(std::constructible_from<Data, A> && ...)

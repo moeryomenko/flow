@@ -922,3 +922,53 @@ retention rules independently of operation destruction and slot reuse.
 
 See the [compiled vector example](../../examples/vector-dispatch.cpp) for the
 receiver properties and the caller-owned kernel and buffer bindings.
+
+## Conditional composition (Flow extension)
+
+Include `<flow/execution.hpp>` and link `flow::execution`.
+Use `if_then_else(source, pred, yes, no)` or pipe into
+`if_then_else(pred, yes, no)`. The expression tag is `if_then_else_t`.
+
+```cpp
+namespace ex = flow::execution;
+auto step = ex::if_then_else(
+    [](int v) { return v > 0; },
+    ex::then([](int v) { return v + 1; }),
+    ex::then([](int v) { return -v; }));
+auto result = ex::sync_wait(ex::just(41) | step);
+```
+
+The sender owns decayed copies of the predecessor, predicate and branch
+callables. A copyable closure can be reused or composed with another closure.
+Move a single-use closure into the pipeline. Discovery, attribute queries and
+connecting the outer graph never invoke the predicate or branch factories.
+
+For each reachable value signature the adapter takes a decayed snapshot
+using the same storage rules as `let_value`. The predicate observes const
+references to the saved values exactly once after value completion. Only the chosen callable receives a
+`just` sender owning those values. Both result senders must be valid in
+the projected environment. Duplicate signatures merge. With no reachable
+value the predicate and branches need not be callable. Upstream errors and cancellation bypass
+selection. The output includes both branches and a possible
+`set_error(std::exception_ptr)` for value-path setup. A capture, predicate,
+factory or nested connection exception completes on the predecessor.
+Keep borrowed resources alive through completion. Do not retain references
+to the seed or predicate arguments. The operation owns typed storage for the
+active branch and can be destroyed by the terminal receiver. Start it only
+once. Callers must synchronize access to shared state across operations.
+Selection adds no blocking or dynamic storage for routing. User code,
+exception handling and nested senders retain their own costs and may block
+or allocate. The nested sender sees the same forwarding queries, allocator,
+stop token and scheduler as a corresponding `let_value` continuation.
+
+When an environment is supplied, exact queries use decayed completion
+keys. A proven inline branch inherits its input site. For value delivery,
+a terminal bound `continues_on(scheduler)` can also prove a destination.
+This proof requires a preserved transfer to a run loop or a scheduler
+without delegation. An opaque factory or a delegating scheduler can hide
+the destination. Two independently bound destinations stay distinct even if they happen
+to compare equal at runtime. A channel query requires one proof for all
+its keys. Use `signature_scheduler_t<set_value_t(T)>` with a decayed
+payload type to query an individual result. Unknown migrations, competing sites and unproven domain rewrites
+mask inherited start schedulers. Use a single transfer after the join to
+express one common destination. No implicit cancellation polling occurs.

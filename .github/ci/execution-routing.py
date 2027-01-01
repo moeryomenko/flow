@@ -23,6 +23,8 @@ PROGRAMS = BASE + [
     "vector-dispatch",
     "completion-positive",
     "retarget",
+    "branch-values",
+    "branch-routing",
     "branch-runtime",
 ]
 HEADERS = "execution.hpp execution-hosted.hpp execution-memory.hpp execution-extensions.hpp cpu.hpp".split()
@@ -44,6 +46,7 @@ REASONS = {
 FACILITIES = {
     "signature_scheduler_t",
     "select",
+    "if_then_else",
     "register_probe_pair",
     "dispatch_on_vector",
     "enable_passive_domain",

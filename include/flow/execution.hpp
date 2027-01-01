@@ -4,6 +4,7 @@
 #include <flow/detail/execution/awaitable.hpp>
 #include <flow/detail/execution/bulk.hpp>
 #include <flow/detail/execution/fan-in.hpp>
+#include <flow/detail/execution/if-then-else.hpp>
 #include <flow/detail/execution/let.hpp>
 #include <flow/detail/execution/loop.hpp>
 #include <flow/detail/execution/native-poll.hpp>

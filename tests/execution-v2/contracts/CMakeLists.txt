@@ -23,7 +23,7 @@ if(CMAKE_CURRENT_SOURCE_DIR STREQUAL CMAKE_SOURCE_DIR)
     message(FATAL_ERROR "Unexpected installed handoff storage contract")
   endif()
   string(JSON facilities GET "${manifest}" execution facilities)
-  foreach(name IN ITEMS select register_probe_pair dispatch_on_vector enable_passive_domain consumption_limits consumption_layout consumption_storage
+  foreach(name IN ITEMS select if_then_else register_probe_pair dispatch_on_vector enable_passive_domain consumption_limits consumption_layout consumption_storage
       admit_on admit_with sequence_sender sequence_sender_tag set_next subscribe sequence_one
       from_next iterate transform_each promise_without_await_transform
       any_sequence_of merge_limits merge merge_each flat_map sequence_env rate_quota
@@ -91,7 +91,7 @@ check_literal(3 "[Pp]rivate|inaccessible")
 check_literal(4 "convert|conversion|cannot initialize")
 check_literal(5 "constraint|no matching|no viable")
 
-foreach(case IN ITEMS select-routing probe-pair vector-dispatch completion-positive retarget branch-runtime cleanup-routing exceptional-lifetime erased-failure
+foreach(case IN ITEMS select-routing probe-pair vector-dispatch completion-positive retarget branch-values branch-routing branch-runtime cleanup-routing exceptional-lifetime erased-failure
     future-cancellation routes semaphore handoff bounded bounded-retirement bounded-environment
     await-discovery sequence-senders consumption-limits window
     parity-commit parity-bridge parity-merge parity-ranges
