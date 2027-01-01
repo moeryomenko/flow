@@ -5,14 +5,14 @@ export CMAKE_BUILD_PARALLEL_LEVEL=2
 
 if [[ $1 != clang ]]; then
   # Keep the signed package set in sync with tools/format-toolchain.json.
-  echo "Server = https://archive.archlinux.org/repos/2026/12/22/\$repo/os/\$arch" > /etc/pacman.d/mirrorlist
-  pacman -Syu --noconfirm --needed gcc clang git ninja curl pkgconf tar gzip
+  packages=(gcc clang git ninja curl pkgconf tar gzip)
   if [[ $1 == format ]]; then
-    pacman -S --noconfirm --needed bubblewrap jq gnupg llvm libedit liburing \
-      libmnl c-ares highway onetbb openssl zlib python wild
+    packages+=(bubblewrap jq gnupg llvm libedit liburing libmnl c-ares
+               highway onetbb openssl zlib python wild)
   else
-    pacman -S --noconfirm --needed nlohmann-json pugixml
+    packages+=(nlohmann-json pugixml)
   fi
+  bash .github/ci/arch-packages.sh "${packages[@]}"
   git config --global --add safe.directory "$PWD"
 fi
 

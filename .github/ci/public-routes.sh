@@ -1,25 +1,13 @@
 #!/usr/bin/env bash
 # Bootstrap only inside the disposable Arch container used by public-routes.yml.
 set -euo pipefail
-echo "Server = https://archive.archlinux.org/repos/2026/12/22/\$repo/os/\$arch" > /etc/pacman.d/mirrorlist
 packages=(gcc git ninja curl pkgconf liburing tar gzip make python nlohmann-json pugixml)
 case "$FAMILY" in
   gcc) ;;
   clang) packages+=(clang compiler-rt) ;;
   *) exit 2 ;;
 esac
-# Retry just the download phase. Keep the same snapshot and signature checks.
-for attempt in 1 2 3; do
-  if pacman -Syuw --noconfirm --needed "${packages[@]}"; then
-    break
-  fi
-  if (( attempt == 3 )); then
-    echo "Failed to fetch the signed Arch snapshot after $attempt attempts" >&2
-    exit 1
-  fi
-  sleep "$((attempt * 10))"
-done
-pacman -Su --noconfirm --needed "${packages[@]}"
+bash .github/ci/arch-packages.sh "${packages[@]}"
 git config --global --add safe.directory "$PWD"
 
 archive=cmake-4.4.5-linux-x86_64.tar.gz

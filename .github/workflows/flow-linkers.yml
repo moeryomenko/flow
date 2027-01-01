@@ -6,6 +6,7 @@ on:
     paths:
       - '.github/workflows/flow-linkers.yml'
       - '.github/ci/linkers.sh'
+      - '.github/ci/arch-packages.sh'
       - '.github/ci/check-packages.cmake'
       - 'CMakeLists.txt'
       - 'CMakePresets.json'

@@ -27,11 +27,10 @@ export LC_ALL=C CTEST_PARALLEL_LEVEL=1
 printf 'pair=%s profile=%s jobs=%s\n' "$pair" "$profile" "$jobs"
 
 # Match the signed snapshot and CMake release used by Flow CI.
-echo 'Server = https://archive.archlinux.org/repos/2026/12/22/$repo/os/$arch' > /etc/pacman.d/mirrorlist
 # LLVMgold is in llvm-libs. llvm adds llvm-ar, llvm-ranlib and llvm-symbolizer.
 packages=(gcc clang binutils llvm llvm-libs compiler-rt mold wild python python-yaml util-linux
           git ninja curl pkgconf tar gzip nlohmann-json pugixml)
-pacman -Syu --noconfirm --needed "${packages[@]}"
+bash .github/ci/arch-packages.sh "${packages[@]}"
 pacman -Q "${packages[@]}"
 python3 -I -c 'import yaml'
 if [[ $profile == *san ]]; then objdump --version; fi

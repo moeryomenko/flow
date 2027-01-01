@@ -21,6 +21,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Test signed snapshot retry policy
+        if: matrix.profile == 'gcc'
+        run: bash .github/ci/test-arch-packages.sh
       - name: Build, test and package Flow with Clang
         if: matrix.profile == 'clang'
         run: bash .github/ci/check.sh clang

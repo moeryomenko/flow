@@ -32,10 +32,8 @@ jobs:
           persist-credentials: false
       - name: Build the pinned toolchain with liburing
         run: |
-          {
-            cat .github/ci/queue.Containerfile
-            echo 'RUN pacman -S --noconfirm --needed git liburing'
-          } | docker build -t flow-uring-ci -
+          docker build -t flow-uring-ci --build-arg "EXTRA_PACKAGES=git liburing" \
+            -f .github/ci/queue.Containerfile .github/ci
       - name: Run real kernel probe and required CTest suites
         run: |
           # Docker's default seccomp profile blocks the io_uring syscalls.

@@ -20,6 +20,7 @@ import uuid
 CI = Path(__file__).resolve().parent
 ROOT = CI.parent.parent
 RECIPE = CI / "queue.Containerfile"
+BOOTSTRAP = CI / "arch-packages.sh"
 LABEL = "org.flow.queue.recipe"
 SAN = {"release": "none", "asan": "address", "lsan": "leak",
        "ubsan": "undefined", "tsan": "thread"}
@@ -32,6 +33,10 @@ def require(ok, message):
 
 def sha(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def recipe_digest():
+    return hashlib.sha256((sha(RECIPE) + sha(BOOTSTRAP)).encode()).hexdigest()
 
 
 def matrix():
@@ -51,11 +56,12 @@ def image(engine, out, reuse):
 
     version = get("version")
     (out / "engine.txt").write_text(version + "\n")
-    spec = sha(RECIPE)
+    spec = recipe_digest()
     if not reuse:
         tag = "localhost/flow-queue-toolchain:" + spec
         with tempfile.TemporaryDirectory() as ctx, (out / "image.log").open("w") as log:
             shutil.copyfile(RECIPE, Path(ctx) / "Dockerfile")
+            shutil.copyfile(BOOTSTRAP, Path(ctx) / BOOTSTRAP.name)
             cmd = [engine, "build", "--platform=linux/amd64", "--label", f"{LABEL}={spec}",
                    "--tag", tag, ctx]
             print("Building toolchain. See", log.name, flush=True)
@@ -230,7 +236,7 @@ def main():
     engine = args.engine or ("podman" if shutil.which("podman") else "docker")
     out.mkdir(parents=True)
     state = {"revision": revision, "engine": engine, "patch_sha256": os.getenv("FLOW_PATCH_SHA256"),
-             "recipe_sha256": sha(RECIPE), "queue_sha256": sha(ROOT / "include/flow/ext/queue.hpp"),
+             "recipe_sha256": recipe_digest(), "queue_sha256": sha(ROOT / "include/flow/ext/queue.hpp"),
              "jobs": {job: {"status": "pending"} for job in jobs}}
     if args.preflight_only:
         return preflight(out, state, args.image_id)

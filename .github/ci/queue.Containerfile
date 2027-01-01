@@ -1,7 +1,8 @@
 FROM docker.io/library/archlinux@sha256:4d20337386fe97f8da4f9815250ea19adbb813db31a8e2cf47d9c8dceefd6c7b
-RUN echo 'Server = https://archive.archlinux.org/repos/2026/12/22/$repo/os/$arch' > /etc/pacman.d/mirrorlist && \
-    pacman -Syyuu --noconfirm --needed gcc clang compiler-rt llvm binutils ninja curl tar gzip \
-        pkgconf python nlohmann-json pugixml && \
+COPY arch-packages.sh /opt/arch-packages.sh
+ARG EXTRA_PACKAGES
+RUN bash /opt/arch-packages.sh --allow-downgrade gcc clang compiler-rt llvm binutils ninja curl tar gzip \
+        pkgconf python nlohmann-json pugixml $EXTRA_PACKAGES && \
     pacman -Q > /opt/queue-packages.txt && \
     rm -f /var/cache/pacman/pkg/*.pkg.tar.*
 RUN archive=cmake-4.4.5-linux-x86_64.tar.gz && \
