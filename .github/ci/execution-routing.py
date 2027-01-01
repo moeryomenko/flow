@@ -9,6 +9,11 @@ import shlex
 import sys
 import xml.etree.ElementTree as ET
 
+SANITIZER_FAILURE = (
+    r"(?:ERROR|WARNING|SUMMARY|FATAL): .*Sanitizer|runtime error:|Unexpected exception"
+    r"|Sanitizer:DEADLYSIGNAL"
+)
+
 BASE = """transfer-routing signature-routing provenance dynamic-routing
 packing-discovery effect-routing site-routing arrival-routing launch-sharing
 bulk-input public-routing nested-launch route-domains shared-fallback
@@ -104,7 +109,7 @@ def validate(tests, results, consumer, policy):
             case.find("failure") is None
             and case.find("error") is None
             and not re.search(
-                r"(?:ERROR|WARNING|SUMMARY): .*Sanitizer|runtime error:|Unexpected exception|FATAL: .*Sanitizer",
+                SANITIZER_FAILURE,
                 output + "\n" + stderr,
             ),
             "failure " + name,
@@ -209,6 +214,7 @@ def commands(rows, root, ut, compiler, standard, san, producer=False):
     consumer = root / "consumer"
     expected = sources(consumer)
     seen = Counter()
+    outputs = set()
     modes = {"23": {"-std=c++23", "-std=c++2b"}, "26": {"-std=c++26", "-std=c++2c"}}[
         standard
     ]
@@ -263,33 +269,59 @@ def commands(rows, root, ut, compiler, standard, san, producer=False):
         target = obj.relative_to(consumer / "CMakeFiles").parts[0]
         check(target.endswith(".dir"), "target mismatch " + label)
         seen[target[:-4], source] += 1
+        outputs.add(str(obj.relative_to(consumer)))
     if not producer:
         check(
             seen == expected,
             f"translation units missing {expected-seen}, excess {seen-expected}",
         )
+    return outputs
 
 
-def artifacts(report, root, compiler, san):
-    prefix = root / "relocated"
-    imports = set((report / "imports.txt").read_text().splitlines())
-    check(
-        any(p.endswith("/flow-config.cmake") for p in imports)
-        and all(Path(p).resolve().is_relative_to(prefix) for p in imports),
-        "foreign imported path",
-    )
-    deps = (report / "dependencies.txt").read_text()
+def dependency_records(deps, root, prefix):
+    targets = {f"{t}.dir" for t, _ in sources(root / "consumer")}
+    ut = set()
     objects = set()
+    links = set()
     installed = set()
-    obj = None
+    remaining = 0
     for line in deps.splitlines():
         if ": #deps " in line:
-            obj = line.split(": #deps ")[0]
-            objects.add(obj)
-            check("(VALID)" in line, "stale object " + obj)
+            check(remaining == 0, "truncated dependency list")
+            match = re.fullmatch(r"(.+): #deps (\d+), deps mtime \d+ \(VALID\)", line)
+            check(match, "stale or invalid dependency " + line)
+            obj, count = match.groups()
+            remaining = int(count)
+            check(obj not in objects and obj not in links, "duplicate dependency " + obj)
+            # Linker depfiles (-Wl,--dependency-file=...) also populate
+            # Ninja's database. Some toolchains emit only object depfiles.
+            if obj in PROGRAMS:
+                links.add(obj)
+            else:
+                parts = Path(obj).parts
+                check(
+                    len(parts) >= 3
+                    and parts[0] == "CMakeFiles"
+                    and parts[1] in targets
+                    and parts[-1].endswith(".o")
+                    and ".." not in parts
+                    and str(Path(obj)) == obj,
+                    "unexpected dependency target " + obj,
+                )
+                objects.add(obj)
         elif line.strip():
+            check(remaining > 0 and line.startswith("    "), "orphan dependency")
+            remaining -= 1
             dep = (root / "consumer" / line.strip()).resolve()
-            if dep.is_relative_to(prefix / "include/flow"):
+            if dep.parts[-2:] == ("boost", "ut.hpp"):
+                expected = Path(os.environ["FLOW_UT_INCLUDE"]).resolve() / "boost/ut.hpp"
+                check(dep == expected, "foreign Boost.UT header")
+                ut.add(obj)
+            if (
+                obj in objects
+                and dep.is_relative_to(prefix / "include/flow")
+                and dep.suffix in (".hpp", ".h")
+            ):
                 installed.add(obj)
             if (
                 "flow" in dep.parts
@@ -298,11 +330,24 @@ def artifacts(report, root, compiler, san):
             ):
                 check(
                     dep.is_relative_to(prefix / "include")
-                    or dep.is_relative_to(
-                        Path(os.environ["FLOW_UT_INCLUDE"]).resolve()
-                    ),
+                    or dep.parts[-2:] == ("boost", "ut.hpp"),
                     "foreign dependency " + str(dep),
                 )
+    check(remaining == 0, "truncated dependency list")
+    return objects, installed, ut
+
+
+def artifacts(report, root, compiler, san, outputs):
+    prefix = root / "relocated"
+    imports = set((report / "imports.txt").read_text().splitlines())
+    check(
+        any(p.endswith("/flow-config.cmake") for p in imports)
+        and all(Path(p).resolve().is_relative_to(prefix) for p in imports),
+        "foreign imported path",
+    )
+    deps = (report / "dependencies.txt").read_text()
+    objects, installed, ut = dependency_records(deps, root, prefix)
+    check(objects == outputs, "dependencies differ from compiler outputs")
     expected = Counter(
         (target, source.name + ".o") for target, source in sources(root / "consumer")
     )
@@ -316,6 +361,8 @@ def artifacts(report, root, compiler, san):
     for obj in objects:
         if Path(obj).name != "erased-failure-allocation.cpp.o":
             check(obj in installed, "missing installed dependencies " + obj)
+            if not Path(obj).name.endswith(".cc.o"):
+                check(obj in ut, "missing Boost.UT dependency " + obj)
     links = Counter()
     for part in ("producer", "consumer"):
         for line in (report / (part + "-build.log")).read_text().splitlines():
@@ -369,6 +416,10 @@ def main():
             if line.startswith("VES ")
         )
     )
+    for name in ("ctest.stderr", "allocator.stderr", "allocator.log"):
+        if name != "ctest.stderr" and os.environ["SANITIZER"] == "none":
+            continue
+        check(not re.search(SANITIZER_FAILURE, (report / name).read_text()), name)
     check((report / "ctest.status").read_text().strip() == "0", "CTest failed")
     manifest(read("features.json"))
     compiler = Path(os.environ["FLOW_ROUTE_COMPILER"]).resolve()
@@ -382,7 +433,7 @@ def main():
             part + " compiler mismatch",
         )
         producer = part == "producer"
-        commands(
+        objects = commands(
             read("producer-commands.json" if producer else "compile_commands.json"),
             root,
             ut,
@@ -391,7 +442,8 @@ def main():
             san,
             producer,
         )
-    artifacts(report, root, compiler, san)
+        if not producer:
+            artifacts(report, root, compiler, san, objects)
     evidence = validate(
         read("tests.json")["tests"],
         cases,

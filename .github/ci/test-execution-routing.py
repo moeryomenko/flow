@@ -70,6 +70,40 @@ class Controls(unittest.TestCase):
     def compile(self):
         audit["commands"](self.rows, root, Path("/ut"), Path("/c++"), "23", "none")
 
+    def test_link_depfiles(self):
+        obj = "CMakeFiles/retarget.dir/flow/tests/retarget.cpp.o"
+        header = "    /fixture/relocated/include/flow/execution.hpp\n"
+        record = ": #deps 1, deps mtime 123 (VALID)\n"
+        parse = audit["dependency_records"]
+        for extra in ("", "retarget" + record + header):
+            self.assertEqual(
+                parse(obj + record + header + extra, root, root / "relocated"),
+                ({obj}, {obj}, set()),
+            )
+        # Link dependencies cannot satisfy an object's header proof.
+        self.assertEqual(
+            parse(
+                obj + record + "    /lib/a\nretarget" + record + header,
+                root,
+                root / "relocated",
+            ),
+            ({obj}, set(), set()),
+        )
+        for bad in (
+            "foreign" + record + header,
+            "retarget" + record.replace("VALID", "STALE") + header,
+            "x/y.o" + record + header,
+            obj + record + header + obj + record + header,
+            "retarget" + record + header + "retarget" + record + header,
+            obj.replace("retarget.dir", "other.dir") + record + header,
+            obj.replace("/flow", "/../flow") + record + header,
+            obj + record + header.replace("relocated", "producer"),
+            obj + record,
+            header,
+        ):
+            with self.assertRaises(ValueError):
+                parse(bad, root, root / "relocated")
+
     def test_complete(self):
         self.assertEqual(len(audit["BASE"]), 20)
         self.reports()

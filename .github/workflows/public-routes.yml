@@ -7,6 +7,8 @@ on:
       - 'src/**'
       - 'tests/**'
       - 'examples/**'
+      - 'README.md'
+      - 'docs/content/docs/guides/first-value.md'
       - 'cmake/**'
       - 'CMakeLists.txt'
       - 'CMakePresets.json'
@@ -31,6 +33,12 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
+      - name: Check audit controls and synchronized examples
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 .github/ci/test-execution-routing.py
+          bash tools/docs/check sources
       - name: Build Flow and verify the relocated consumer
         env:
           FAMILY: ${{ matrix.family }}
@@ -39,13 +47,22 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          mkdir -p reports
+          mkdir reports
           echo "NOT RUN" > reports/ctest.status
           echo "$GITHUB_SHA" > reports/event-sha.txt
           docker run --rm -e FAMILY -e STANDARD -e SANITIZER \
             -v "$GITHUB_WORKSPACE:/flow" -w /flow \
             archlinux@sha256:4d20337386fe97f8da4f9815250ea19adbb813db31a8e2cf47d9c8dceefd6c7b \
             bash .github/ci/public-routes.sh 2>&1 | tee reports/build.log
+      - name: Verify the tested revision
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(cat reports/event-sha.txt)" = "$GITHUB_SHA"
+          test "$(cat reports/sha.txt)" = "$GITHUB_SHA"
+          test "$(cat reports/job.status)" = 0
+          test "$(cat reports/ctest.status)" = 0
+          test -s reports/ves.json
       - name: Summarize installed tests
         if: always()
         shell: bash
