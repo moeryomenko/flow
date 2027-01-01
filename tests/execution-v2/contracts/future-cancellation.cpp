@@ -127,6 +127,13 @@ struct observation {
 struct callback_gate {
   std::latch completed{1};
   std::latch resume{1};
+
+  // Observe the release in instrumented code even when the library's
+  // out-of-line wait returns the final counter value directly.
+  static void wait(const std::latch &signal) noexcept {
+    while (!signal.try_wait())
+      signal.wait();
+  }
 };
 
 struct controller {
@@ -171,7 +178,7 @@ struct on_stop {
       c.complete(delivery::stopped);
     if (c.gate) {
       c.gate->completed.count_down();
-      c.gate->resume.wait();
+      callback_gate::wait(c.gate->resume);
     }
   }
 };
@@ -359,7 +366,7 @@ int main() {
       c.check_running(0);
 
       std::jthread request([&] { f.scope.request_stop(); });
-      gate.completed.wait();
+      callback_gate::wait(gate.completed);
       // The requester is parked after the terminal call, before returning
       // from the callback. These latches also serialize queue access.
       expect(c.stops == 1 && c.returns == 1);
