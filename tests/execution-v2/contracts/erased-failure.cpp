@@ -22,8 +22,10 @@ struct allocation_fault {
 };
 
 thread_local allocation_fault *armed{};
+thread_local std::size_t requests{};
 
 void check_request(std::size_t bytes, std::size_t alignment) {
+  ++requests;
   if (armed && armed->bytes == bytes && armed->alignment == alignment) {
     armed->fired = true;
     armed = nullptr;
@@ -110,4 +112,17 @@ int main() {
   "L5 ordinary allocation failure"_test = fail_and_recover<alignof(void *)>;
   "L5 over-aligned allocation failure"_test = fail_and_recover<64>;
   "L5 erased receiver and scheduler only borrow"_test = borrowed_views;
+  "inline conditional construction and delivery need no allocation"_test = [] {
+    ledger result;
+    const auto before = requests;
+    {
+      auto arm = ex::then([](int) noexcept {});
+      auto s = ex::just(7) |
+               ex::if_then_else([](int v) noexcept { return v > 0; }, arm, arm);
+      auto op = ex::connect(std::move(s), sink{result});
+      ex::start(op);
+    }
+    const auto after = requests;
+    expect(after == before && result.values == 1 && result.balanced());
+  };
 }

@@ -2,6 +2,7 @@
 #include <flow/execution.hpp>
 
 #include <concepts>
+#include <cstddef>
 #include <exception>
 #include <memory>
 #include <optional>
@@ -88,6 +89,66 @@ struct environment_query {
                    ex::get_scheduler(e) == ex::inline_scheduler{}
                ? e.query(marker{})
                : -1;
+  }
+};
+
+struct empty_sink {
+  using receiver_concept = ex::receiver_tag;
+  void set_value() && noexcept {}
+};
+
+template <std::size_t N> struct payload {
+  char bytes[N];
+};
+
+template <std::size_t N> consteval std::size_t operation_size() {
+  using T = payload<N>;
+  auto s = ex::if_then_else(
+      ex::just(T{}), [](const T &) noexcept { return true; },
+      ex::then([](T &&) noexcept {}), ex::then([](T &&) noexcept {}));
+  using Op = ex::connect_result_t<decltype(s), empty_sink>;
+  static_assert(!std::is_move_constructible_v<Op>);
+  static_assert(
+      std::same_as<ex::completion_signatures_of_t<decltype(s), ex::env<>>,
+                   ex::completion_signatures<ex::set_value_t()>>);
+  return sizeof(Op);
+}
+
+static_assert(operation_size<64>() < operation_size<4096>());
+static_assert(operation_size<4096>() < 2 * sizeof(payload<4096>));
+static_assert(operation_size<65536>() < 2 * sizeof(payload<65536>));
+
+struct counts {
+  int moves{}, copies{};
+};
+struct tracked {
+  counts *log;
+  explicit tracked(counts &c) noexcept : log(&c) {}
+  tracked(const tracked &v) noexcept : log(v.log) { ++log->copies; }
+  tracked(tracked &&v) noexcept : log(v.log) { ++log->moves; }
+};
+
+struct throwing_bool {
+  operator bool() const { throw failure{}; }
+};
+
+struct stopping_sink : sink {
+  ex::inplace_stop_token token;
+  auto get_env() const noexcept { return ex::prop{ex::get_stop_token, token}; }
+};
+
+template <class S> struct observed_sender {
+  using sender_concept = ex::sender_tag;
+  S source;
+  std::weak_ptr<int> owner;
+  bool *expired;
+  template <class Self, class... E>
+  static consteval auto get_completion_signatures() {
+    return ex::completion_signatures_of_t<S, E...>{};
+  }
+  template <class R> auto connect(R r) && {
+    *expired = owner.expired();
+    return ex::connect(std::move(source), std::move(r));
   }
 };
 
@@ -228,13 +289,17 @@ int main() {
                                                       arm(1), arm(2)));
     expect(r && std::get<0>(*r) == 42);
   };
-  "C8 capture failure bypasses selection"_test = [] {
+  "C8 capture failure follows predicate and bypasses both factories"_test = [] {
     bool armed = false;
     int calls = 0;
     observations e;
-    auto arm = ex::then([](capture) { return 7; });
+    int factories = 0;
+    auto arm = [&](auto &&) noexcept {
+      ++factories;
+      return ex::just(7);
+    };
     auto s = ex::just(capture{armed}) | ex::if_then_else(
-                                            [&](const capture &) {
+                                            [&](const capture &) noexcept {
                                               ++calls;
                                               return true;
                                             },
@@ -242,7 +307,8 @@ int main() {
     auto op = ex::connect(std::move(s), sink{&e});
     armed = true;
     ex::start(op);
-    expect(!calls && e.errors == 1 && e.code == 42 && !e.stopped && !e.values);
+    expect(calls == 1 && !factories && e.errors == 1 && e.code == 42 &&
+           !e.stopped && !e.values);
   };
   "C9 both arms discover the projected receiver environment"_test = [] {
     ex::inplace_stop_source source;
@@ -318,5 +384,104 @@ int main() {
       expect(delivered == 42 && e.values == 1 && !e.errors && !e.stopped);
     }
     expect(weak.expired());
+  };
+  "C12 predicate and factory borrow a live predecessor before connect"_test =
+      [] {
+        auto owner = std::make_shared<int>(42);
+        std::weak_ptr<int> weak = owner;
+        bool predicate = false, factory_alive = false, released = false;
+        auto child =
+            ex::just() |
+            ex::then([p = std::move(owner)]() noexcept -> int & { return *p; });
+        auto arm = [&](auto seed) {
+          factory_alive = !weak.expired();
+          return observed_sender{std::move(seed), weak, &released};
+        };
+        auto s = std::move(child) | ex::if_then_else(
+                                        [&](const int &v) {
+                                          auto live = weak.lock();
+                                          predicate = live && live.get() == &v;
+                                          return false;
+                                        },
+                                        arm, arm);
+        auto result = ex::sync_wait(std::move(s));
+        expect(predicate && factory_alive && released && weak.expired());
+        expect(result && std::get<0>(*result) == 42);
+      };
+
+  "C13 selection adds no payload copies or intermediate sender moves"_test =
+      [] {
+        counts log, at_predicate, at_factory, at_handler;
+        auto child =
+            ex::just() | ex::then([&]() noexcept { return tracked{log}; });
+        auto handler =
+            ex::then([&](tracked &&v) noexcept { at_handler = *v.log; });
+        auto arm = [&](auto &&seed) noexcept {
+          at_factory = log;
+          return std::move(seed) | handler;
+        };
+        auto s = std::move(child) | ex::if_then_else(
+                                        [&](const tracked &v) noexcept {
+                                          at_predicate = *v.log;
+                                          return true;
+                                        },
+                                        arm, arm);
+        auto op = ex::connect(std::move(s), empty_sink{});
+        ex::start(op);
+        expect(!at_predicate.moves && !at_predicate.copies);
+        expect(at_factory.moves > 0 && !at_factory.copies);
+        expect(at_handler.moves >= at_factory.moves && !log.copies);
+        // Compare with the same factory and ordinary connect on this toolchain.
+        const auto overhead = at_handler.moves - at_factory.moves;
+        log = {};
+        auto reference = arm(ex::just(tracked{log}));
+        auto direct = ex::connect(std::move(reference), empty_sink{});
+        ex::start(direct);
+        expect(overhead == at_handler.moves - at_factory.moves);
+      };
+
+  "C14 throwing predicate conversion and connect remain reachable"_test = [] {
+    auto arm = ex::then([](int v) noexcept { return v; });
+    auto pred = [](int) noexcept { return true; };
+    auto conversion = ex::if_then_else(
+        ex::just(7), [](int) noexcept { return throwing_bool{}; }, arm, arm);
+    auto nested = ex::if_then_else(
+        ex::just(7), pred, [](auto &&) noexcept { return connect_failure{}; },
+        arm);
+    auto factory_error = ex::if_then_else(
+        ex::just(7), pred,
+        [](auto &&) -> decltype(ex::just(7)) { throw failure{}; }, arm);
+    auto check = [](auto s) {
+      using Expected =
+          ex::completion_signatures<ex::set_value_t(int),
+                                    ex::set_error_t(std::exception_ptr)>;
+      static_assert(
+          std::same_as<ex::completion_signatures_of_t<decltype(s), ex::env<>>,
+                       Expected>);
+      observations e;
+      auto op = ex::connect(std::move(s), sink{&e});
+      ex::start(op);
+      expect(e.errors == 1 && e.code == 42 && !e.stopped && !e.values);
+    };
+    check(std::move(conversion));
+    check(std::move(nested));
+    check(std::move(factory_error));
+  };
+
+  "C15 deferred branch observes cancellation once"_test = [] {
+    ex::run_loop loop;
+    ex::inplace_stop_source source;
+    observations e;
+    auto arm = ex::continues_on(loop.get_scheduler());
+    auto s = ex::just(42) |
+             ex::if_then_else([](int) noexcept { return true; }, arm, arm);
+    auto op =
+        ex::connect(std::move(s), stopping_sink{{&e}, source.get_token()});
+    ex::start(op);
+    expect(!e.values && !e.errors && !e.stopped);
+    source.request_stop();
+    loop.finish();
+    loop.run();
+    expect(!e.values && !e.errors && e.stopped == 1);
   };
 }
