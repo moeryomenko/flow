@@ -323,6 +323,7 @@ extern "C" int __wrap_io_uring_register_probe(io_uring *, io_uring_probe *probe,
   check(count > IORING_OP_RECV_ZC, "probe covers receive opcode");
 
   probe->last_op = IORING_OP_RECV_ZC;
+  probe->ops_len = IORING_OP_RECV_ZC + 1;
   probe->ops[IORING_OP_RECV_ZC].flags =
       fixture.no_opcode ? 0 : IO_URING_OP_SUPPORTED;
   probe->ops[IORING_OP_ASYNC_CANCEL].flags = IO_URING_OP_SUPPORTED;
