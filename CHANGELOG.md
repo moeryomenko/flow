@@ -5,6 +5,10 @@
 - Add [conditional sender composition](docs/api/execution-v2.md#conditional-composition-flow-extension)
   with `flow::execution::if_then_else`, lazy branch selection and
   signature-specific scheduler queries for C++23 and C++26.
+  The predicate now observes live input values before capture, even when
+  the first move throws. Branches reuse predecessor storage. Nonthrowing
+  setup no longer adds an exception signature in a concrete environment.
+  Rebuild consumers that depend on the operation layout or signatures.
 
 - Add [environment-based vector dispatch](docs/api/execution-v2.md#dispatch-through-the-receiver-environment)
   and [vector pool qualification](docs/api/cpu.md#vector-pool-qualification).

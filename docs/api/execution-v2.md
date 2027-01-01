@@ -943,23 +943,42 @@ callables. A copyable closure can be reused or composed with another closure.
 Move a single-use closure into the pipeline. Discovery, attribute queries and
 connecting the outer graph never invoke the predicate or branch factories.
 
-For each reachable value signature the adapter takes a decayed snapshot
-using the same storage rules as `let_value`. The predicate observes const
-references to the saved values exactly once after value completion. Only the chosen callable receives a
-`just` sender owning those values. Both result senders must be valid in
-the projected environment. Duplicate signatures merge. With no reachable
-value the predicate and branches need not be callable. Upstream errors and cancellation bypass
-selection. The output includes both branches and a possible
-`set_error(std::exception_ptr)` for value-path setup. A capture, predicate,
-factory or nested connection exception completes on the predecessor.
-Keep borrowed resources alive through completion. Do not retain references
-to the seed or predicate arguments. The operation owns typed storage for the
-active branch and can be destroyed by the terminal receiver. Start it only
-once. Callers must synchronize access to shared state across operations.
-Selection adds no blocking or dynamic storage for routing. User code,
-exception handling and nested senders retain their own costs and may block
-or allocate. The nested sender sees the same forwarding queries, allocator,
-stop token and scheduler as a corresponding `let_value` continuation.
+For each reachable value signature both factories must produce senders
+valid in the projected environment. They can be ordinary callables or
+adaptor closures. With no reachable value the predicate and factories need
+not be callable. Upstream errors and cancellation bypass selection.
+
+On value completion the adapter calls the predicate once with const
+lvalue references to the original arguments. The predecessor and its
+resources remain alive during this call. The adapter then captures the
+arguments by decay in a `just` sender and calls only the selected factory.
+An lvalue input is copied and an rvalue can be moved. If capture fails,
+the predicate has already run and neither factory runs. The adapter
+destroys the predecessor after constructing the selected sender and before
+connecting it. The selected operation starts after connection succeeds.
+
+Do not retain references to predicate arguments or the temporary seed.
+A reference to a predecessor-owned object is safe to inspect and copy
+during selection. Decay of a pointer, view or reference wrapper still
+borrows its target. Keep that target alive through branch completion.
+Start the operation once. Its terminal receiver can destroy the operation.
+Synchronize access to state shared between operations.
+
+The output merges both branches and removes duplicate signatures. For
+each input, a potentially throwing predicate (including conversion to
+`bool`), capture, factory or nested connection adds
+`set_error(std::exception_ptr)` at the predecessor site. With a concrete
+environment and nonthrowing setup, only errors declared by the senders
+remain. Environment-free discovery also covers connections that can throw
+under a later domain or allocator. The branch sees the same forwarding
+queries, allocator, stop token and scheduler as a corresponding
+`let_value` continuation.
+
+A single typed storage area holds the predecessor or one branch operation.
+Constructing the selected sender can temporarily require space for its
+payload on the stack. Selection adds no heap allocation, synchronization
+or blocking. User code, nested senders and exception handling retain their
+own costs. Rebuild consumers that store these operations by size.
 
 When an environment is supplied, exact queries use decayed completion
 keys. A proven inline branch inherits its input site. For value delivery,
