@@ -920,4 +920,5 @@ native start. Terminal delivery unregisters the foreign callback before
 entering the receiver. An owning report and its leases follow the native
 retention rules independently of operation destruction and slot reuse.
 
-See the [example](../../examples/execution.cpp) for a complete pipeline.
+See the [compiled vector example](../../examples/vector-dispatch.cpp) for the
+receiver properties and the caller-owned kernel and buffer bindings.

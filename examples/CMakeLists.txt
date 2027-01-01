@@ -46,6 +46,10 @@ endforeach()
 
 if(TARGET flow::execution)
   include(flow_pipeline.cmake)
+  add_library(flow-vector-dispatch-example OBJECT vector-dispatch.cpp)
+  target_link_libraries(flow-vector-dispatch-example PRIVATE flow::execution_hosted)
+  set_target_properties(flow-vector-dispatch-example PROPERTIES
+    CXX_EXTENSIONS OFF CXX_SCAN_FOR_MODULES OFF)
   add_executable(flow-execution-example execution.cpp)
   target_link_libraries(flow-execution-example PRIVATE flow::execution_hosted)
   set_target_properties(flow-execution-example PROPERTIES
@@ -58,7 +62,7 @@ endif()
 
 # An explicitly selected C++26 profile must not raise consumer language levels.
 if(TARGET flow::execution AND NOT FLOW_EXECUTION_PROFILE STREQUAL "portable")
-  foreach(execution_example IN ITEMS hosted pipe scheduling managed execution)
+  foreach(execution_example IN ITEMS hosted pipe scheduling managed execution vector-dispatch)
     if(TARGET flow-${execution_example}-example)
       set_target_properties(flow-${execution_example}-example PROPERTIES
         CXX_STANDARD 26 CXX_STANDARD_REQUIRED ON)
