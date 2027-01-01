@@ -21,12 +21,17 @@ template <class P, class L, class R> struct choose_branch {
   [[no_unique_address]] L left;
   [[no_unique_address]] R right;
 
+  template <class A>
+  using PredicateArg =
+      const std::conditional_t<std::is_array_v<A> || std::is_function_v<A>,
+                               std::decay_t<A>, A> &;
+
   template <class... A>
-    requires std::predicate<P &&, const std::decay_t<A> &...>
-  constexpr bool test(A &...values) noexcept(noexcept(bool(std::invoke(
-      std::move(pred), static_cast<const std::decay_t<A> &>(values)...)))) {
-    return bool(std::invoke(std::move(pred),
-                            static_cast<const std::decay_t<A> &>(values)...));
+    requires std::predicate<P &&, PredicateArg<A>...>
+  constexpr bool test(A &...values) noexcept(noexcept(bool(
+      std::invoke(std::move(pred), static_cast<PredicateArg<A>>(values)...)))) {
+    return bool(
+        std::invoke(std::move(pred), static_cast<PredicateArg<A>>(values)...));
   }
 
   // The tuple holding a just sender's pack can move it even when the
@@ -44,13 +49,10 @@ template <class P, class L, class R> struct choose_branch {
       -> decltype(just(std::declval<std::decay_t<A>>()...)) {
     using Seed = decltype(just(std::declval<std::decay_t<A>>()...));
 
-    if constexpr ((std::is_convertible_v<A, std::decay_t<A>> && ...)) {
-      return Seed{emplace_operation{[&]() noexcept(safe_capture<A...>) {
-        return capture_pack<std::decay_t<A>...>{{std::forward<A>(args)}...};
-      }}};
-    } else {
-      return just(std::decay_t<A>(std::forward<A>(args))...);
-    }
+    return Seed{emplace_operation{[&]() noexcept(safe_capture<A...>) {
+      return capture_pack<std::decay_t<A>...>{
+          {std::decay_t<A>(std::forward<A>(args))}...};
+    }}};
   }
 
   template <class F, class... A>

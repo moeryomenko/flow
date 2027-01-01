@@ -63,6 +63,13 @@ template <bool Explicit> struct borrowed {
   borrowed(borrowed &&) { throw failure{}; }
 };
 
+struct overloaded_copy {
+  overloaded_copy() = default;
+  explicit overloaded_copy(overloaded_copy &) noexcept {}
+  overloaded_copy(const overloaded_copy &) { throw failure{}; }
+  overloaded_copy(overloaded_copy &&) noexcept = default;
+};
+
 struct observations {
   int errors = 0, stopped = 0, values = 0, code = 0;
 };
@@ -551,5 +558,35 @@ int main() {
         arm);
     auto result = ex::sync_wait(std::move(s));
     expect(result && std::get<0>(*result) == 42);
+  };
+
+  "C19 capture uses the constructor selected by direct initialization"_test =
+      [] {
+        overloaded_copy input;
+        auto source =
+            ex::just() |
+            ex::then([&]() noexcept -> overloaded_copy & { return input; });
+        auto arm = [](auto) noexcept { return ex::just(7); };
+        auto s = ex::if_then_else(
+            std::move(source), [](const auto &) noexcept { return true; }, arm,
+            arm);
+        static_assert(
+            std::same_as<ex::completion_signatures_of_t<decltype(s), ex::env<>>,
+                         ex::completion_signatures<ex::set_value_t(int)>>);
+        auto result = ex::sync_wait(std::move(s));
+        expect(result && std::get<0>(*result) == 7);
+      };
+
+  "C20 volatile input stays qualified during selection"_test = [] {
+    volatile int input = 5;
+    auto source = ex::just() |
+                  ex::then([&]() noexcept -> volatile int & { return input; });
+    auto arm = ex::then([](int v) noexcept { return v + 1; });
+    auto s = ex::if_then_else(
+        std::move(source),
+        [&](const volatile int &v) noexcept { return &v == &input; }, arm,
+        ex::then([](int) noexcept { return 0; }));
+    auto result = ex::sync_wait(std::move(s));
+    expect(result && std::get<0>(*result) == 6);
   };
 }
