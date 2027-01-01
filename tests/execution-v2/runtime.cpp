@@ -5,8 +5,8 @@
 
 #include "custom-stop.hpp"
 #include <array>
-#include <boost/ut.hpp>
 #include <atomic>
+#include <boost/ut.hpp>
 #include <chrono>
 #include <concepts>
 #include <cstdio>
@@ -457,6 +457,80 @@ void io_future_progress(sf::runtime &runtime) {
     check(count == 1);
 }
 
+// Pin the cursor with a single kickoff. It fills the seven low slots with
+// hot work and the last with a timer. The first hot receiver refills its
+// slot before another thread requests stop while the owner is in delivery.
+struct timer_race {
+  sf::runtime &runtime;
+  sf::shutdown_mode mode;
+  std::stop_source stop{};
+  std::binary_semaphore entered{0}, resume{0};
+  std::thread::id owner = std::this_thread::get_id();
+  static constexpr std::size_t timer = 9;
+  std::array<unsigned, timer + 1> calls{};
+  unsigned served{};
+
+  struct receiver {
+    using receiver_concept = ex::receiver_tag;
+    timer_race &race;
+    std::size_t index;
+    stop_environment get_env() const noexcept {
+      return ex::prop{ex::get_stop_token, index == timer ? race.stop.get_token()
+                                                         : std::stop_token{}};
+    }
+    void set_value() && noexcept { race.deliver(index, false); }
+    void set_stopped() && noexcept { race.deliver(index, true); }
+    void set_error(sf::runtime_error) && noexcept { check(false); }
+  };
+  using operation = ex::connect_result_t<io_at, receiver>;
+  operation *work{};
+
+  void deliver(std::size_t index, bool stopped) noexcept {
+    check(std::this_thread::get_id() == owner && ++calls[index] == 1);
+    ++served;
+    if (index == 0) {
+      check(!stopped);
+      for (std::size_t n = 1; n <= 7; ++n)
+        ex::start(work[n]);
+      ex::start(work[timer]);
+    } else if (index == timer) {
+      check(stopped && served > 2 && served - 1 <= 8);
+    } else if (served == 2) {
+      check(!stopped);
+      ex::start(work[8]);
+      entered.release();
+      check(resume.try_acquire_for(5s));
+    } else {
+      check(stopped == (mode == sf::shutdown_mode::cancel));
+    }
+  }
+};
+
+void timer_stop_during_delivery(sf::runtime &runtime, sf::shutdown_mode mode) {
+  timer_race race{runtime, mode};
+  auto io = ex::as_scheduler(runtime.io_scheduler());
+  const auto due = mode == sf::shutdown_mode::cancel
+                       ? io_scheduler::clock::time_point::max()
+                       : io_scheduler::clock::now();
+  auto work = [&]<std::size_t... N>(std::index_sequence<N...>) {
+    return std::array{
+        ex::connect(N == race.timer ? io.schedule_at(due) : ex::schedule(io),
+                    timer_race::receiver{race, N})...};
+  }(std::make_index_sequence<timer_race::timer + 1>{});
+  race.work = work.data();
+  std::jthread remote([&] {
+    check(race.entered.try_acquire_for(5s));
+    if (mode == sf::shutdown_mode::drain)
+      check(race.stop.request_stop());
+    runtime.request_shutdown(mode);
+    race.resume.release();
+  });
+  ex::start(work[0]);
+  drive_until(runtime, [&] { return race.served == race.calls.size(); });
+  for (auto count : race.calls)
+    check(count == 1);
+}
+
 struct flow_result {
   unsigned calls = 0;
   bool stopped = false;
@@ -816,6 +890,13 @@ int main() {
         });
     boost::ut::expect(saved.nodes().size() == 1 &&
                       saved.nodes().front().outcome == fl::outcome::success);
+  };
+
+  boost::ut::test("timer cancellation during a full queue delivery") = [] {
+    for (auto mode : {sf::shutdown_mode::drain, sf::shutdown_mode::cancel})
+      provider_test::with_runtime([&](sf::runtime &runtime) {
+        timer_stop_during_delivery(runtime, mode);
+      });
   };
 
   return boost::ut::cfg<boost::ut::override>.run();
