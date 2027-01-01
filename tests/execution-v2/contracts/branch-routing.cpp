@@ -283,4 +283,43 @@ int main() {
         }));
     expect(bool(r));
   };
+
+  "B12 only fallible inputs contribute setup error routes"_test = [] {
+    worker a, b;
+    const auto sa = a.loop.get_scheduler(), sb = b.loop.get_scheduler();
+    const parent_env e{ex::get_start_scheduler, sa};
+    int predicates = 0, factories = 0;
+    auto arm = [&](auto &&seed) noexcept {
+      ++factories;
+      return std::move(seed);
+    };
+    auto choose = [&]<class T>(const T &) noexcept(std::same_as<T, int>) {
+      ++predicates;
+      if constexpr (std::same_as<T, long>)
+        throw 42;
+      return true;
+    };
+    auto s =
+        recover(branch{{sa, sb}, true}) | ex::if_then_else(choose, arm, arm);
+    auto attrs = ex::get_env(s);
+    static_assert(shared<decltype(s), value(long), failure>);
+    static_assert(!shared<decltype(s), value(int), failure>);
+    expect(attrs.query(ex::signature_scheduler_t<failure>{}, e) == sb);
+    expect(!predicates && !factories);
+    auto observed = ex::let_error(std::move(s), [](std::exception_ptr &) {
+      return ex::read_env(probe{});
+    });
+    auto result =
+        ex::sync_wait_with_variant(ex::write_env(std::move(observed), e));
+    expect(result && std::holds_alternative<std::tuple<observation>>(*result));
+    if (result && std::holds_alternative<std::tuple<observation>>(*result)) {
+      auto &o = std::get<0>(std::get<std::tuple<observation>>(*result));
+      expect(o.start && *o.start == sb && o.thread == b.driver.get_id());
+    }
+    expect(predicates == 1 && !factories);
+    auto safe = branch{{sa, sb}, false} |
+                ex::if_then_else([](int) noexcept { return false; }, arm, arm);
+    static_assert(!has_route<decltype(safe), failure>);
+    expect(common(ex::get_env(safe), e) == sa && !factories);
+  };
 }
