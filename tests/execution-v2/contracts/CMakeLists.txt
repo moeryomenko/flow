@@ -91,7 +91,7 @@ check_literal(3 "[Pp]rivate|inaccessible")
 check_literal(4 "convert|conversion|cannot initialize")
 check_literal(5 "constraint|no matching|no viable")
 
-foreach(case IN ITEMS select-routing probe-pair vector-dispatch completion-positive retarget cleanup-routing exceptional-lifetime erased-failure
+foreach(case IN ITEMS select-routing probe-pair vector-dispatch completion-positive retarget branch-runtime cleanup-routing exceptional-lifetime erased-failure
     future-cancellation routes semaphore handoff bounded bounded-retirement bounded-environment
     await-discovery sequence-senders consumption-limits window
     parity-commit parity-bridge parity-merge parity-ranges
@@ -102,7 +102,7 @@ foreach(case IN ITEMS select-routing probe-pair vector-dispatch completion-posit
   if(case STREQUAL "erased-failure")
     target_sources("${target}" PRIVATE erased-failure-allocation.cpp)
   endif()
-  if(case STREQUAL "bounded-environment" OR case STREQUAL "probe-pair" OR case STREQUAL "vector-dispatch")
+  if(case STREQUAL "branch-runtime" OR case STREQUAL "bounded-environment" OR case STREQUAL "probe-pair" OR case STREQUAL "vector-dispatch")
     target_link_libraries("${target}" PRIVATE flow::execution_hosted)
   endif()
   target_include_directories("${target}" SYSTEM PRIVATE "${BOOST_UT_INCLUDE_DIR}")

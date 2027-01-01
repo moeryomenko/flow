@@ -75,12 +75,14 @@ foreach(case IN ITEMS transfer-routing signature-routing provenance
                       dynamic-routing packing-discovery effect-routing
                       site-routing arrival-routing launch-sharing bulk-input
                       public-routing nested-launch
-                      route-domains shared-fallback select-routing probe-pair vector-dispatch completion-positive retarget
+                      route-domains shared-fallback select-routing probe-pair vector-dispatch completion-positive retarget branch-runtime
                       cleanup-routing exceptional-lifetime erased-failure future-cancellation)
   add_executable("${case}" "../contracts/${case}.cpp")
   target_link_libraries("${case}" PRIVATE flow::execution Threads::Threads)
   if(case STREQUAL "probe-pair" OR case STREQUAL "vector-dispatch")
     target_link_libraries("${case}" PRIVATE flow::execution_hosted flow::memory)
+  elseif(case STREQUAL "branch-runtime")
+    target_link_libraries("${case}" PRIVATE flow::execution_hosted flow::extensions flow::memory)
   elseif(case MATCHES "^(cleanup-routing|exceptional-lifetime|erased-failure)$")
     target_link_libraries("${case}" PRIVATE flow::extensions flow::memory)
   endif()

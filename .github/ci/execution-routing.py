@@ -23,6 +23,7 @@ PROGRAMS = BASE + [
     "vector-dispatch",
     "completion-positive",
     "retarget",
+    "branch-runtime",
 ]
 HEADERS = "execution.hpp execution-hosted.hpp execution-memory.hpp execution-extensions.hpp cpu.hpp".split()
 CONTRACTS = Path(__file__).resolve().parents[2] / "tests/execution-v2/contracts"
