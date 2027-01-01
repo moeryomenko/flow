@@ -949,7 +949,8 @@ adaptor closures. With no reachable value the predicate and factories need
 not be callable. Upstream errors and cancellation bypass selection.
 
 On value completion the adapter calls the predicate once with const
-lvalue references to the original arguments. The predecessor and its
+lvalue references to the original arguments. Array and function references
+decay to pointers for this call and for capture. The predecessor and its
 resources remain alive during this call. The adapter then captures the
 arguments by decay in a `just` sender and calls only the selected factory.
 An lvalue input is copied and an rvalue can be moved. If capture fails,
@@ -973,6 +974,12 @@ remain. Environment-free discovery also covers connections that can throw
 under a later domain or allocator. The branch sees the same forwarding
 queries, allocator, stop token and scheduler as a corresponding
 `let_value` continuation.
+
+A copied argument may still need a move into the seed. Both constructions
+must be nonthrowing to omit the capture error. A custom sender should keep
+its connection guarantee stable for forwarding receivers with the same
+environment. Flow diagnoses a potentially throwing concrete connection
+when signature discovery has ruled out setup errors.
 
 A single typed storage area holds the predecessor or one branch operation.
 Constructing the selected sender can temporarily require space for its
