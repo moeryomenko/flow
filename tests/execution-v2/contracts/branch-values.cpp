@@ -41,6 +41,28 @@ struct connect_failure {
   }
 };
 
+struct receiver_sensitive {
+  using sender_concept = ex::sender_tag;
+  template <class Self, class... E>
+  static consteval auto get_completion_signatures() {
+    return ex::completion_signatures<ex::set_value_t(int)>{};
+  }
+  template <class R>
+  auto connect(R r) && noexcept(std::is_empty_v<R>)
+      -> decltype(ex::connect(ex::just(7), std::move(r))) {
+    if constexpr (std::is_empty_v<R>)
+      return ex::connect(ex::just(7), std::move(r));
+    else
+      throw failure{};
+  }
+};
+
+template <bool Explicit> struct borrowed {
+  borrowed() = default;
+  explicit(Explicit) borrowed(const borrowed &) noexcept {}
+  borrowed(borrowed &&) { throw failure{}; }
+};
+
 struct observations {
   int errors = 0, stopped = 0, values = 0, code = 0;
 };
@@ -483,5 +505,51 @@ int main() {
     loop.finish();
     loop.run();
     expect(!e.values && !e.errors && e.stopped == 1);
+  };
+
+  "C16 a connection can depend on the receiver layout"_test = [] {
+    auto arm = [](auto) noexcept { return receiver_sensitive{}; };
+    auto s = ex::if_then_else(
+        ex::just(7), [](int) noexcept { return false; }, arm, arm);
+    observations e;
+    auto op = ex::connect(std::move(s), sink{&e});
+    ex::start(op);
+    expect(e.errors == 1 && e.code == 42 && !e.stopped && !e.values);
+  };
+
+  "C17 capture of a borrowed value accounts for optional moves"_test = [] {
+    auto check = []<class T>(T &input) {
+      auto source =
+          ex::just() | ex::then([&]() noexcept -> T & { return input; });
+      auto arm = [](auto) noexcept { return ex::just(7); };
+      auto s = ex::if_then_else(
+          std::move(source), [](const T &) noexcept { return true; }, arm, arm);
+      static_assert(
+          std::same_as<
+              ex::completion_signatures_of_t<decltype(s), ex::env<>>,
+              ex::completion_signatures<ex::set_value_t(int),
+                                        ex::set_error_t(std::exception_ptr)>>);
+      observations e;
+      auto op = ex::connect(std::move(s), sink{&e});
+      ex::start(op);
+      expect(e.values + e.errors == 1 && !e.stopped &&
+             (!e.errors || e.code == 42));
+    };
+    borrowed<true> direct;
+    borrowed<false> implicit;
+    check(direct);
+    check(implicit);
+  };
+
+  "C18 array references decay to borrowed pointers in the seed"_test = [] {
+    int input[]{42};
+    auto source =
+        ex::just() | ex::then([&]() noexcept -> int (&)[1] { return input; });
+    auto arm = ex::then([](int *p) noexcept { return *p; });
+    auto s = ex::if_then_else(
+        std::move(source), [](int *const &p) noexcept { return *p > 0; }, arm,
+        arm);
+    auto result = ex::sync_wait(std::move(s));
+    expect(result && std::get<0>(*result) == 42);
   };
 }

@@ -22,25 +22,35 @@ template <class P, class L, class R> struct choose_branch {
   [[no_unique_address]] R right;
 
   template <class... A>
-    requires std::predicate<P &&, const A &...>
-  constexpr bool test(A &...values) noexcept(
-      noexcept(bool(std::invoke(std::move(pred), std::as_const(values)...)))) {
-    return bool(std::invoke(std::move(pred), std::as_const(values)...));
+    requires std::predicate<P &&, const std::decay_t<A> &...>
+  constexpr bool test(A &...values) noexcept(noexcept(bool(std::invoke(
+      std::move(pred), static_cast<const std::decay_t<A> &>(values)...)))) {
+    return bool(std::invoke(std::move(pred),
+                            static_cast<const std::decay_t<A> &>(values)...));
   }
 
-  // Construct the just sender's pack in place. A by-value factory can
-  // consume the prvalue seed without an intervening forwarding parameter.
+  // The tuple holding a just sender's pack can move it even when the
+  // initial capture was a nonthrowing copy from an lvalue.
   template <class... A>
-  static constexpr auto seed(A &&...args) noexcept(
-      (std::is_nothrow_constructible_v<std::decay_t<A>, A> && ...))
-      -> decltype(just(std::forward<A>(args)...)) {
-    using Seed = decltype(just(std::forward<A>(args)...));
+  static constexpr bool safe_capture =
+      ((std::is_nothrow_constructible_v<std::decay_t<A>, A> &&
+        std::is_nothrow_move_constructible_v<std::decay_t<A>>) &&
+       ...);
 
-    return Seed{emplace_operation{
-        [&]() noexcept(
-            (std::is_nothrow_constructible_v<std::decay_t<A>, A> &&...)) {
-          return capture_pack<std::decay_t<A>...>{{std::forward<A>(args)}...};
-        }}};
+  // Use the decayed seed type even for arrays and explicit copies.
+  template <class... A>
+    requires decay_capture_possible<A...>
+  static constexpr auto seed(A &&...args) noexcept(safe_capture<A...>)
+      -> decltype(just(std::declval<std::decay_t<A>>()...)) {
+    using Seed = decltype(just(std::declval<std::decay_t<A>>()...));
+
+    if constexpr ((std::is_convertible_v<A, std::decay_t<A>> && ...)) {
+      return Seed{emplace_operation{[&]() noexcept(safe_capture<A...>) {
+        return capture_pack<std::decay_t<A>...>{{std::forward<A>(args)}...};
+      }}};
+    } else {
+      return just(std::decay_t<A>(std::forward<A>(args))...);
+    }
   }
 
   template <class F, class... A>
@@ -53,53 +63,61 @@ template <class P, class L, class R> struct choose_branch {
   }
 };
 
-template <class Fn, class... A> struct branch_case {
+template <class Fn, class Child, class... A> struct branch_case {
   using Left =
       decltype(Fn::make(std::declval<Fn>().left, std::declval<A>()...));
   using Right =
       decltype(Fn::make(std::declval<Fn>().right, std::declval<A>()...));
   using alternatives = std::tuple<Left, Right>;
 
+  template <class E> using Overlay = let_overlay<set_value_t, Child, E, A...>;
+  template <class E>
+  using Inner = env<const Overlay<E> &, let_parent_t<Overlay<E>, E>>;
+
+  // Probe the same forwarding receiver used for delivery. A sender can
+  // condition its connection on properties such as receiver storage.
+  template <class S, class E> static consteval bool throws_connect() {
+    using Probe = nested_let_receiver<signature_receiver<E>, Overlay<E>, S>;
+    if constexpr (sender_to<S, Probe>)
+      return !noexcept(
+          execution::connect(std::declval<S>(), Probe{nullptr, nullptr}));
+    else
+      return true;
+  }
+
   // Environment-free discovery must also cover potentially throwing
   // connections under a later receiver domain or allocator.
-  template <class... Inner> static consteval bool may_throw() {
+  template <class... E> static consteval bool may_throw() {
     return !noexcept(std::declval<Fn &>().test(std::declval<A &>()...)) ||
            !noexcept(Fn::make(std::declval<Fn>().left, std::declval<A>()...)) ||
            !noexcept(
                Fn::make(std::declval<Fn>().right, std::declval<A>()...)) ||
-           sizeof...(Inner) == 0 ||
-           ((throws_nested_connect<Inner, Left>() ||
-             throws_nested_connect<Inner, Right>()) ||
-            ...);
+           sizeof...(E) == 0 ||
+           ((throws_connect<Left, E>() || throws_connect<Right, E>()) || ...);
   }
 
-  template <class... Inner> static consteval auto signatures() {
+  template <class... E> static consteval auto signatures() {
     auto merge = [](auto l, auto r) {
-      using Setup =
-          std::conditional_t<may_throw<Inner...>(), exception_signature,
-                             completion_signatures<>>;
+      using Setup = std::conditional_t<may_throw<E...>(), exception_signature,
+                                       completion_signatures<>>;
 
       return merge_signatures<decltype(l), decltype(r), Setup>{};
     };
 #if defined(FLOW_EXECUTION_CXX26_PACKS)
     return map_signature_queries(
         merge,
-        []<class = void>() { return discover_signatures<Left, Inner...>(); },
-        []<class = void>() { return discover_signatures<Right, Inner...>(); });
+        []<class = void>() { return discover_signatures<Left, Inner<E>...>(); },
+        []<class = void>() {
+          return discover_signatures<Right, Inner<E>...>();
+        });
 #else
-    return map_signatures(merge, discover_signatures<Left, Inner...>(),
-                          discover_signatures<Right, Inner...>());
+    return map_signatures(merge, discover_signatures<Left, Inner<E>...>(),
+                          discover_signatures<Right, Inner<E>...>());
 #endif
   }
 };
 
 template <class Fn, class Child, class... E> struct branch_signatures {
-  template <class Parent, class... A>
-  using overlay = let_overlay<set_value_t, Child, Parent, A...>;
-  template <class Parent, class... A>
-  using inner = env<const overlay<Parent, A...> &,
-                    let_parent_t<overlay<Parent, A...>, Parent>>;
-
   template <class Tag, class... A>
   static consteval auto channel(Tag (*)(A...)) {
     if constexpr (!std::same_as<Tag, set_value_t>)
@@ -109,7 +127,7 @@ template <class Fn, class Child, class... E> struct branch_signatures {
                          Fn::make(std::move(fn.left), std::forward<A>(a)...);
                          Fn::make(std::move(fn.right), std::forward<A>(a)...);
                        })
-      return branch_case<Fn, A...>::template signatures<inner<E, A...>...>();
+      return branch_case<Fn, Child, A...>::template signatures<E...>();
     else
       return unavailable_signatures{};
   }
@@ -146,8 +164,9 @@ class branch_operation : private let_receiver_storage<R> {
   template <class S, class... A>
   using Operation = connect_result_t<S, Nested<S, A...>>;
   template <class... A>
-  using Arms = types<Operation<typename branch_case<Fn, A...>::Left, A...>,
-                     Operation<typename branch_case<Fn, A...>::Right, A...>>;
+  using Arms =
+      types<Operation<typename branch_case<Fn, Child, A...>::Left, A...>,
+            Operation<typename branch_case<Fn, Child, A...>::Right, A...>>;
   template <class... Lists>
   using Storage = rebind_t<
       variant_or_empty,
@@ -171,6 +190,14 @@ class branch_operation : private let_receiver_storage<R> {
     using S = decltype(next);
 
     using Receiver = Nested<S, A...>;
+    // Signatures only know the environment. Never let a sender that
+    // inspects the concrete downstream type throw on a value-only path.
+    static_assert(noexcept(execution::connect(std::declval<S>(),
+                                              Receiver{nullptr, nullptr})) ||
+                      branch_case<Fn, Child, A...>::template may_throw<E>(),
+                  "Branch connect changes its exception contract for the "
+                  "concrete receiver in the same environment");
+
     // End the predecessor even when variant could stage a temporary.
     // The projected environment lives outside the reused storage.
     active_.template emplace<std::monostate>();
@@ -215,9 +242,6 @@ public:
     } else if constexpr (!std::same_as<Channel, set_value_t>) {
       signal(std::move(this->value), std::forward<A>(args)...);
     } else {
-      using Inner =
-          typename branch_signatures<Fn, Child>::template inner<E, A...>;
-
       auto run = [&] {
         if (fn_.test(args...))
           execution::start(
@@ -226,7 +250,7 @@ public:
           execution::start(
               connect_branch(std::move(fn_.right), std::forward<A>(args)...));
       };
-      if constexpr (branch_case<Fn, A...>::template may_throw<Inner>()) {
+      if constexpr (branch_case<Fn, Child, A...>::template may_throw<E>()) {
         try {
           run();
         } catch (...) {
@@ -303,14 +327,12 @@ template <class Child, class Fn, class Destinations> struct branch_map {
     if constexpr (!std::same_as<Tag, set_value_t>)
       return std::conditional_t<std::same_as<Out, Key>, types<Key>, types<>>{};
     else {
-      using Overlay = let_overlay<set_value_t, Child &&, E, A...>;
+      using Next = branch_case<Fn, Child &&, A...>;
 
-      using Inner = env<const Overlay &, let_parent_t<Overlay, E>>;
-
-      using Next = branch_case<Fn, A...>;
+      using Inner = typename Next::template Inner<E>;
       // Factory and connect can throw before any branch starts.
       using Setup = std::conditional_t<
-          Next::template may_throw<Inner>() &&
+          Next::template may_throw<E>() &&
               std::same_as<Out, set_error_t(std::exception_ptr)>,
           types<Key>, types<>>;
 
